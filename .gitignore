@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+# Capacitor / mobile (Paso 5)
+apps/web/android/app/build/
+apps/web/ios/App/Pods/
+*.tsbuildinfo
