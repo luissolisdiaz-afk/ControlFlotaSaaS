@@ -10,7 +10,7 @@ Arquitectura API-First: una API REST (NestJS + Prisma + PostgreSQL) consumida po
 | 1 | Esquema de base de datos (`apps/api/prisma/schema.prisma` + migración) | ✅ |
 | 2 | Seed de datos demo y 2 plantillas predefinidas | ✅ |
 | 3 | Backend API: auth JWT, guards de tenant/roles, CRUD, motor de checklists, dashboards | Pendiente |
-| 4 | Frontend web responsivo (`apps/web`) | Pendiente |
+| 4 | Frontend web responsivo (`apps/web`, ver [README](apps/web/README.md)) | ✅ (con datos demo hasta que exista la API) |
 | 5 | Empaquetado móvil con Capacitor (APK / Xcode) | Pendiente |
 
 ## Estructura del monorepo
@@ -34,7 +34,7 @@ Arquitectura API-First: una API REST (NestJS + Prisma + PostgreSQL) consumida po
 └── package.json                  # npm workspaces
 ```
 
-`apps/web` se agrega en el Paso 4 dentro del mismo workspace.
+`apps/web` (React + Vite + Tailwind + Capacitor) está en el mismo workspace; ver [apps/web/README.md](apps/web/README.md).
 
 ## Puesta en marcha
 

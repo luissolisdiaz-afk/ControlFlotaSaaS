@@ -1,0 +1,192 @@
+import {
+  AlertTriangle,
+  Building2,
+  ClipboardCheck,
+  ClipboardList,
+  FileSearch,
+  Gauge,
+  History,
+  LogOut,
+  Menu,
+  Settings,
+  SlidersHorizontal,
+  Truck,
+  UserCog,
+  Users,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { NavLink, Outlet, useLocation } from 'react-router';
+import { useAuth, useSession } from '@/auth/auth-context';
+import { LanguageSelect } from '@/components/domain/language-select';
+import { Logo } from '@/components/domain/logo';
+import { Button } from '@/components/ui/button';
+import { api, type SubadminPermission, type UserRole } from '@/lib/api';
+import { fullName } from '@/lib/format';
+import { cn } from '@/lib/utils';
+import { LegalFooter } from './footer';
+import { SyncStatusBar } from './sync-status';
+
+interface NavItem {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  roles: UserRole[];
+  permission?: SubadminPermission;
+  end?: boolean;
+}
+
+const NAV: NavItem[] = [
+  { to: '/platform', label: 'nav.dashboard', icon: Gauge, roles: ['SUPERADMIN'], end: true },
+  { to: '/platform/tenants', label: 'nav.tenants', icon: Building2, roles: ['SUPERADMIN'] },
+  { to: '/platform/templates', label: 'nav.globalTemplates', icon: ClipboardList, roles: ['SUPERADMIN'] },
+  { to: '/company', label: 'nav.dashboard', icon: Gauge, roles: ['ADMIN', 'SUBADMIN'], end: true, permission: 'dashboard.view' },
+  { to: '/company/alerts', label: 'nav.alerts', icon: AlertTriangle, roles: ['ADMIN', 'SUBADMIN'], permission: 'alerts.manage' },
+  { to: '/company/fleet', label: 'nav.fleet', icon: Truck, roles: ['ADMIN', 'SUBADMIN'] },
+  { to: '/company/assignments', label: 'nav.assignments', icon: UserCog, roles: ['ADMIN', 'SUBADMIN'] },
+  { to: '/company/users', label: 'nav.users', icon: Users, roles: ['ADMIN', 'SUBADMIN'] },
+  { to: '/company/templates', label: 'nav.templates', icon: ClipboardList, roles: ['ADMIN', 'SUBADMIN'] },
+  { to: '/company/audit', label: 'nav.audit', icon: FileSearch, roles: ['ADMIN', 'SUBADMIN'], permission: 'submissions.view' },
+  { to: '/company/settings', label: 'nav.settings', icon: Settings, roles: ['ADMIN'] },
+  { to: '/driver', label: 'nav.home', icon: ClipboardCheck, roles: ['WORKER'], end: true },
+  { to: '/driver/history', label: 'nav.history', icon: History, roles: ['WORKER'] },
+  { to: '/preferences', label: 'nav.preferences', icon: SlidersHorizontal, roles: ['SUPERADMIN', 'ADMIN', 'SUBADMIN', 'WORKER'] },
+];
+
+/**
+ * Estructura de la app autenticada: enlace "saltar al contenido", navegación lateral (cajón
+ * en móvil, con Escape para cerrar y foco gestionado), franja de sincronización y pie legal.
+ */
+export function AppShell() {
+  const { t } = useTranslation();
+  const { logout, can } = useAuth();
+  const session = useSession();
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+
+  const items = NAV.filter((i) => i.roles.includes(session.user.role) && (!i.permission || session.user.role !== 'SUBADMIN' || can(i.permission)));
+
+  // Al navegar: cerrar el cajón y mover el foco al contenido (anuncia la nueva página)
+  const firstRender = useRef(true);
+  useEffect(() => {
+    setMenuOpen(false);
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    mainRef.current?.focus();
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        menuButton.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
+
+  const nav = (
+    <nav aria-label={t('nav.main')} className="flex-1 overflow-y-auto px-3 py-4">
+      <ul className="flex flex-col gap-1">
+        {items.map(({ to, label, icon: Icon, end }) => (
+          <li key={to}>
+            <NavLink
+              to={to}
+              end={end}
+              className={({ isActive }) =>
+                cn(
+                  'flex min-h-11 items-center gap-3 rounded-md px-3 font-semibold no-underline text-on-asphalt-muted hover:bg-asphalt-3 hover:text-on-asphalt',
+                  isActive && 'bg-asphalt-3 text-on-asphalt shadow-[inset_4px_0_0_var(--color-signal)]',
+                )
+              }
+            >
+              <Icon aria-hidden="true" className="size-5" />
+              {t(label as 'nav.dashboard')}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+
+  const sidebarBottom = (
+    <div className="flex flex-col gap-3 border-t border-asphalt-3 bg-asphalt-2 px-4 py-4">
+      <p className="text-sm text-on-asphalt-muted">
+        {t('common.signedInAs', { name: fullName(session.user) })}
+        <br />
+        <span className="font-semibold text-on-asphalt">{t(`enums.role.${session.user.role}`)}</span>
+        {session.tenant ? <span className="block truncate">{session.tenant.name}</span> : null}
+      </p>
+      <LanguageSelect onDark />
+      <Button variant="nav" className="justify-start border border-asphalt-3" onClick={() => void logout()}>
+        <LogOut aria-hidden="true" />
+        {t('common.logout')}
+      </Button>
+    </div>
+  );
+
+  return (
+    <div className="min-h-dvh lg:grid lg:grid-cols-[17rem_1fr]">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-md focus:bg-signal focus:px-4 focus:py-3 focus:font-bold focus:text-on-signal"
+      >
+        {t('common.skipToContent')}
+      </a>
+
+      {/* Barra superior móvil */}
+      <header className="sticky top-0 z-30 flex items-center justify-between bg-asphalt px-4 py-2 on-dark lg:hidden">
+        <Logo onDark />
+        <Button
+          ref={menuButton}
+          variant="nav"
+          size="icon"
+          aria-expanded={menuOpen}
+          aria-controls="app-sidebar"
+          aria-label={menuOpen ? t('common.closeMenu') : t('common.openMenu')}
+          onClick={() => setMenuOpen((o) => !o)}
+        >
+          {menuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
+        </Button>
+      </header>
+
+      {/* Lateral (fijo en escritorio, cajón en móvil) */}
+      <aside
+        id="app-sidebar"
+        className={cn(
+          'on-dark fixed inset-y-0 left-0 z-40 flex w-72 flex-col bg-asphalt text-on-asphalt transition-transform lg:sticky lg:top-0 lg:h-dvh lg:w-auto lg:translate-x-0',
+          menuOpen ? 'translate-x-0' : '-translate-x-full invisible lg:visible',
+        )}
+      >
+        <div className="hidden px-5 py-5 lg:block">
+          <Logo onDark />
+        </div>
+        <div className="hazard-stripes h-1.5" aria-hidden="true" />
+        {nav}
+        {sidebarBottom}
+      </aside>
+      {menuOpen ? <div className="fixed inset-0 z-30 bg-asphalt/60 lg:hidden" aria-hidden="true" onClick={() => setMenuOpen(false)} /> : null}
+
+      <div className="flex min-w-0 flex-col">
+        <SyncStatusBar />
+        <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 outline-none sm:px-6 lg:py-10">
+          {api.mode === 'mock' ? (
+            <p className="-mt-2 mb-4 rounded-md bg-sunken px-3 py-1 text-center text-xs text-ink-muted lg:-mt-6">{t('common.demoMode')}</p>
+          ) : null}
+          <Outlet />
+        </main>
+        <div className="mx-auto w-full max-w-6xl border-t border-line px-4 py-5 pb-28 sm:px-6 lg:pb-6">
+          <LegalFooter />
+        </div>
+      </div>
+    </div>
+  );
+}

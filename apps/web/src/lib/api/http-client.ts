@@ -1,0 +1,226 @@
+import { kv } from '@/lib/storage';
+import { ApiError, NetworkError, type ApiClient } from './client';
+import type { AuthSession } from './types';
+
+const SESSION_KEY = 'cf_session';
+
+interface StoredTokens {
+  accessToken: string;
+  refreshToken: string;
+}
+
+/**
+ * Cliente REST real (API NestJS, Paso 3). JWT Access + Refresh:
+ * - El access token viaja en `Authorization: Bearer`.
+ * - Ante un 401 se renueva UNA vez con POST /auth/refresh (rotación) y se reintenta; las
+ *   peticiones concurrentes esperan a la misma renovación.
+ * - Si la renovación falla, se emite `cf:session-expired` y la UI vuelve al login.
+ */
+export class HttpApiClient implements ApiClient {
+  readonly mode = 'http' as const;
+  private tokens: StoredTokens | null = null;
+  private refreshing: Promise<boolean> | null = null;
+
+  constructor(private readonly baseUrl: string) {}
+
+  // --- Infraestructura -----------------------------------------------------------------
+  private async loadTokens(): Promise<StoredTokens | null> {
+    if (!this.tokens) this.tokens = await kv.get<StoredTokens>(SESSION_KEY);
+    return this.tokens;
+  }
+
+  private async saveTokens(tokens: StoredTokens | null): Promise<void> {
+    this.tokens = tokens;
+    if (tokens) await kv.set(SESSION_KEY, tokens);
+    else await kv.remove(SESSION_KEY);
+  }
+
+  private async refresh(): Promise<boolean> {
+    if (!this.refreshing) {
+      this.refreshing = (async () => {
+        const current = await this.loadTokens();
+        if (!current) return false;
+        try {
+          const res = await fetch(`${this.baseUrl}/auth/refresh`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ refreshToken: current.refreshToken }),
+          });
+          if (!res.ok) {
+            await this.saveTokens(null);
+            window.dispatchEvent(new Event('cf:session-expired'));
+            return false;
+          }
+          const data = (await res.json()) as StoredTokens;
+          await this.saveTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
+          return true;
+        } catch {
+          return false;
+        } finally {
+          this.refreshing = null;
+        }
+      })();
+    }
+    return this.refreshing;
+  }
+
+  private async request<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; retry?: boolean } = {}): Promise<T> {
+    const { auth = true, retry = true } = opts;
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    let payload: BodyInit | undefined;
+    if (body instanceof FormData) payload = body;
+    else if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      payload = JSON.stringify(body);
+    }
+    if (auth) {
+      const tokens = await this.loadTokens();
+      if (tokens) headers.Authorization = `Bearer ${tokens.accessToken}`;
+    }
+
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}${path}`, { method, headers, body: payload });
+    } catch {
+      throw new NetworkError();
+    }
+
+    if (res.status === 401 && auth && retry && (await this.refresh())) {
+      return this.request<T>(method, path, body, { auth, retry: false });
+    }
+    if (!res.ok) {
+      let code = `http_${res.status}`;
+      let message: string | undefined;
+      let details: unknown;
+      try {
+        const err = (await res.json()) as { code?: string; message?: string; details?: unknown };
+        code = err.code ?? code;
+        message = err.message;
+        details = err.details;
+      } catch {
+        /* cuerpo no JSON */
+      }
+      throw new ApiError(code, res.status, message, details);
+    }
+    if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
+  }
+
+  private get = <T>(path: string) => this.request<T>('GET', path);
+  private post = <T>(path: string, body?: unknown) => this.request<T>('POST', path, body ?? {});
+  private patch = <T>(path: string, body: unknown) => this.request<T>('PATCH', path, body);
+  private put = <T>(path: string, body: unknown) => this.request<T>('PUT', path, body);
+  private del = <T>(path: string) => this.request<T>('DELETE', path);
+
+  // --- Auth -------------------------------------------------------------------------------
+  login: ApiClient['login'] = async (input) => {
+    const session = await this.request<AuthSession>('POST', '/auth/login', input, { auth: false });
+    await this.saveTokens({ accessToken: session.accessToken, refreshToken: session.refreshToken });
+    return session;
+  };
+  logout: ApiClient['logout'] = async () => {
+    const tokens = await this.loadTokens();
+    try {
+      if (tokens) await this.post('/auth/logout', { refreshToken: tokens.refreshToken });
+    } finally {
+      await this.saveTokens(null);
+    }
+  };
+  restoreSession: ApiClient['restoreSession'] = async () => {
+    const tokens = await this.loadTokens();
+    if (!tokens) return null;
+    try {
+      const me = await this.get<Omit<AuthSession, 'accessToken' | 'refreshToken'>>('/auth/me');
+      const current = (await this.loadTokens()) ?? tokens;
+      return { ...me, ...current };
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        await this.saveTokens(null);
+        return null;
+      }
+      throw e;
+    }
+  };
+
+  // --- Cumplimiento ----------------------------------------------------------------------------
+  currentLegalDocuments: ApiClient['currentLegalDocuments'] = () => this.request('GET', '/legal/documents/current', undefined, { auth: false });
+  acceptLegalDocuments: ApiClient['acceptLegalDocuments'] = (documents, method) => this.post('/legal/acceptances', { documents, method });
+  myLegalAcceptances: ApiClient['myLegalAcceptances'] = () => this.get('/legal/acceptances/me');
+  recordCookieConsent: ApiClient['recordCookieConsent'] = (choice) => this.request('POST', '/cookie-consents', choice, { auth: false });
+  getEmailPreferences: ApiClient['getEmailPreferences'] = () => this.get('/me/email-preferences');
+  updateEmailPreferences: ApiClient['updateEmailPreferences'] = (prefs) => this.put('/me/email-preferences', prefs);
+  inspectUnsubscribeToken: ApiClient['inspectUnsubscribeToken'] = (token) =>
+    this.request('GET', `/email/unsubscribe?token=${encodeURIComponent(token)}`, undefined, { auth: false });
+  unsubscribe: ApiClient['unsubscribe'] = (token) => this.request('POST', '/email/unsubscribe', { token }, { auth: false });
+
+  // --- Superadmin ----------------------------------------------------------------------------
+  getPlatformMetrics: ApiClient['getPlatformMetrics'] = () => this.get('/platform/metrics');
+  listTenants: ApiClient['listTenants'] = () => this.get('/platform/tenants');
+  createTenant: ApiClient['createTenant'] = (input) => this.post('/platform/tenants', input);
+  updateTenant: ApiClient['updateTenant'] = (id, patch) => this.patch(`/platform/tenants/${id}`, patch);
+  setTenantStatus: ApiClient['setTenantStatus'] = (id, status, reason) => this.post(`/platform/tenants/${id}/status`, { status, reason });
+
+  // --- Empresa --------------------------------------------------------------------------------
+  getTenant: ApiClient['getTenant'] = () => this.get('/tenant');
+  updateTenantSettings: ApiClient['updateTenantSettings'] = (input) => this.patch('/tenant', input);
+  cancelSubscription: ApiClient['cancelSubscription'] = (reason) => this.post('/tenant/subscription/cancel', { reason });
+  resumeSubscription: ApiClient['resumeSubscription'] = () => this.post('/tenant/subscription/resume');
+  listUsers: ApiClient['listUsers'] = () => this.get('/users');
+  createUser: ApiClient['createUser'] = (input) => this.post('/users', input);
+  updateUser: ApiClient['updateUser'] = (id, patch) => this.patch(`/users/${id}`, patch);
+  listVehicles: ApiClient['listVehicles'] = () => this.get('/vehicles');
+  createVehicle: ApiClient['createVehicle'] = (input) => this.post('/vehicles', input);
+  updateVehicle: ApiClient['updateVehicle'] = (id, patch) => this.patch(`/vehicles/${id}`, patch);
+  archiveVehicle: ApiClient['archiveVehicle'] = (id) => this.del(`/vehicles/${id}`);
+  listAssignments: ApiClient['listAssignments'] = () => this.get('/assignments?active=true');
+  assignVehicle: ApiClient['assignVehicle'] = (input) => this.post('/assignments', input);
+  unassignVehicle: ApiClient['unassignVehicle'] = (id) => this.del(`/assignments/${id}`);
+  listTemplates: ApiClient['listTemplates'] = (scope) => this.get(`/checklist-templates?scope=${scope}`);
+  getTemplate: ApiClient['getTemplate'] = (id) => this.get(`/checklist-templates/${id}`);
+  createTemplate: ApiClient['createTemplate'] = (input) => this.post('/checklist-templates', input);
+  updateTemplate: ApiClient['updateTemplate'] = (id, input) => this.patch(`/checklist-templates/${id}`, input);
+  cloneTemplate: ApiClient['cloneTemplate'] = (id) => this.post(`/checklist-templates/${id}/clone`);
+  publishTemplate: ApiClient['publishTemplate'] = (id) => this.post(`/checklist-templates/${id}/publish`);
+  archiveTemplate: ApiClient['archiveTemplate'] = (id) => this.post(`/checklist-templates/${id}/archive`);
+  getCompanyKpis: ApiClient['getCompanyKpis'] = () => this.get('/dashboard/company');
+  listAlerts: ApiClient['listAlerts'] = (filter) => {
+    const qs = filter?.status?.length ? `?status=${filter.status.join(',')}` : '';
+    return this.get(`/alerts${qs}`);
+  };
+  updateAlert: ApiClient['updateAlert'] = (id, input) => this.patch(`/alerts/${id}`, input);
+  listSubmissions: ApiClient['listSubmissions'] = (filter = {}) => {
+    const qs = new URLSearchParams();
+    if (filter.vehicleId) qs.set('vehicleId', filter.vehicleId);
+    if (filter.driverId) qs.set('driverId', filter.driverId);
+    if (filter.mine) qs.set('mine', 'true');
+    if (filter.limit) qs.set('limit', String(filter.limit));
+    const q = qs.toString();
+    return this.get(`/checklist-submissions${q ? `?${q}` : ''}`);
+  };
+
+  // --- Trabajador -------------------------------------------------------------------------------
+  getWorkerHome: ApiClient['getWorkerHome'] = () => this.get('/dashboard/worker');
+  submitChecklist: ApiClient['submitChecklist'] = (input) => this.post('/checklist-submissions', input);
+  endTrip: ApiClient['endTrip'] = ({ tripId, ...body }) => this.post(`/trips/${tripId}/end`, body);
+  reportIncident: ApiClient['reportIncident'] = (input) => this.post('/alerts/incidents', input);
+
+  // --- Archivos y geo ------------------------------------------------------------------------------
+  uploadFile: ApiClient['uploadFile'] = (file, kind) => {
+    const form = new FormData();
+    form.append('kind', kind);
+    form.append('file', file, kind === 'SIGNATURE' ? 'signature.png' : 'photo.jpg');
+    return this.request('POST', '/uploads', form);
+  };
+  fileUrl: ApiClient['fileUrl'] = async (key) => {
+    const { url } = await this.get<{ url: string }>(`/uploads/${encodeURIComponent(key)}/url`);
+    return url;
+  };
+  reverseGeocode: ApiClient['reverseGeocode'] = async (latitude, longitude) => {
+    try {
+      const { address } = await this.get<{ address: string | null }>(`/geo/reverse?lat=${latitude}&lng=${longitude}`);
+      return address;
+    } catch {
+      return null;
+    }
+  };
+}

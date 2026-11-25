@@ -1,0 +1,214 @@
+@import 'tailwindcss';
+
+/*
+ * ControlFlota — dirección visual "sala de control / señalética vial".
+ * Fondo papel cálido (legible a pleno sol en terreno), asfalto para la navegación
+ * y amarillo alta visibilidad como acento. El amarillo SOLO se usa como relleno con
+ * texto oscuro encima, nunca como color de texto sobre fondo claro.
+ *
+ * Todos los pares texto/fondo de este archivo cumplen WCAG 2.2 AA (4.5:1 texto normal,
+ * 3:1 bordes de controles y foco). Se verifican con `npm run contrast:check -w apps/web`
+ * (scripts/contrast.mjs). Si cambias un color, actualiza también ese script.
+ */
+
+@theme {
+  --font-sans: 'Barlow', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Barlow Condensed', 'Barlow', ui-sans-serif, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  --color-paper: #f4f2ec;
+  --color-surface: #ffffff;
+  --color-sunken: #e9e6dd;
+  --color-ink: #16181d;
+  --color-ink-muted: #4a4f59;
+  --color-line: #cfcabd;
+  --color-line-strong: #7a7f89;
+
+  --color-asphalt: #1c2027;
+  --color-asphalt-2: #272c35;
+  --color-asphalt-3: #343a45;
+  --color-on-asphalt: #ece9e1;
+  --color-on-asphalt-muted: #b4b8c1;
+
+  --color-signal: #f5b301;
+  --color-signal-strong: #d99a00;
+  --color-on-signal: #16181d;
+
+  --color-link: #0d5c63;
+  --color-focus: #0b57d0;
+
+  --color-ok: #1b6b3a;
+  --color-ok-soft: #e1f0e5;
+  --color-warn: #8a5300;
+  --color-warn-soft: #fbefd5;
+  --color-danger: #b42318;
+  --color-danger-soft: #fbe4e1;
+  --color-info: #1d4f91;
+  --color-info-soft: #e1eaf7;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  --animate-rise: rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    color-scheme: light;
+  }
+  body {
+    @apply bg-paper text-ink font-sans antialiased;
+    font-size: 1rem;
+    line-height: 1.5;
+    /* Textura sutil de "plano técnico": cuadrícula de 24px casi imperceptible */
+    background-image:
+      linear-gradient(to right, rgb(22 24 29 / 0.035) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(22 24 29 / 0.035) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-display tracking-wide text-ink;
+    text-wrap: balance;
+  }
+  a {
+    @apply text-link underline underline-offset-2;
+  }
+  /* Foco visible y consistente para navegación por teclado (2px + halo de 3:1) */
+  :focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  .on-dark :focus-visible {
+    outline-color: var(--color-signal);
+  }
+  ::selection {
+    background: var(--color-signal);
+    color: var(--color-on-signal);
+  }
+  [hidden] {
+    display: none !important;
+  }
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+  }
+}
+
+@layer components {
+  /* Patrón de franjas de advertencia para estados críticos (decorativo, nunca único indicador) */
+  .hazard-stripes {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      var(--color-signal) 0 10px,
+      var(--color-asphalt) 10px 20px
+    );
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Leaflet: el CSS se importa desde el componente del mapa; aquí solo ajustes de foco */
+.leaflet-container :focus-visible {
+  outline: 3px solid var(--color-focus);
+}
+.leaflet-container {
+  font-family: var(--font-sans);
+}
+
+/* Documentos legales renderizados desde Markdown */
+.prose-legal {
+  max-width: 72ch;
+  line-height: 1.65;
+}
+.prose-legal h1 {
+  font-size: 2.5rem;
+  line-height: 1.05;
+  text-transform: uppercase;
+  font-weight: 700;
+  margin-bottom: 0.75rem;
+}
+.prose-legal h2 {
+  font-size: 1.6rem;
+  text-transform: uppercase;
+  font-weight: 600;
+  margin-top: 2.25rem;
+  margin-bottom: 0.5rem;
+  border-bottom: 2px solid var(--color-line);
+}
+.prose-legal h3 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-top: 1.5rem;
+}
+.prose-legal p,
+.prose-legal ul,
+.prose-legal ol,
+.prose-legal table,
+.prose-legal blockquote {
+  margin-top: 0.75rem;
+}
+.prose-legal ul {
+  list-style: disc;
+  padding-left: 1.5rem;
+}
+.prose-legal ol {
+  list-style: decimal;
+  padding-left: 1.5rem;
+}
+.prose-legal blockquote {
+  border-left: 4px solid var(--color-signal);
+  background: var(--color-warn-soft);
+  padding: 0.5rem 1rem;
+}
+.prose-legal table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.prose-legal th,
+.prose-legal td {
+  border: 1px solid var(--color-line);
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}
+.prose-legal th {
+  background: var(--color-sunken);
+}
+.prose-legal code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--color-sunken);
+  padding: 0 0.25em;
+  border-radius: 3px;
+}

@@ -1,0 +1,92 @@
+import { lazy, Suspense, type ReactNode } from 'react';
+import { BrowserRouter, Route, Routes } from 'react-router';
+import { AuthProvider } from '@/auth/auth-context';
+import { HomeRedirect, RequireAuth, RequireRole } from '@/auth/guards';
+import { ConsentProvider } from '@/components/consent/consent-context';
+import { CookieBanner, CookiePreferencesDialog } from '@/components/consent/cookie-banner';
+import { AppShell } from '@/components/layout/app-shell';
+import { Spinner } from '@/components/ui/misc';
+import { ToastProvider } from '@/components/ui/toast';
+import { LoginPage } from '@/pages/auth/login-page';
+import { NotFoundPage } from '@/pages/not-found-page';
+
+// División de código por área: el conductor no descarga el código del Superadmin y viceversa.
+const named = <T extends Record<string, unknown>, K extends keyof T>(loader: () => Promise<T>, key: K) =>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  lazy(async () => ({ default: (await loader())[key] as React.ComponentType<any> }));
+
+const PlatformDashboardPage = named(() => import('@/pages/platform/platform-dashboard-page'), 'PlatformDashboardPage');
+const TenantsPage = named(() => import('@/pages/platform/tenants-page'), 'TenantsPage');
+const TemplatesPage = lazy(async () => ({ default: (await import('@/pages/company/templates-page')).TemplatesPage }));
+const TemplateBuilderPage = lazy(async () => ({ default: (await import('@/pages/company/template-builder-page')).TemplateBuilderPage }));
+const CompanyDashboardPage = named(() => import('@/pages/company/company-dashboard-page'), 'CompanyDashboardPage');
+const AlertsPage = named(() => import('@/pages/company/alerts-page'), 'AlertsPage');
+const FleetPage = named(() => import('@/pages/company/fleet-page'), 'FleetPage');
+const AssignmentsPage = named(() => import('@/pages/company/assignments-page'), 'AssignmentsPage');
+const UsersPage = named(() => import('@/pages/company/users-page'), 'UsersPage');
+const AuditPage = named(() => import('@/pages/company/audit-page'), 'AuditPage');
+const SettingsPage = named(() => import('@/pages/company/settings-page'), 'SettingsPage');
+const DriverHomePage = named(() => import('@/pages/driver/driver-home-page'), 'DriverHomePage');
+const DriverHistoryPage = named(() => import('@/pages/driver/driver-history-page'), 'DriverHistoryPage');
+const ChecklistRunPage = named(() => import('@/pages/driver/checklist-run-page'), 'ChecklistRunPage');
+const PreferencesPage = named(() => import('@/pages/account/preferences-page'), 'PreferencesPage');
+const LegalPage = named(() => import('@/pages/legal/legal-page'), 'LegalPage');
+const LicensesPage = named(() => import('@/pages/legal/licenses-page'), 'LicensesPage');
+const UnsubscribePage = named(() => import('@/pages/public/unsubscribe-page'), 'UnsubscribePage');
+
+const company = ['ADMIN', 'SUBADMIN'] as const;
+const guard = (roles: readonly ('SUPERADMIN' | 'ADMIN' | 'SUBADMIN' | 'WORKER')[], el: ReactNode) => <RequireRole roles={[...roles]}>{el}</RequireRole>;
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <ToastProvider>
+        <ConsentProvider>
+          <AuthProvider>
+            <Suspense fallback={<Spinner className="m-10" />}>
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/unsubscribe" element={<UnsubscribePage />} />
+                <Route path="/legal/licencias" element={<LicensesPage />} />
+                <Route path="/legal/:doc" element={<LegalPage />} />
+                <Route path="/legal/:doc/:version" element={<LegalPage />} />
+                <Route
+                  path="/driver/checklist/:vehicleId"
+                  element={<RequireAuth>{guard(['WORKER'], <ChecklistRunPage />)}</RequireAuth>}
+                />
+                <Route
+                  element={
+                    <RequireAuth>
+                      <AppShell />
+                    </RequireAuth>
+                  }
+                >
+                  <Route index element={<HomeRedirect />} />
+                  <Route path="/platform" element={guard(['SUPERADMIN'], <PlatformDashboardPage />)} />
+                  <Route path="/platform/tenants" element={guard(['SUPERADMIN'], <TenantsPage />)} />
+                  <Route path="/platform/templates" element={guard(['SUPERADMIN'], <TemplatesPage scope="global" />)} />
+                  <Route path="/platform/templates/:id" element={guard(['SUPERADMIN'], <TemplateBuilderPage scope="global" />)} />
+                  <Route path="/company" element={guard(company, <CompanyDashboardPage />)} />
+                  <Route path="/company/alerts" element={guard(company, <AlertsPage />)} />
+                  <Route path="/company/fleet" element={guard(company, <FleetPage />)} />
+                  <Route path="/company/assignments" element={guard(company, <AssignmentsPage />)} />
+                  <Route path="/company/users" element={guard(company, <UsersPage />)} />
+                  <Route path="/company/templates" element={guard(company, <TemplatesPage scope="tenant" />)} />
+                  <Route path="/company/templates/:id" element={guard(company, <TemplateBuilderPage scope="tenant" />)} />
+                  <Route path="/company/audit" element={guard(company, <AuditPage />)} />
+                  <Route path="/company/settings" element={guard(['ADMIN'], <SettingsPage />)} />
+                  <Route path="/driver" element={guard(['WORKER'], <DriverHomePage />)} />
+                  <Route path="/driver/history" element={guard(['WORKER'], <DriverHistoryPage />)} />
+                  <Route path="/preferences" element={<PreferencesPage />} />
+                  <Route path="*" element={<NotFoundPage />} />
+                </Route>
+              </Routes>
+            </Suspense>
+            <CookieBanner />
+            <CookiePreferencesDialog />
+          </AuthProvider>
+        </ConsentProvider>
+      </ToastProvider>
+    </BrowserRouter>
+  );
+}
