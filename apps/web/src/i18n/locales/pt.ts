@@ -1,6 +1,8 @@
 import type { Messages } from './es';
+import { extraPt } from './extra';
 
 const pt: Messages = {
+  ...extraPt,
   common: {
     appName: 'ControlFlota',
     save: 'Salvar',
@@ -162,6 +164,8 @@ const pt: Messages = {
     home: 'Meus veículos',
     history: 'Meu histórico',
     preferences: 'Preferências',
+    billing: 'Faturamento',
+    integrations: 'Integrações GPS',
   },
   auth: {
     title: 'Entrar',

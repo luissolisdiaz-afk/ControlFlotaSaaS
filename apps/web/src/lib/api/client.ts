@@ -23,11 +23,19 @@ import type {
   EmailCategory,
   EmailPreferences,
   GeoFix,
+  GpsDevice,
+  GpsIntegration,
+  GpsProvider,
+  BillingSummary,
+  Invoice,
+  InvoiceStatus,
+  Plan,
   LegalAcceptance,
   LegalAcceptanceMethod,
   LegalDocumentRef,
   Locale,
   MaintenanceAlert,
+  NotificationSettings,
   Page,
   PlatformMetrics,
   SubadminPermission,
@@ -70,6 +78,8 @@ export interface TenantInput {
   adminEmail: string;
   adminFirstName: string;
   adminLastName: string;
+  /** Código del plan (GET /platform/plans); la tarifa la calcula la API. */
+  planCode?: string;
 }
 
 export type TenantSettingsInput = Partial<
@@ -77,7 +87,7 @@ export type TenantSettingsInput = Partial<
     Tenant,
     'name' | 'legalName' | 'taxId' | 'defaultLocale' | 'timezone' | 'distanceUnit' | 'volumeUnit' | 'vehicleIdentifierLabel'
   >
-> & { subadminPermissions?: SubadminPermission[] };
+> & { subadminPermissions?: SubadminPermission[]; notifications?: NotificationSettings };
 
 export interface UserInput {
   role: Extract<UserRole, 'SUBADMIN' | 'WORKER'>;
@@ -90,6 +100,18 @@ export interface UserInput {
   driverLicenseNumber?: string | null;
   driverLicenseClass?: string | null;
   driverLicenseExpiresAt?: string | null;
+  /** Solo SUBADMIN. null = permisos por defecto de la empresa. */
+  permissions?: SubadminPermission[] | null;
+  /** Solo SUBADMIN. null = todos los vehículos. */
+  vehicleScope?: UUID[] | null;
+}
+
+export interface GpsIntegrationInput {
+  provider: GpsProvider;
+  baseUrl?: string | null;
+  username?: string | null;
+  /** Token de Wialon, contraseña de Traccar o API key de Plaspy. Solo escritura. */
+  secret: string;
 }
 
 export interface VehicleInput {
@@ -223,6 +245,14 @@ export interface ApiClient {
   createTenant(input: TenantInput): Promise<TenantWithUsage>;
   /** PATCH /platform/tenants/:id */
   updateTenant(id: UUID, patch: Partial<Pick<Tenant, 'plan' | 'maxVehicles' | 'maxUsers' | 'name'>>): Promise<TenantWithUsage>;
+  /** GET /platform/plans */
+  listPlans(): Promise<Plan[]>;
+  /** GET /platform/billing/summary */
+  getBillingSummary(): Promise<BillingSummary>;
+  /** GET /platform/invoices?status=&overdue=&tenantId=&limit=&offset= */
+  listInvoices(filter?: { status?: InvoiceStatus[]; overdue?: boolean; tenantId?: UUID; limit?: number; offset?: number }): Promise<Page<Invoice>>;
+  /** POST /platform/invoices/:id/mark-paid — paga el saldo restante. */
+  markInvoicePaid(id: UUID, input?: { method?: string; reference?: string }): Promise<Invoice>;
   /** POST /platform/tenants/:id/status */
   setTenantStatus(id: UUID, status: Extract<TenantStatus, 'ACTIVE' | 'SUSPENDED'>, reason?: string): Promise<TenantWithUsage>;
 
@@ -251,6 +281,20 @@ export interface ApiClient {
   updateVehicle(id: UUID, patch: Partial<VehicleInput> & { status?: VehicleStatus }): Promise<Vehicle>;
   /** DELETE /vehicles/:id (baja lógica: archived_at) */
   archiveVehicle(id: UUID): Promise<void>;
+  /** PUT /vehicles/:id/gps-link — null desvincula. */
+  linkVehicleGps(vehicleId: UUID, link: { integrationId: UUID; externalId: string } | null): Promise<Vehicle>;
+
+  // Integraciones GPS (solo ADMIN)
+  /** GET /integrations/gps */
+  listGpsIntegrations(): Promise<GpsIntegration[]>;
+  /** POST /integrations/gps — la API valida las credenciales contra el proveedor antes de guardar. */
+  connectGpsIntegration(input: GpsIntegrationInput): Promise<GpsIntegration>;
+  /** POST /integrations/gps/:id/test */
+  testGpsIntegration(id: UUID): Promise<GpsIntegration>;
+  /** DELETE /integrations/gps/:id */
+  disconnectGpsIntegration(id: UUID): Promise<void>;
+  /** GET /integrations/gps/:id/devices */
+  listGpsDevices(id: UUID): Promise<GpsDevice[]>;
 
   /** GET /assignments?active=true */
   listAssignments(): Promise<VehicleAssignment[]>;

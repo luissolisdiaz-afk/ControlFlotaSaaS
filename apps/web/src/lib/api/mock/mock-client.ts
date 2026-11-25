@@ -6,8 +6,10 @@ import type {
   AuthSession,
   ChecklistTemplate,
   EmailCategory,
+  GpsIntegration,
   LegalDocumentRef,
   MaintenanceAlert,
+  SubadminPermission,
   Tenant,
   TenantWithUsage,
   Trip,
@@ -15,7 +17,7 @@ import type {
   UserRole,
   Vehicle,
 } from '../types';
-import { CURRENT_LEGAL_VERSION, MOCK_PASSWORD, createSeedDb, type MockDb, type MockUser } from './seed-data';
+import { CURRENT_LEGAL_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockUser } from './seed-data';
 
 const DB_KEY = 'cf_mock_db';
 const SESSION_KEY = 'cf_mock_session';
@@ -50,8 +52,8 @@ export class MockApiClient implements ApiClient {
   private async load(): Promise<MockDb> {
     if (!this.db) {
       const stored = await kv.get<MockDb>(DB_KEY);
-      this.db = stored?.version === 3 ? stored : createSeedDb();
-      if (!stored || stored.version !== 3) await this.persist();
+      this.db = stored?.version === 5 ? stored : createSeedDb();
+      if (!stored || stored.version !== 5) await this.persist();
     }
     return this.db;
   }
@@ -111,8 +113,27 @@ export class MockApiClient implements ApiClient {
   }
   private vehicleOf(db: MockDb, user: MockUser, id: string): Vehicle {
     const v = db.vehicles.find((x) => x.id === id && x.tenantId === user.tenantId);
-    if (!v) throw new ApiError('not_found', 404);
+    if (!v || !this.visibleVehicleIds(db, user).has(v.id)) throw new ApiError('not_found', 404);
     return v;
+  }
+  /** Vehículos que el usuario puede ver: los de su empresa y, si es supervisor con alcance, solo esos. */
+  private visibleVehicleIds(db: MockDb, user: MockUser): Set<string> {
+    return new Set(
+      db.vehicles
+        .filter((v) => v.tenantId === user.tenantId && (user.role !== 'SUBADMIN' || !user.vehicleScope || user.vehicleScope.includes(v.id)))
+        .map((v) => v.id),
+    );
+  }
+  private permissionsOf(db: MockDb, user: MockUser): SubadminPermission[] {
+    return user.permissions ?? this.tenantOf(db, user).settings.subadminPermissions ?? [];
+  }
+  /** Los Admin pueden todo; los supervisores solo lo que les dieron. */
+  private requirePermission(db: MockDb, user: MockUser, p: SubadminPermission): void {
+    if (user.role === 'SUBADMIN' && !this.permissionsOf(db, user).includes(p)) throw new ApiError('forbidden', 403);
+  }
+  private publicGps(db: MockDb, g: MockDb['gpsIntegrations'][number]): GpsIntegration {
+    const { tenantId: _t, ...rest } = g;
+    return { ...clone(rest), deviceCount: (db.gpsDevices[g.id] ?? []).length };
   }
   private templateVisible(user: MockUser, t: ChecklistTemplate): boolean {
     return user.role === 'SUPERADMIN' ? t.tenantId === null : t.tenantId === null || t.tenantId === user.tenantId;
@@ -260,6 +281,9 @@ export class MockApiClient implements ApiClient {
       volumeUnit: input.volumeUnit,
       vehicleIdentifierLabel: input.vehicleIdentifierLabel,
       settings: {},
+      // Como la API: tarifa = precio base del plan (sin vehículos aún)
+      monthlyFee: db.plans.find((p) => p.code === (input.planCode ?? input.plan))?.monthlyPrice ?? 0,
+      currency: db.plans.find((p) => p.code === (input.planCode ?? input.plan))?.currency ?? 'USD',
       suspendedAt: null,
       suspendedReason: null,
       trialEndsAt: new Date(Date.now() + 14 * 86_400_000).toISOString(),
@@ -292,6 +316,8 @@ export class MockApiClient implements ApiClient {
       lastLoginAt: null,
       createdAt: now(),
       password: MOCK_PASSWORD,
+      permissions: null,
+      vehicleScope: null,
     });
     await this.persist();
     return this.usage(db, tenant);
@@ -315,16 +341,95 @@ export class MockApiClient implements ApiClient {
     return this.usage(db, t);
   };
 
+  listPlans: ApiClient['listPlans'] = async () => {
+    const { db } = await this.me('SUPERADMIN');
+    return clone(db.plans.filter((p) => p.isActive));
+  };
+  private refreshOverdue(db: MockDb): void {
+    const t = Date.now();
+    for (const i of db.invoices) i.overdue = i.status === 'ISSUED' && !!i.dueAt && Date.parse(i.dueAt) < t;
+  }
+  getBillingSummary: ApiClient['getBillingSummary'] = async () => {
+    const { db } = await this.me('SUPERADMIN');
+    this.refreshOverdue(db);
+    const currencies = [...new Set(db.invoices.map((i) => i.currency))];
+    const thisMonth = new Date().toISOString().slice(0, 7);
+    const months: string[] = [];
+    for (let m = 5; m >= 0; m--) {
+      const d = new Date();
+      d.setUTCDate(1);
+      d.setUTCMonth(d.getUTCMonth() - m);
+      months.push(d.toISOString().slice(0, 7));
+    }
+    const live = db.invoices.filter((i) => i.status !== 'VOID' && i.status !== 'DRAFT');
+    const byCurrency = currencies.map((currency) => {
+      const inv = live.filter((i) => i.currency === currency);
+      const overdueInv = inv.filter((i) => i.overdue);
+      return {
+        currency,
+        mrr: db.tenants.filter((t) => t.status === 'ACTIVE' && t.currency === currency).reduce((a, t) => a + t.monthlyFee, 0),
+        revenueThisMonth: inv.filter((i) => i.paidAt?.slice(0, 7) === thisMonth).reduce((a, i) => a + i.amountPaid, 0),
+        revenueByMonth: months.map((month) => ({
+          month,
+          amount: inv.filter((i) => i.period === month).reduce((a, i) => a + i.amountPaid, 0),
+          pending: inv.filter((i) => i.period === month).reduce((a, i) => a + i.balance, 0),
+        })),
+        receivable: inv.reduce((a, i) => a + i.balance, 0),
+        overdue: overdueInv.reduce((a, i) => a + i.balance, 0),
+        overdueInvoices: overdueInv.length,
+        overdueTenants: new Set(overdueInv.map((i) => i.tenantId)).size,
+      };
+    });
+    const debt = new Map<string, { tenantId: string; tenantName: string; currency: string; balance: number; oldestDueAt: string }>();
+    for (const i of live.filter((x) => x.balance > 0)) {
+      const d = debt.get(i.tenantId) ?? { tenantId: i.tenantId, tenantName: i.tenantName, currency: i.currency, balance: 0, oldestDueAt: i.dueAt ?? i.periodEnd };
+      d.balance += i.balance;
+      if (i.dueAt && i.dueAt < d.oldestDueAt) d.oldestDueAt = i.dueAt;
+      debt.set(i.tenantId, d);
+    }
+    const invoicesByStatus = { DRAFT: 0, ISSUED: 0, PAID: 0, VOID: 0 };
+    for (const i of db.invoices) invoicesByStatus[i.status]++;
+    return { byCurrency, topDebtors: [...debt.values()].sort((a, b) => b.balance - a.balance), invoicesByStatus };
+  };
+  listInvoices: ApiClient['listInvoices'] = async (filter = {}) => {
+    const { db } = await this.me('SUPERADMIN');
+    this.refreshOverdue(db);
+    const items = db.invoices
+      .filter(
+        (i) =>
+          (!filter.status?.length || filter.status.includes(i.status)) &&
+          (filter.overdue === undefined || i.overdue === filter.overdue) &&
+          (!filter.tenantId || i.tenantId === filter.tenantId),
+      )
+      .sort((a, b) => b.period.localeCompare(a.period) || a.tenantName.localeCompare(b.tenantName));
+    const offset = filter.offset ?? 0;
+    return { items: clone(items.slice(offset, offset + (filter.limit ?? 50))), total: items.length };
+  };
+  markInvoicePaid: ApiClient['markInvoicePaid'] = async (id) => {
+    const { db } = await this.me('SUPERADMIN');
+    const i = db.invoices.find((x) => x.id === id);
+    if (!i) throw new ApiError('not_found', 404);
+    if (i.status !== 'ISSUED') throw new ApiError('invalid_state', 409);
+    i.amountPaid = i.total;
+    i.balance = 0;
+    i.status = 'PAID';
+    i.overdue = false;
+    i.paidAt = now();
+    await this.persist();
+    return clone(i);
+  };
+
   // --- Empresa --------------------------------------------------------------------------------
   getTenant: ApiClient['getTenant'] = async () => {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN', 'WORKER');
     return clone(this.tenantOf(db, user));
   };
-  updateTenantSettings: ApiClient['updateTenantSettings'] = async ({ subadminPermissions, ...input }) => {
+  updateTenantSettings: ApiClient['updateTenantSettings'] = async ({ subadminPermissions, notifications, ...input }) => {
     const { db, user } = await this.me('ADMIN');
     const t = this.tenantOf(db, user);
     Object.assign(t, input);
     if (subadminPermissions) t.settings = { ...t.settings, subadminPermissions };
+    if (notifications) t.settings = { ...t.settings, notifications };
     await this.persist();
     return clone(t);
   };
@@ -353,6 +458,7 @@ export class MockApiClient implements ApiClient {
   };
   createUser: ApiClient['createUser'] = async (input) => {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN');
+    this.requirePermission(db, user, 'users.write');
     if (user.role === 'SUBADMIN' && input.role !== 'WORKER') throw new ApiError('forbidden', 403);
     const tenant = this.tenantOf(db, user);
     const email = input.email.trim().toLowerCase();
@@ -375,6 +481,8 @@ export class MockApiClient implements ApiClient {
       lastLoginAt: null,
       createdAt: now(),
       password: MOCK_PASSWORD,
+      permissions: input.role === 'SUBADMIN' ? (input.permissions ?? null) : null,
+      vehicleScope: input.role === 'SUBADMIN' ? (input.vehicleScope?.length ? input.vehicleScope : null) : null,
     };
     db.users.push(created);
     db.emailPreferences[created.id] = { PRODUCT_UPDATES: true, MARKETING: false, ACTIVITY_DIGEST: true };
@@ -387,16 +495,22 @@ export class MockApiClient implements ApiClient {
     if (!target) throw new ApiError('not_found', 404);
     if (target.role === 'ADMIN' || (user.role === 'SUBADMIN' && target.role !== 'WORKER')) throw new ApiError('forbidden', 403);
     Object.assign(target, patch, patch.email ? { email: patch.email.trim().toLowerCase() } : {});
+    if (target.role !== 'SUBADMIN') {
+      target.permissions = null;
+      target.vehicleScope = null;
+    } else if (patch.vehicleScope && !patch.vehicleScope.length) target.vehicleScope = null;
     await this.persist();
     return publicUser(target);
   };
 
   listVehicles: ApiClient['listVehicles'] = async () => {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN');
-    return clone(db.vehicles.filter((v) => v.tenantId === user.tenantId && !v.archivedAt));
+    const ids = this.visibleVehicleIds(db, user);
+    return clone(db.vehicles.filter((v) => ids.has(v.id) && !v.archivedAt));
   };
   createVehicle: ApiClient['createVehicle'] = async ({ documents = [], ...input }) => {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN');
+    this.requirePermission(db, user, 'vehicles.write');
     const tenant = this.tenantOf(db, user);
     const identifier = input.identifier.trim().toUpperCase();
     if (db.vehicles.some((v) => v.tenantId === tenant.id && v.identifier === identifier && !v.archivedAt)) throw new ApiError('identifier_taken', 409);
@@ -433,6 +547,7 @@ export class MockApiClient implements ApiClient {
   };
   updateVehicle: ApiClient['updateVehicle'] = async (id, { documents, ...patch }) => {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN');
+    this.requirePermission(db, user, patch.status && Object.keys(patch).length === 1 ? 'maintenance.close' : 'vehicles.write');
     const v = this.vehicleOf(db, user, id);
     if (patch.identifier) patch.identifier = patch.identifier.trim().toUpperCase();
     Object.assign(v, patch);
@@ -448,13 +563,111 @@ export class MockApiClient implements ApiClient {
     await this.persist();
   };
 
+  linkVehicleGps: ApiClient['linkVehicleGps'] = async (vehicleId, link) => {
+    const { db, user } = await this.me('ADMIN');
+    const v = this.vehicleOf(db, user, vehicleId);
+    if (!link) {
+      v.externalGpsProvider = null;
+      v.externalGpsId = null;
+    } else {
+      const g = db.gpsIntegrations.find((x) => x.id === link.integrationId && x.tenantId === user.tenantId);
+      if (!g) throw new ApiError('not_found', 404);
+      const other = db.vehicles.find((x) => x.id !== v.id && x.tenantId === user.tenantId && x.externalGpsId === link.externalId && !x.archivedAt);
+      if (other) throw new ApiError('gps_id_taken', 409);
+      v.externalGpsProvider = g.provider.toLowerCase();
+      v.externalGpsId = link.externalId;
+      const dev = db.gpsDevices[g.id]?.find((d) => d.externalId === link.externalId);
+      if (dev?.latitude != null) {
+        v.lastKnownLatitude = dev.latitude;
+        v.lastKnownLongitude = dev.longitude;
+        v.lastKnownAt = dev.lastPositionAt;
+      }
+    }
+    await this.persist();
+    return clone(v);
+  };
+
+  listGpsIntegrations: ApiClient['listGpsIntegrations'] = async () => {
+    const { db, user } = await this.me('ADMIN');
+    return db.gpsIntegrations.filter((g) => g.tenantId === user.tenantId).map((g) => this.publicGps(db, g));
+  };
+  connectGpsIntegration: ApiClient['connectGpsIntegration'] = async (input) => {
+    const { db, user } = await this.me('ADMIN');
+    const tenant = this.tenantOf(db, user);
+    if (input.provider === 'GPSWOX') throw new ApiError('provider_not_available', 501);
+    // La API valida contra el proveedor; el mock acepta cualquier secreto de 6+ caracteres
+    if (input.secret.trim().length < 6) throw new ApiError('gps_invalid_credentials', 422);
+    if ((input.provider === 'TRACCAR' || input.provider === 'WIALON') && !input.baseUrl?.startsWith('https://')) throw new ApiError('gps_invalid_url', 422);
+    let g = db.gpsIntegrations.find((x) => x.tenantId === tenant.id && x.provider === input.provider);
+    if (!g) {
+      const id = uuid();
+      g = {
+        id,
+        tenantId: tenant.id,
+        provider: input.provider,
+        status: 'CONNECTED',
+        baseUrl: null,
+        username: null,
+        hasSecret: true,
+        lastSyncAt: null,
+        lastError: null,
+        deviceCount: 0,
+        webhookUrl: input.provider === 'TRACCAR' ? `https://api.controlflota.app/api/v1/webhooks/gps/${id}/${uuid().replace(/-/g, '')}` : null,
+        createdAt: now(),
+      };
+      db.gpsIntegrations.push(g);
+      db.gpsDevices[g.id] = db.gpsDevices[g.id] ?? [];
+    }
+    g.baseUrl = input.baseUrl?.trim() || null;
+    g.username = input.username?.trim() || null;
+    g.hasSecret = true;
+    g.status = 'CONNECTED';
+    g.lastError = null;
+    g.lastSyncAt = now();
+    await this.persist();
+    return this.publicGps(db, g);
+  };
+  testGpsIntegration: ApiClient['testGpsIntegration'] = async (id) => {
+    const { db, user } = await this.me('ADMIN');
+    const g = db.gpsIntegrations.find((x) => x.id === id && x.tenantId === user.tenantId);
+    if (!g) throw new ApiError('not_found', 404);
+    await sleep(500);
+    if (g.status === 'CONNECTED') g.lastSyncAt = now();
+    await this.persist();
+    return this.publicGps(db, g);
+  };
+  disconnectGpsIntegration: ApiClient['disconnectGpsIntegration'] = async (id) => {
+    const { db, user } = await this.me('ADMIN');
+    const g = db.gpsIntegrations.find((x) => x.id === id && x.tenantId === user.tenantId);
+    if (!g) throw new ApiError('not_found', 404);
+    const provider = g.provider.toLowerCase();
+    for (const v of db.vehicles.filter((x) => x.tenantId === user.tenantId && x.externalGpsProvider === provider)) {
+      v.externalGpsProvider = null;
+      v.externalGpsId = null;
+    }
+    db.gpsIntegrations = db.gpsIntegrations.filter((x) => x.id !== id);
+    await this.persist();
+  };
+  listGpsDevices: ApiClient['listGpsDevices'] = async (id) => {
+    const { db, user } = await this.me('ADMIN');
+    const g = db.gpsIntegrations.find((x) => x.id === id && x.tenantId === user.tenantId);
+    if (!g) throw new ApiError('not_found', 404);
+    const provider = g.provider.toLowerCase();
+    return (db.gpsDevices[id] ?? []).map((d) => ({
+      ...clone(d),
+      linkedVehicleId:
+        db.vehicles.find((v) => v.tenantId === user.tenantId && !v.archivedAt && v.externalGpsProvider === provider && v.externalGpsId === d.externalId)?.id ?? null,
+    }));
+  };
+
   listAssignments: ApiClient['listAssignments'] = async () => {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN');
-    const ids = new Set(db.vehicles.filter((v) => v.tenantId === user.tenantId).map((v) => v.id));
+    const ids = this.visibleVehicleIds(db, user);
     return clone(db.assignments.filter((a) => ids.has(a.vehicleId) && !a.unassignedAt));
   };
   assignVehicle: ApiClient['assignVehicle'] = async ({ vehicleId, driverId, shiftLabel }) => {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN');
+    this.requirePermission(db, user, 'assignments.write');
     this.vehicleOf(db, user, vehicleId);
     const driver = db.users.find((u) => u.id === driverId && u.tenantId === user.tenantId && u.role === 'WORKER');
     if (!driver) throw new ApiError('not_found', 404);
@@ -565,7 +778,8 @@ export class MockApiClient implements ApiClient {
   getCompanyKpis: ApiClient['getCompanyKpis'] = async () => {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN');
     const tenant = this.tenantOf(db, user);
-    const vehicles = db.vehicles.filter((v) => v.tenantId === tenant.id && !v.archivedAt);
+    const visible = this.visibleVehicleIds(db, user);
+    const vehicles = db.vehicles.filter((v) => visible.has(v.id) && !v.archivedAt);
     const ids = new Set(vehicles.map((v) => v.id));
     const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: tenant.timezone }).format(new Date());
     const isToday = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tenant.timezone }).format(new Date(iso)) === todayKey;
@@ -595,15 +809,26 @@ export class MockApiClient implements ApiClient {
         .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt)),
       expiringLicenses: db.users
         .filter((u) => u.tenantId === tenant.id && u.role === 'WORKER' && u.driverLicenseExpiresAt && Date.parse(u.driverLicenseExpiresAt) <= in30)
+        .filter((u) => user.role !== 'SUBADMIN' || !user.vehicleScope || db.assignments.some((a) => a.driverId === u.id && !a.unassignedAt && ids.has(a.vehicleId)))
         .map((u) => ({ driverId: u.id, name: `${u.firstName} ${u.lastName}`, expiresAt: u.driverLicenseExpiresAt! })),
       tripStartsToday: db.trips
         .filter((t) => ids.has(t.vehicleId) && isToday(t.startedAt))
         .map((t) => ({ ...clone(t), vehicleIdentifier: vehicles.find((v) => v.id === t.vehicleId)?.identifier ?? '—', driverName: nameOf(t.driverId) })),
+      pendingToday: db.assignments
+        .filter((a) => ids.has(a.vehicleId) && !a.unassignedAt && !checkedToday.has(a.vehicleId))
+        .filter((a) => vehicles.find((v) => v.id === a.vehicleId)?.status === 'OPERATIONAL')
+        .map((a) => ({
+          vehicleId: a.vehicleId,
+          identifier: vehicles.find((v) => v.id === a.vehicleId)?.identifier ?? '—',
+          driverId: a.driverId,
+          driverName: nameOf(a.driverId),
+          shiftLabel: a.shiftLabel,
+        })),
     };
   };
   listAlerts: ApiClient['listAlerts'] = async (filter) => {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN');
-    const ids = new Set(db.vehicles.filter((v) => v.tenantId === user.tenantId).map((v) => v.id));
+    const ids = this.visibleVehicleIds(db, user);
     return clone(
       db.alerts
         .filter((a) => ids.has(a.vehicleId) && (!filter?.status?.length || filter.status.includes(a.status)))
@@ -627,7 +852,7 @@ export class MockApiClient implements ApiClient {
   };
   listSubmissions: ApiClient['listSubmissions'] = async (filter = {}) => {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN', 'WORKER');
-    const ids = new Set(db.vehicles.filter((v) => v.tenantId === user.tenantId).map((v) => v.id));
+    const ids = this.visibleVehicleIds(db, user);
     const items = db.submissions
       .filter(
         (s) =>
@@ -851,8 +1076,10 @@ export class MockApiClient implements ApiClient {
     if (key.startsWith('demo/')) return `/${key}`;
     return db.files[key] ?? null;
   };
+  /** El mock no llama servicios externos: usa el lugar demo más cercano (≤ 3 km) o las coordenadas. */
   private async reverseGeocodeSync(lat: number, lng: number): Promise<string> {
-    return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    const near = PLACES.map((p) => ({ p, d: haversineM(lat, lng, p.lat, p.lng) })).sort((a, b) => a.d - b.d)[0];
+    return near && near.d <= 3000 ? near.p.address : `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
   }
   reverseGeocode: ApiClient['reverseGeocode'] = async (lat, lng) => {
     await sleep(LATENCY_MS);

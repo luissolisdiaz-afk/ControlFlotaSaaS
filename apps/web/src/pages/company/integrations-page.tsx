@@ -1,0 +1,357 @@
+import { CheckCircle2, Copy, Link2, PlugZap, RefreshCw, Satellite, Unplug } from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Plate } from '@/components/domain/plate';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Callout } from '@/components/ui/callout';
+import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
+import { Field } from '@/components/ui/field';
+import { Input, Select } from '@/components/ui/input';
+import { PageHeader, Spinner } from '@/components/ui/misc';
+import { Table, Td, Th, Tr } from '@/components/ui/table';
+import { useToast } from '@/components/ui/toast';
+import { useErrorMessage } from '@/hooks/use-error-message';
+import { useResource } from '@/hooks/use-resource';
+import { api, GPS_PROVIDERS, type GpsIntegration, type GpsProvider } from '@/lib/api';
+import { formatRelative } from '@/lib/format';
+import { cn } from '@/lib/utils';
+
+/** Qué pide cada proveedor para conectarse (la API valida contra el proveedor antes de guardar). */
+const PROVIDER_FIELDS: Record<GpsProvider, { baseUrl: boolean; defaultUrl?: string; username: boolean; secretKey: 'password' | 'token' | 'apiKey' }> = {
+  TRACCAR: { baseUrl: true, username: true, secretKey: 'password' },
+  WIALON: { baseUrl: true, defaultUrl: 'https://hst-api.wialon.com', username: false, secretKey: 'token' },
+  PLASPY: { baseUrl: false, username: false, secretKey: 'apiKey' },
+  GPSWOX: { baseUrl: true, username: false, secretKey: 'apiKey' },
+};
+const COMING_SOON: GpsProvider[] = ['GPSWOX'];
+
+function StatusBadge({ integration, comingSoon }: { integration?: GpsIntegration; comingSoon: boolean }) {
+  const { t } = useTranslation();
+  if (comingSoon) return <Badge tone="info">{t('integrations.comingSoon')}</Badge>;
+  if (!integration) return <Badge>{t('integrations.status.NONE')}</Badge>;
+  const tone = integration.status === 'CONNECTED' ? 'ok' : integration.status === 'ERROR' ? 'danger' : 'neutral';
+  return <Badge tone={tone}>{t(`integrations.status.${integration.status}`)}</Badge>;
+}
+
+export function IntegrationsPage() {
+  const { t, i18n } = useTranslation();
+  const lng = i18n.language;
+  const toast = useToast();
+  const errorMessage = useErrorMessage();
+  const integrations = useResource(() => api.listGpsIntegrations(), []);
+  const vehicles = useResource(() => api.listVehicles(), []);
+  const [connecting, setConnecting] = useState<GpsProvider | null>(null);
+  const [form, setForm] = useState({ baseUrl: '', username: '', secret: '' });
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [disconnectTarget, setDisconnectTarget] = useState<GpsIntegration | null>(null);
+
+  const byProvider = useMemo(() => new Map((integrations.data ?? []).map((g) => [g.provider, g])), [integrations.data]);
+  const current = integrations.data?.find((g) => g.id === selected) ?? integrations.data?.find((g) => g.status === 'CONNECTED') ?? null;
+  const devices = useResource(() => (current ? api.listGpsDevices(current.id) : Promise.resolve([])), [current?.id]);
+
+  const openConnect = (provider: GpsProvider) => {
+    const existing = byProvider.get(provider);
+    setFormError(null);
+    setForm({ baseUrl: existing?.baseUrl ?? PROVIDER_FIELDS[provider].defaultUrl ?? '', username: existing?.username ?? '', secret: '' });
+    setConnecting(provider);
+  };
+
+  const connect = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!connecting) return;
+    setBusy(true);
+    setFormError(null);
+    try {
+      const g = await api.connectGpsIntegration({ provider: connecting, baseUrl: form.baseUrl || null, username: form.username || null, secret: form.secret });
+      toast(t('integrations.connected', { provider: t(`integrations.provider.${connecting}.name`) }));
+      setConnecting(null);
+      setSelected(g.id);
+      void integrations.reload();
+    } catch (err) {
+      setFormError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const test = async (g: GpsIntegration) => {
+    try {
+      const r = await api.testGpsIntegration(g.id);
+      toast(r.status === 'CONNECTED' ? t('integrations.testOk') : t('integrations.testFail'), r.status === 'CONNECTED' ? 'ok' : 'danger');
+      void integrations.reload();
+    } catch (err) {
+      toast(errorMessage(err), 'danger');
+    }
+  };
+
+  const disconnect = async () => {
+    if (!disconnectTarget) return;
+    setBusy(true);
+    try {
+      await api.disconnectGpsIntegration(disconnectTarget.id);
+      toast(t('integrations.disconnected'));
+      setDisconnectTarget(null);
+      setSelected(null);
+      void integrations.reload();
+      void vehicles.reload();
+    } catch (err) {
+      toast(errorMessage(err), 'danger');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const link = async (externalId: string, vehicleId: string) => {
+    if (!current) return;
+    try {
+      const prev = vehicles.data?.find((v) => v.externalGpsId === externalId && v.externalGpsProvider === current.provider.toLowerCase());
+      if (prev) await api.linkVehicleGps(prev.id, null);
+      if (vehicleId) await api.linkVehicleGps(vehicleId, { integrationId: current.id, externalId });
+      toast(t('common.saved'));
+      void devices.reload();
+      void vehicles.reload();
+    } catch (err) {
+      toast(errorMessage(err), 'danger');
+    }
+  };
+
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(t('integrations.copied'));
+    } catch {
+      toast(text);
+    }
+  };
+
+  const fields = connecting ? PROVIDER_FIELDS[connecting] : null;
+
+  return (
+    <>
+      <PageHeader title={t('integrations.title')} subtitle={t('integrations.subtitle')} />
+
+      <ol className="mb-6 grid gap-3 sm:grid-cols-3">
+        {(['step1', 'step2', 'step3'] as const).map((k, i) => (
+          <li key={k} className="flex gap-3 rounded-lg border border-line bg-surface p-4">
+            <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-ink font-display text-lg font-bold text-surface">
+              {i + 1}
+            </span>
+            <span>
+              <span className="block font-semibold">{t(`integrations.${k}Title`)}</span>
+              <span className="text-sm text-ink-muted">{t(`integrations.${k}Body`)}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+
+      {integrations.loading && !integrations.data ? <Spinner /> : null}
+      {integrations.error ? <Callout tone="danger" role="alert">{errorMessage(integrations.error)}</Callout> : null}
+
+      <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {GPS_PROVIDERS.map((provider) => {
+          const g = byProvider.get(provider);
+          const soon = COMING_SOON.includes(provider);
+          return (
+            <li key={provider}>
+              <Card className={cn('flex h-full flex-col', g?.status === 'ERROR' && 'border-danger', soon && 'border-dashed')}>
+                <CardBody className="flex flex-1 flex-col gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="flex items-center gap-3">
+                      <span aria-hidden="true" className="flex size-11 items-center justify-center rounded-md bg-asphalt text-signal">
+                        <Satellite className="size-6" />
+                      </span>
+                      <span>
+                        <span className="block font-display text-xl font-bold uppercase tracking-wide">{t(`integrations.provider.${provider}.name`)}</span>
+                        <span className="text-xs text-ink-muted">{t(`integrations.provider.${provider}.kind`)}</span>
+                      </span>
+                    </span>
+                    <StatusBadge integration={g} comingSoon={soon} />
+                  </div>
+                  <p className="text-sm text-ink-muted">{t(`integrations.provider.${provider}.description`)}</p>
+                  {g ? (
+                    <dl className="grid grid-cols-2 gap-2 text-sm">
+                      <div>
+                        <dt className="text-ink-muted">{t('integrations.devices')}</dt>
+                        <dd className="font-semibold tabular">{g.deviceCount}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-ink-muted">{t('integrations.lastSync')}</dt>
+                        <dd className="font-semibold">{g.lastSyncAt ? formatRelative(g.lastSyncAt, lng) : '—'}</dd>
+                      </div>
+                    </dl>
+                  ) : null}
+                  {g?.status === 'ERROR' && g.lastError ? <Callout tone="danger">{g.lastError}</Callout> : null}
+                  <div className="mt-auto flex flex-wrap gap-2 pt-2">
+                    {soon ? (
+                      <p className="text-sm font-semibold text-info">{t('integrations.comingSoonHelp')}</p>
+                    ) : !g ? (
+                      <Button size="sm" onClick={() => openConnect(provider)}>
+                        <PlugZap aria-hidden="true" />
+                        {t('integrations.connect')}
+                      </Button>
+                    ) : (
+                      <>
+                        {g.status === 'ERROR' ? (
+                          <Button size="sm" onClick={() => openConnect(provider)}>
+                            <PlugZap aria-hidden="true" />
+                            {t('integrations.reconnect')}
+                          </Button>
+                        ) : (
+                          <Button size="sm" variant="outline" onClick={() => setSelected(g.id)} aria-pressed={current?.id === g.id}>
+                            <Link2 aria-hidden="true" />
+                            {t('integrations.viewDevices')}
+                          </Button>
+                        )}
+                        <Button size="sm" variant="ghost" onClick={() => void test(g)} aria-label={`${t('integrations.test')} ${t(`integrations.provider.${provider}.name`)}`}>
+                          <RefreshCw aria-hidden="true" />
+                          {t('integrations.test')}
+                        </Button>
+                        <Button size="sm" variant="ghost" className="text-danger" onClick={() => setDisconnectTarget(g)} aria-label={`${t('integrations.disconnect')} ${t(`integrations.provider.${provider}.name`)}`}>
+                          <Unplug aria-hidden="true" />
+                          {t('integrations.disconnect')}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </CardBody>
+              </Card>
+            </li>
+          );
+        })}
+      </ul>
+
+      {current ? (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle>{t('integrations.devicesTitle', { provider: t(`integrations.provider.${current.provider}.name`) })}</CardTitle>
+            <p className="mt-1 text-sm text-ink-muted">{t('integrations.devicesHelp')}</p>
+          </CardHeader>
+          <CardBody>
+            {current.webhookUrl ? (
+              <Callout tone="info" title={t('integrations.webhookTitle')} className="mb-4">
+                <p>{t('integrations.webhookBody')}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <code className="break-all rounded bg-surface px-2 py-1 font-mono text-sm text-ink">{current.webhookUrl}</code>
+                  <Button size="sm" variant="outline" onClick={() => void copy(current.webhookUrl!)}>
+                    <Copy aria-hidden="true" />
+                    {t('integrations.copy')}
+                  </Button>
+                </div>
+              </Callout>
+            ) : null}
+            {devices.loading && !devices.data ? <Spinner /> : null}
+            {devices.data ? (
+              <Table label={t('integrations.devicesTitle', { provider: t(`integrations.provider.${current.provider}.name`) })}>
+                <thead>
+                  <tr>
+                    <Th>{t('integrations.device')}</Th>
+                    <Th>{t('integrations.externalId')}</Th>
+                    <Th>{t('integrations.lastPosition')}</Th>
+                    <Th>{t('integrations.linkedVehicle')}</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {devices.data.map((d) => {
+                    const linked = vehicles.data?.find((v) => v.id === d.linkedVehicleId);
+                    return (
+                      <Tr key={d.externalId}>
+                        <Td className="font-semibold">{d.name}</Td>
+                        <Td className="font-mono text-sm">{d.externalId}</Td>
+                        <Td>{d.lastPositionAt ? formatRelative(d.lastPositionAt, lng) : '—'}</Td>
+                        <Td>
+                          <div className="flex items-center gap-2">
+                            {linked ? <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-ok" /> : null}
+                            <Select
+                              aria-label={t('integrations.linkFor', { device: d.name })}
+                              className="max-w-64"
+                              value={d.linkedVehicleId ?? ''}
+                              onChange={(e) => void link(d.externalId, e.target.value)}
+                            >
+                              <option value="">{t('integrations.notLinked')}</option>
+                              {vehicles.data?.map((v) => (
+                                <option key={v.id} value={v.id}>
+                                  {v.identifier} · {v.brand} {v.model}
+                                </option>
+                              ))}
+                            </Select>
+                          </div>
+                        </Td>
+                      </Tr>
+                    );
+                  })}
+                </tbody>
+              </Table>
+            ) : null}
+          </CardBody>
+        </Card>
+      ) : null}
+
+      {vehicles.data ? (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle>{t('integrations.coverageTitle')}</CardTitle>
+          </CardHeader>
+          <CardBody>
+            <ul className="flex flex-wrap gap-3">
+              {vehicles.data.map((v) => (
+                <li key={v.id} className={cn('flex items-center gap-2 rounded-md border px-3 py-2', v.externalGpsId ? 'border-line' : 'border-dashed border-line-strong')}>
+                  <Plate size="sm">{v.identifier}</Plate>
+                  <span className={cn('text-sm', v.externalGpsId ? 'font-semibold' : 'text-ink-muted')}>
+                    {v.externalGpsProvider ? t(`integrations.provider.${v.externalGpsProvider.toUpperCase() as GpsProvider}.name`) : t('integrations.noGps')}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </CardBody>
+        </Card>
+      ) : null}
+
+      <Dialog
+        open={connecting !== null}
+        onOpenChange={(o) => !o && setConnecting(null)}
+        title={connecting ? t('integrations.connectTitle', { provider: t(`integrations.provider.${connecting}.name`) }) : ''}
+        description={connecting ? t(`integrations.provider.${connecting}.howTo`) : undefined}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setConnecting(null)}>{t('common.cancel')}</Button>
+            <Button type="submit" form="gps-form" disabled={busy}>{busy ? t('integrations.validating') : t('integrations.connect')}</Button>
+          </>
+        }
+      >
+        {fields ? (
+          <form id="gps-form" onSubmit={connect} className="grid gap-4">
+            {formError ? <Callout tone="danger" role="alert">{formError}</Callout> : null}
+            {fields.baseUrl ? (
+              <Field label={t('integrations.baseUrl')} required hint={t(`integrations.provider.${connecting!}.urlHint`)}>
+                {(p) => <Input {...p} type="url" required inputMode="url" placeholder="https://" value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />}
+              </Field>
+            ) : null}
+            {fields.username ? (
+              <Field label={t('integrations.username')} required>
+                {(p) => <Input {...p} required autoComplete="off" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />}
+              </Field>
+            ) : null}
+            <Field label={t(`integrations.secret.${fields.secretKey}`)} required hint={t('integrations.secretHint')}>
+              {(p) => <Input {...p} type="password" required autoComplete="new-password" value={form.secret} onChange={(e) => setForm({ ...form, secret: e.target.value })} />}
+            </Field>
+          </form>
+        ) : null}
+      </Dialog>
+
+      <ConfirmDialog
+        open={disconnectTarget !== null}
+        onOpenChange={(o) => !o && setDisconnectTarget(null)}
+        title={disconnectTarget ? t('integrations.disconnectTitle', { provider: t(`integrations.provider.${disconnectTarget.provider}.name`) }) : ''}
+        description={t('integrations.disconnectBody')}
+        confirmLabel={t('integrations.disconnect')}
+        destructive
+        busy={busy}
+        onConfirm={() => void disconnect()}
+      />
+    </>
+  );
+}

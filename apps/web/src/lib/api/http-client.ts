@@ -156,6 +156,24 @@ export class HttpApiClient implements ApiClient {
   // --- Superadmin ----------------------------------------------------------------------------
   getPlatformMetrics: ApiClient['getPlatformMetrics'] = () => this.get('/platform/metrics');
   listTenants: ApiClient['listTenants'] = () => this.get('/platform/tenants');
+  listPlans: ApiClient['listPlans'] = () => this.get('/platform/plans');
+  getBillingSummary: ApiClient['getBillingSummary'] = () => this.get('/platform/billing/summary');
+  listInvoices: ApiClient['listInvoices'] = (filter = {}) => {
+    const q = new URLSearchParams();
+    if (filter.status?.length) q.set('status', filter.status.join(','));
+    if (filter.overdue !== undefined) q.set('overdue', String(filter.overdue));
+    if (filter.tenantId) q.set('tenantId', filter.tenantId);
+    if (filter.limit) q.set('limit', String(filter.limit));
+    if (filter.offset) q.set('offset', String(filter.offset));
+    return this.get(`/platform/invoices${q.size ? `?${q}` : ''}`);
+  };
+  markInvoicePaid: ApiClient['markInvoicePaid'] = (id, input) => this.post(`/platform/invoices/${id}/mark-paid`, input ?? {});
+  linkVehicleGps: ApiClient['linkVehicleGps'] = (vehicleId, link) => this.put(`/vehicles/${vehicleId}/gps-link`, link);
+  listGpsIntegrations: ApiClient['listGpsIntegrations'] = () => this.get('/integrations/gps');
+  connectGpsIntegration: ApiClient['connectGpsIntegration'] = (input) => this.post('/integrations/gps', input);
+  testGpsIntegration: ApiClient['testGpsIntegration'] = (id) => this.post(`/integrations/gps/${id}/test`);
+  disconnectGpsIntegration: ApiClient['disconnectGpsIntegration'] = (id) => this.del(`/integrations/gps/${id}`);
+  listGpsDevices: ApiClient['listGpsDevices'] = (id) => this.get(`/integrations/gps/${id}/devices`);
   createTenant: ApiClient['createTenant'] = (input) => this.post('/platform/tenants', input);
   updateTenant: ApiClient['updateTenant'] = (id, patch) => this.patch(`/platform/tenants/${id}`, patch);
   setTenantStatus: ApiClient['setTenantStatus'] = (id, status, reason) => this.post(`/platform/tenants/${id}/status`, { status, reason });

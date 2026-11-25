@@ -17,6 +17,7 @@ const named = <T extends Record<string, unknown>, K extends keyof T>(loader: () 
 
 const PlatformDashboardPage = named(() => import('@/pages/platform/platform-dashboard-page'), 'PlatformDashboardPage');
 const TenantsPage = named(() => import('@/pages/platform/tenants-page'), 'TenantsPage');
+const BillingPage = named(() => import('@/pages/platform/billing-page'), 'BillingPage');
 const TemplatesPage = lazy(async () => ({ default: (await import('@/pages/company/templates-page')).TemplatesPage }));
 const TemplateBuilderPage = lazy(async () => ({ default: (await import('@/pages/company/template-builder-page')).TemplateBuilderPage }));
 const CompanyDashboardPage = named(() => import('@/pages/company/company-dashboard-page'), 'CompanyDashboardPage');
@@ -26,6 +27,7 @@ const AssignmentsPage = named(() => import('@/pages/company/assignments-page'), 
 const UsersPage = named(() => import('@/pages/company/users-page'), 'UsersPage');
 const AuditPage = named(() => import('@/pages/company/audit-page'), 'AuditPage');
 const SettingsPage = named(() => import('@/pages/company/settings-page'), 'SettingsPage');
+const IntegrationsPage = named(() => import('@/pages/company/integrations-page'), 'IntegrationsPage');
 const DriverHomePage = named(() => import('@/pages/driver/driver-home-page'), 'DriverHomePage');
 const DriverHistoryPage = named(() => import('@/pages/driver/driver-history-page'), 'DriverHistoryPage');
 const ChecklistRunPage = named(() => import('@/pages/driver/checklist-run-page'), 'ChecklistRunPage');
@@ -64,6 +66,7 @@ export function App() {
                   <Route index element={<HomeRedirect />} />
                   <Route path="/platform" element={guard(['SUPERADMIN'], <PlatformDashboardPage />)} />
                   <Route path="/platform/tenants" element={guard(['SUPERADMIN'], <TenantsPage />)} />
+                  <Route path="/platform/billing" element={guard(['SUPERADMIN'], <BillingPage />)} />
                   <Route path="/platform/templates" element={guard(['SUPERADMIN'], <TemplatesPage scope="global" />)} />
                   <Route path="/platform/templates/:id" element={guard(['SUPERADMIN'], <TemplateBuilderPage scope="global" />)} />
                   <Route path="/company" element={guard(company, <CompanyDashboardPage />)} />
@@ -74,6 +77,7 @@ export function App() {
                   <Route path="/company/templates" element={guard(company, <TemplatesPage scope="tenant" />)} />
                   <Route path="/company/templates/:id" element={guard(company, <TemplateBuilderPage scope="tenant" />)} />
                   <Route path="/company/audit" element={guard(company, <AuditPage />)} />
+                  <Route path="/company/integrations" element={guard(['ADMIN'], <IntegrationsPage />)} />
                   <Route path="/company/settings" element={guard(['ADMIN'], <SettingsPage />)} />
                   <Route path="/driver" element={guard(['WORKER'], <DriverHomePage />)} />
                   <Route path="/driver/history" element={guard(['WORKER'], <DriverHistoryPage />)} />

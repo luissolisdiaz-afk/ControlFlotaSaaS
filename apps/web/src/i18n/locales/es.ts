@@ -1,5 +1,8 @@
 /** Español (idioma fuente). en.ts y pt.ts deben tener exactamente las mismas claves. */
+import { extraEs } from './extra';
+
 const es = {
+  ...extraEs,
   common: {
     appName: 'ControlFlota',
     save: 'Guardar',
@@ -184,6 +187,8 @@ const es = {
     home: 'Mis vehículos',
     history: 'Mi historial',
     preferences: 'Preferencias',
+    billing: 'Facturación',
+    integrations: 'Integraciones GPS',
   },
   auth: {
     title: 'Iniciar sesión',

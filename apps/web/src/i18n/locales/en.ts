@@ -1,6 +1,8 @@
 import type { Messages } from './es';
+import { extraEn } from './extra';
 
 const en: Messages = {
+  ...extraEn,
   common: {
     appName: 'ControlFlota',
     save: 'Save',
@@ -162,6 +164,8 @@ const en: Messages = {
     home: 'My vehicles',
     history: 'My history',
     preferences: 'Preferences',
+    billing: 'Billing',
+    integrations: 'GPS integrations',
   },
   auth: {
     title: 'Sign in',

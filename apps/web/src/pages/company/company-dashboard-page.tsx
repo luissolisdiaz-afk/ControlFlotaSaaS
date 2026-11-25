@@ -1,8 +1,8 @@
-import { AlertOctagon, CalendarClock, ClipboardCheck, Clock, Route, Truck, Wrench } from 'lucide-react';
+import { AlertOctagon, ArrowRight, CalendarClock, CheckCircle2, ClipboardCheck, Clock, Route, Truck, Wrench } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import { useSession } from '@/auth/auth-context';
+import { useAuth, useSession } from '@/auth/auth-context';
 import { Kpi } from '@/components/domain/kpi';
 import { Plate } from '@/components/domain/plate';
 import { SeverityBadge, SubmissionStatusBadge } from '@/components/domain/status';
@@ -13,7 +13,7 @@ import { PageHeader, Spinner } from '@/components/ui/misc';
 import { Table, Td, Th, Tr } from '@/components/ui/table';
 import { useErrorMessage } from '@/hooks/use-error-message';
 import { useResource } from '@/hooks/use-resource';
-import { api } from '@/lib/api';
+import { api, SUBADMIN_PERMISSIONS } from '@/lib/api';
 import { daysUntil, DEFAULT_REGIONAL, formatDate, formatDateTime, formatDistance, formatRelative, formatTime } from '@/lib/format';
 
 const FleetMap = lazy(() => import('@/components/map/fleet-map'));
@@ -37,15 +37,87 @@ export function CompanyDashboardPage() {
     return u ? `${u.firstName} ${u.lastName}` : '—';
   };
 
+  const { can } = useAuth();
+  const isSupervisor = session.user.role === 'SUBADMIN';
   const k = kpis.data;
+
+  // "Necesita atención": lo que alguien tiene que resolver hoy, de lo más grave a lo menos
+  type Item = { key: string; tone: 'danger' | 'warn'; plate?: string; text: string; to?: string; action?: string };
+  const attention: Item[] = [];
+  if (k && alerts.data) {
+    for (const a of alerts.data.filter((x) => x.blocksVehicle)) {
+      attention.push({ key: a.id, tone: 'danger', plate: plateOf(a.vehicleId), text: t('attention.blocked', { title: a.failedItems?.[0]?.label ?? a.title }), to: '/company/alerts', action: t('attention.review') });
+    }
+    for (const p of k.pendingToday) {
+      attention.push({
+        key: `p-${p.vehicleId}-${p.driverId}`,
+        tone: 'warn',
+        plate: p.identifier,
+        text: p.shiftLabel ? t('attention.pendingShift', { name: p.driverName, shift: p.shiftLabel }) : t('attention.pending', { name: p.driverName }),
+      });
+    }
+    for (const d of k.expiringDocuments.filter((x) => daysUntil(x.expiresAt) <= 15)) {
+      attention.push({ key: `d-${d.vehicleId}-${d.type}`, tone: 'warn', plate: d.identifier, text: t('attention.document', { doc: t(`enums.docType.${d.type}`), count: daysUntil(d.expiresAt) }), to: '/company/fleet', action: t('attention.update') });
+    }
+    for (const l of k.expiringLicenses.filter((x) => daysUntil(x.expiresAt) <= 30)) {
+      attention.push({ key: `l-${l.driverId}`, tone: 'warn', text: t('attention.license', { name: l.name, count: daysUntil(l.expiresAt) }), to: '/company/users', action: t('attention.update') });
+    }
+  }
+  const myPerms = session.user.permissions ?? session.tenant?.settings.subadminPermissions ?? [];
+
   return (
     <>
       <PageHeader title={t('company.dashboardTitle')} subtitle={t('company.dashboardSubtitle', { date: formatDate(new Date().toISOString(), lng, tz) })} />
       {kpis.error ? <Callout tone="danger" role="alert">{errorMessage(kpis.error)}</Callout> : null}
+      {isSupervisor ? (
+        <Callout tone="info" className="mb-6" title={session.user.vehicleScope ? t('scope.bannerSome', { count: session.user.vehicleScope.length }) : t('scope.bannerAll')}>
+          {session.user.vehicleScope && vehicles.data ? (
+            <span className="mt-1 flex flex-wrap gap-2">
+              {vehicles.data.map((v) => (
+                <Plate key={v.id} size="sm">{v.identifier}</Plate>
+              ))}
+            </span>
+          ) : null}
+          <span className="mt-2 block text-sm">
+            {t('scope.bannerPerms', { list: SUBADMIN_PERMISSIONS.filter((p) => myPerms.includes(p)).map((p) => t(`enums.permission.${p}`).toLowerCase()).join(', ') })}
+          </span>
+        </Callout>
+      ) : null}
       {!k ? (
         <Spinner />
       ) : (
         <>
+          <Card className="mb-6 border-2 border-ink">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle>{t('attention.title')}</CardTitle>
+              <span className="text-sm text-ink-muted">{t('attention.subtitle')}</span>
+            </CardHeader>
+            <CardBody>
+              {attention.length === 0 ? (
+                <p className="flex items-center gap-2 font-semibold text-ok">
+                  <CheckCircle2 aria-hidden="true" className="size-5" />
+                  {t('attention.allClear')}
+                </p>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {attention.map((a) => (
+                    <li key={a.key} className="flex flex-wrap items-center gap-3 py-2.5">
+                      <span aria-hidden="true" className={a.tone === 'danger' ? 'h-8 w-1.5 shrink-0 rounded-full hazard-stripes' : 'h-8 w-1.5 shrink-0 rounded-full bg-signal'} />
+                      {a.tone === 'danger' ? <AlertOctagon aria-hidden="true" className="size-5 shrink-0 text-danger" /> : <Clock aria-hidden="true" className="size-5 shrink-0 text-warn" />}
+                      {a.plate ? <Plate size="sm">{a.plate}</Plate> : null}
+                      <span className={a.tone === 'danger' ? 'flex-1 font-semibold text-danger' : 'flex-1'}>{a.text}</span>
+                      {a.to && a.action && (a.to !== '/company/alerts' || can('alerts.manage')) ? (
+                        <Link to={a.to} className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+                          {a.action}
+                          <ArrowRight aria-hidden="true" />
+                        </Link>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardBody>
+          </Card>
           <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             <Kpi
               label={t('company.fleetOperational')}

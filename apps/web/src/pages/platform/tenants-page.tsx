@@ -13,8 +13,8 @@ import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
 import { useResource } from '@/hooks/use-resource';
 import { LOCALE_NAMES, SUPPORTED_LOCALES } from '@/i18n';
-import { api, type TenantInput, type TenantWithUsage } from '@/lib/api';
-import { formatDate } from '@/lib/format';
+import { api, type Plan, type TenantInput, type TenantWithUsage } from '@/lib/api';
+import { formatDate, formatMoney } from '@/lib/format';
 
 const EMPTY: TenantInput = {
   name: '',
@@ -41,6 +41,29 @@ export function TenantsPage() {
   const toast = useToast();
   const errorMessage = useErrorMessage();
   const tenants = useResource(() => api.listTenants(), []);
+  const plans = useResource(() => api.listPlans(), []);
+  const planLabel = (p: Plan) =>
+    t('billing.planOption', {
+      name: p.name,
+      price: formatMoney(p.monthlyPrice, p.currency, i18n.language),
+      included: p.includedVehicles,
+      extra: formatMoney(p.pricePerVehicle, p.currency, i18n.language),
+    });
+  const choosePlan = (code: string) => {
+    const p = plans.data?.find((x) => x.code === code);
+    setForm((f) => ({ ...f, plan: code, planCode: code, ...(p ? { maxVehicles: p.maxVehicles, maxUsers: p.maxUsers } : {}) }));
+  };
+  const planOptions = plans.data?.length
+    ? plans.data.map((p) => (
+        <option key={p.code} value={p.code}>
+          {planLabel(p)}
+        </option>
+      ))
+    : ['standard', 'professional', 'enterprise'].map((c) => (
+        <option key={c} value={c}>
+          {c}
+        </option>
+      ));
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<TenantInput>(EMPTY);
   const [formError, setFormError] = useState<string | null>(null);
@@ -119,6 +142,7 @@ export function TenantsPage() {
               <Th>{t('superadmin.tenantName')}</Th>
               <Th>{t('common.status')}</Th>
               <Th>{t('superadmin.plan')}</Th>
+              <Th className="text-right">{t('billing.monthlyFee')}</Th>
               <Th>{t('superadmin.totalVehicles')}</Th>
               <Th>{t('superadmin.totalUsers')}</Th>
               <Th>{t('superadmin.submissions30d')}</Th>
@@ -142,6 +166,7 @@ export function TenantsPage() {
                   {tenant.suspendedReason ? <span className="mt-1 block text-xs text-ink-muted">{tenant.suspendedReason}</span> : null}
                 </Td>
                 <Td className="capitalize">{tenant.plan}</Td>
+                <Td className="whitespace-nowrap text-right tabular">{formatMoney(tenant.monthlyFee, tenant.currency, i18n.language)}</Td>
                 <Td className="tabular">{t('superadmin.usageValue', { used: tenant.vehicleCount, max: tenant.maxVehicles })}</Td>
                 <Td className="tabular">{t('superadmin.usageValue', { used: tenant.userCount, max: tenant.maxUsers })}</Td>
                 <Td className="tabular">{tenant.submissionsLast30d}</Td>
@@ -199,12 +224,10 @@ export function TenantsPage() {
               <Input {...p} required maxLength={2} pattern="[A-Za-z]{2}" autoCapitalize="characters" value={form.countryCode} onChange={(e) => set('countryCode', e.target.value.toUpperCase())} />
             )}
           </Field>
-          <Field label={t('superadmin.plan')}>
+          <Field label={t('superadmin.plan')} hint={t('billing.planHelp')}>
             {(p) => (
-              <Select {...p} value={form.plan} onChange={(e) => set('plan', e.target.value)}>
-                <option value="standard">Standard</option>
-                <option value="professional">Professional</option>
-                <option value="enterprise">Enterprise</option>
+              <Select {...p} value={form.plan} onChange={(e) => choosePlan(e.target.value)}>
+                {planOptions}
               </Select>
             )}
           </Field>
@@ -253,6 +276,7 @@ export function TenantsPage() {
           </Field>
           <fieldset className="grid gap-4 border-t border-line pt-4 sm:col-span-2 sm:grid-cols-3">
             <legend className="font-display text-lg font-semibold uppercase tracking-wider">{t('superadmin.adminSection')}</legend>
+            <p className="-mt-2 text-sm text-ink-muted sm:col-span-3">{t('billing.adminSectionHelp')}</p>
             <Field label={t('superadmin.adminEmail')} required>
               {(p) => <Input {...p} type="email" required autoComplete="off" value={form.adminEmail} onChange={(e) => set('adminEmail', e.target.value)} />}
             </Field>
@@ -282,9 +306,7 @@ export function TenantsPage() {
             <Field label={t('superadmin.plan')}>
               {(p) => (
                 <Select {...p} value={limitsTarget.plan} onChange={(e) => setLimitsTarget({ ...limitsTarget, plan: e.target.value })}>
-                  <option value="standard">Standard</option>
-                  <option value="professional">Professional</option>
-                  <option value="enterprise">Enterprise</option>
+                  {planOptions}
                 </Select>
               )}
             </Field>

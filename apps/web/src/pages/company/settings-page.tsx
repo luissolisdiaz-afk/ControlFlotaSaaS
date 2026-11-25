@@ -1,4 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { PlugZap } from 'lucide-react';
+import { Link } from 'react-router';
+import { buttonVariants } from '@/components/ui/button';
 import { useTranslation } from 'react-i18next';
 import { useAuth, useSession } from '@/auth/auth-context';
 import { Button } from '@/components/ui/button';
@@ -12,7 +15,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
 import { LOCALE_NAMES, SUPPORTED_LOCALES } from '@/i18n';
-import { api, SUBADMIN_PERMISSIONS, type SubadminPermission, type Tenant, type TenantSettingsInput } from '@/lib/api';
+import { api, SUBADMIN_PERMISSIONS, type NotificationSettings, type SubadminPermission, type Tenant, type TenantSettingsInput } from '@/lib/api';
+
+const DEFAULT_NOTIFICATIONS: NotificationSettings = { criticalEmail: true, recipients: [], documentExpiryDays: 30, dailyDigest: false };
 import { formatDate } from '@/lib/format';
 
 const TIMEZONES = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['UTC'];
@@ -26,6 +31,9 @@ export function SettingsPage() {
   const [tenant, setLocalTenant] = useState<Tenant>(session.tenant!);
   const [form, setForm] = useState<TenantSettingsInput>({});
   const [busy, setBusy] = useState(false);
+  const [recipients, setRecipients] = useState('');
+  const notif = form.notifications ?? DEFAULT_NOTIFICATIONS;
+  const setNotif = (patch: Partial<NotificationSettings>) => setForm((f) => ({ ...f, notifications: { ...(f.notifications ?? DEFAULT_NOTIFICATIONS), ...patch } }));
 
   useEffect(() => {
     void api.getTenant().then((tn) => {
@@ -45,7 +53,9 @@ export function SettingsPage() {
       volumeUnit: tenant.volumeUnit,
       vehicleIdentifierLabel: tenant.vehicleIdentifierLabel,
       subadminPermissions: tenant.settings.subadminPermissions ?? [],
+      notifications: tenant.settings.notifications ?? DEFAULT_NOTIFICATIONS,
     });
+    setRecipients((tenant.settings.notifications?.recipients ?? []).join(', '));
   }, [tenant]);
 
   const set = <K extends keyof TenantSettingsInput>(k: K, v: TenantSettingsInput[K]) => setForm((f) => ({ ...f, [k]: v }));
@@ -54,11 +64,11 @@ export function SettingsPage() {
     setTenant(tn);
   };
 
-  const save = async (e: FormEvent) => {
+  const save = async (e: FormEvent, override: TenantSettingsInput = {}) => {
     e.preventDefault();
     setBusy(true);
     try {
-      apply(await api.updateTenantSettings(form));
+      apply(await api.updateTenantSettings({ ...form, ...override }));
       toast(t('common.saved'));
     } catch (err) {
       toast(errorMessage(err), 'danger');
@@ -81,6 +91,8 @@ export function SettingsPage() {
           <TabsTrigger value="general">{t('settings.general')}</TabsTrigger>
           <TabsTrigger value="regional">{t('settings.regional')}</TabsTrigger>
           <TabsTrigger value="permissions">{t('settings.permissions')}</TabsTrigger>
+          <TabsTrigger value="notifications">{t('notifications.tab')}</TabsTrigger>
+          <TabsTrigger value="integrations">{t('nav.integrations')}</TabsTrigger>
           <TabsTrigger value="plan">{t('settings.plan')}</TabsTrigger>
         </TabsList>
 
@@ -142,6 +154,7 @@ export function SettingsPage() {
           <form onSubmit={save} className="max-w-3xl">
             <fieldset>
               <legend className="text-ink-muted">{t('settings.permissionsHelp')}</legend>
+              <Callout tone="info" className="mt-3">{t('scope.defaultsHint')}</Callout>
               <div className="mt-3 grid gap-x-6 sm:grid-cols-2">
                 {SUBADMIN_PERMISSIONS.map((perm) => (
                   <label key={perm} className="flex min-h-11 items-center gap-3 cursor-pointer">
@@ -158,6 +171,52 @@ export function SettingsPage() {
             </fieldset>
             {saveBar}
           </form>
+        </TabsContent>
+
+        <TabsContent value="notifications">
+          <form
+            onSubmit={(e) => void save(e, { notifications: { ...notif, recipients: recipients.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean) } })}
+            className="grid max-w-3xl gap-4"
+          >
+            <p className="text-ink-muted">{t('notifications.intro')}</p>
+            <label className="flex min-h-11 items-start gap-3">
+              <Checkbox className="mt-0.5" checked={notif.criticalEmail} onChange={(e) => setNotif({ criticalEmail: e.target.checked })} />
+              <span>
+                <span className="block font-semibold">{t('notifications.critical')}</span>
+                <span className="text-sm text-ink-muted">{t('notifications.criticalHelp')}</span>
+              </span>
+            </label>
+            <label className="flex min-h-11 items-start gap-3">
+              <Checkbox className="mt-0.5" checked={notif.dailyDigest} onChange={(e) => setNotif({ dailyDigest: e.target.checked })} />
+              <span>
+                <span className="block font-semibold">{t('notifications.digest')}</span>
+                <span className="text-sm text-ink-muted">{t('notifications.digestHelp')}</span>
+              </span>
+            </label>
+            <Field label={t('notifications.expiryDays')} hint={t('notifications.expiryDaysHelp')} className="max-w-xs">
+              {(p) => (
+                <Select {...p} value={notif.documentExpiryDays} onChange={(e) => setNotif({ documentExpiryDays: Number(e.target.value) })}>
+                  {[7, 15, 30, 45, 60].map((d) => (
+                    <option key={d} value={d}>{t('notifications.days', { count: d })}</option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label={t('notifications.recipients')} hint={t('notifications.recipientsHelp')}>
+              {(p) => <Textarea {...p} rows={2} value={recipients} onChange={(e) => setRecipients(e.target.value)} />}
+            </Field>
+            {saveBar}
+          </form>
+        </TabsContent>
+
+        <TabsContent value="integrations">
+          <div className="max-w-3xl">
+            <p className="text-ink-muted">{t('integrations.settingsIntro')}</p>
+            <Link to="/company/integrations" className={buttonVariants({ className: 'mt-4' })}>
+              <PlugZap aria-hidden="true" />
+              {t('integrations.manage')}
+            </Link>
+          </div>
         </TabsContent>
 
         <TabsContent value="plan">

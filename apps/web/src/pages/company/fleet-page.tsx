@@ -16,6 +16,8 @@ import { useErrorMessage } from '@/hooks/use-error-message';
 import { useResource } from '@/hooks/use-resource';
 import {
   api,
+  GPS_PROVIDERS,
+  type GpsProvider,
   VEHICLE_DOCUMENT_TYPES,
   VEHICLE_STATUSES,
   VEHICLE_TYPES,
@@ -70,6 +72,11 @@ export function FleetPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<Vehicle | null>(null);
+  // Solo el Admin gestiona integraciones; el supervisor ve la lista fija de proveedores
+  const gps = useResource(() => (isAdmin ? api.listGpsIntegrations() : Promise.resolve([])), [isAdmin]);
+  const gpsIntegration = gps.data?.find((g) => g.provider.toLowerCase() === form?.externalGpsProvider);
+  const gpsDevices = useResource(() => (gpsIntegration ? api.listGpsDevices(gpsIntegration.id) : Promise.resolve([])), [gpsIntegration?.id]);
+  const providerName = (p: string) => (GPS_PROVIDERS.includes(p.toUpperCase() as GpsProvider) ? t(`integrations.provider.${p.toUpperCase() as GpsProvider}.name`) : p);
 
   const visible = useMemo(() => (vehicles.data ?? []).filter((v) => !filter || v.status === filter), [vehicles.data, filter]);
 
@@ -205,7 +212,7 @@ export function FleetPage() {
                   {v.externalGpsId ? (
                     <span className="mt-1 flex items-center gap-1 text-xs text-ink-muted">
                       <Satellite aria-hidden="true" className="size-3.5" />
-                      {v.externalGpsProvider} · {v.externalGpsId}
+                      {providerName(v.externalGpsProvider ?? '')} · {v.externalGpsId}
                     </span>
                   ) : null}
                   {v.lastKnownAt ? (
@@ -320,11 +327,27 @@ export function FleetPage() {
                 </Select>
               )}
             </Field>
-            <Field label={t('fleet.gpsProvider')} hint={t('fleet.gpsProviderHelp')}>
-              {(p) => <Input {...p} value={form.externalGpsProvider} onChange={(e) => set('externalGpsProvider', e.target.value)} />}
+            <Field label={t('fleet.gpsProvider')} hint={isAdmin && !gps.data?.length ? t('integrations.fleetConnectFirst') : t('fleet.gpsProviderHelp')}>
+              {(p) => (
+                <Select {...p} value={form.externalGpsProvider} onChange={(e) => set('externalGpsProvider', e.target.value)}>
+                  <option value="">{t('integrations.fleetNoGps')}</option>
+                  {(isAdmin ? (gps.data ?? []).filter((g) => g.status !== 'DISCONNECTED').map((g) => g.provider) : GPS_PROVIDERS.filter((x) => x !== 'GPSWOX')).map((pr) => (
+                    <option key={pr} value={pr.toLowerCase()}>{t(`integrations.provider.${pr}.name`)}</option>
+                  ))}
+                </Select>
+              )}
             </Field>
-            <Field label={t('fleet.gpsId')} hint={t('fleet.gpsIdHelp')}>
-              {(p) => <Input {...p} className="font-mono" value={form.externalGpsId} onChange={(e) => set('externalGpsId', e.target.value)} />}
+            <Field label={t('fleet.gpsId')} hint={gpsDevices.data?.length ? t('integrations.fleetPickId') : t('fleet.gpsIdHelp')}>
+              {(p) => (
+                <>
+                  <Input {...p} className="font-mono" list="gps-device-ids" disabled={!form.externalGpsProvider} value={form.externalGpsId} onChange={(e) => set('externalGpsId', e.target.value)} />
+                  <datalist id="gps-device-ids">
+                    {gpsDevices.data?.map((d) => (
+                      <option key={d.externalId} value={d.externalId}>{d.name}</option>
+                    ))}
+                  </datalist>
+                </>
+              )}
             </Field>
             <Field label={t('fleet.notes')} className="sm:col-span-2 lg:col-span-3">
               {(p) => <Textarea {...p} rows={2} value={form.notes} onChange={(e) => set('notes', e.target.value)} />}

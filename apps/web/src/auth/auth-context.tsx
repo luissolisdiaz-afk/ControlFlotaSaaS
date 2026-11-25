@@ -65,7 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (permission: SubadminPermission) => {
       if (!session) return false;
       if (session.user.role === 'ADMIN') return true;
-      if (session.user.role === 'SUBADMIN') return session.tenant?.settings.subadminPermissions?.includes(permission) ?? false;
+      if (session.user.role === 'SUBADMIN') return (session.user.permissions ?? session.tenant?.settings.subadminPermissions ?? []).includes(permission);
       return false;
     },
     [session],

@@ -77,6 +77,23 @@ export const SUBADMIN_PERMISSIONS = [
 ] as const;
 export type SubadminPermission = (typeof SUBADMIN_PERMISSIONS)[number];
 
+export interface NotificationSettings {
+  /** Enviar correo inmediato ante una falla crítica. */
+  criticalEmail: boolean;
+  /** Destinatarios adicionales de alertas (además de Admin y supervisores con alcance). */
+  recipients: string[];
+  /** Avisar con esta anticipación los vencimientos de documentos y licencias. */
+  documentExpiryDays: number;
+  /** Resumen diario por correo a las 07:00 hora de la empresa. */
+  dailyDigest: boolean;
+}
+
+export interface TenantSettings {
+  /** Permisos por defecto de los supervisores (cada supervisor puede tener los suyos). */
+  subadminPermissions?: SubadminPermission[];
+  notifications?: NotificationSettings;
+}
+
 // --- Entidades -------------------------------------------------------------------------
 export interface Tenant {
   id: UUID;
@@ -94,7 +111,10 @@ export interface Tenant {
   distanceUnit: DistanceUnit;
   volumeUnit: VolumeUnit;
   vehicleIdentifierLabel: string;
-  settings: { subadminPermissions?: SubadminPermission[] };
+  settings: TenantSettings;
+  /** Tarifa mensual acordada con el cliente (facturación del Superadmin). */
+  monthlyFee: number;
+  currency: string;
   suspendedAt: ISODate | null;
   suspendedReason: string | null;
   trialEndsAt: ISODate | null;
@@ -129,6 +149,10 @@ export interface User {
   isActive: boolean;
   lastLoginAt: ISODate | null;
   createdAt: ISODate;
+  /** Solo SUBADMIN: permisos propios; null = usa los permisos por defecto de la empresa. */
+  permissions: SubadminPermission[] | null;
+  /** Solo SUBADMIN: vehículos que supervisa; null = todos. */
+  vehicleScope: UUID[] | null;
 }
 
 export interface VehicleDocument {
@@ -298,6 +322,97 @@ export interface AuthSession {
   pendingLegal: LegalDocumentRef[];
 }
 
+// --- Facturación (Superadmin) ------------------------------------------------------------
+export type InvoiceStatus = 'DRAFT' | 'ISSUED' | 'PAID' | 'VOID';
+export interface InvoiceLine {
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+}
+export interface Invoice {
+  id: UUID;
+  tenantId: UUID;
+  tenantName: string;
+  number: string;
+  status: InvoiceStatus;
+  /** ISSUED con dueAt vencido. */
+  overdue: boolean;
+  /** Mes facturado, YYYY-MM. */
+  period: string;
+  periodStart: ISODate;
+  periodEnd: ISODate;
+  currency: string;
+  lines: InvoiceLine[];
+  subtotal: number;
+  taxAmount: number;
+  total: number;
+  /** = total */
+  amount: number;
+  amountPaid: number;
+  balance: number;
+  issuedAt: ISODate | null;
+  dueAt: ISODate | null;
+  paidAt: ISODate | null;
+}
+export interface Plan {
+  id: UUID;
+  code: string;
+  name: string;
+  currency: string;
+  monthlyPrice: number;
+  pricePerVehicle: number;
+  includedVehicles: number;
+  taxRate: number;
+  maxVehicles: number;
+  maxUsers: number;
+  isActive: boolean;
+}
+export interface BillingSummary {
+  byCurrency: {
+    currency: string;
+    /** Ingresos recurrentes mensuales de las empresas activas. */
+    mrr: number;
+    revenueThisMonth: number;
+    revenueByMonth: { month: string; amount: number; pending: number }[];
+    /** Saldo de facturas emitidas sin pagar. */
+    receivable: number;
+    overdue: number;
+    overdueInvoices: number;
+    overdueTenants: number;
+  }[];
+  topDebtors: { tenantId: UUID; tenantName: string; currency: string; balance: number; oldestDueAt: ISODate }[];
+  invoicesByStatus: Record<InvoiceStatus, number>;
+}
+
+// --- Integraciones GPS -------------------------------------------------------------------
+export const GPS_PROVIDERS = ['WIALON', 'TRACCAR', 'PLASPY', 'GPSWOX'] as const;
+export type GpsProvider = (typeof GPS_PROVIDERS)[number];
+export type GpsIntegrationStatus = 'CONNECTED' | 'ERROR' | 'DISCONNECTED';
+export interface GpsIntegration {
+  id: UUID;
+  provider: GpsProvider;
+  status: GpsIntegrationStatus;
+  baseUrl: string | null;
+  username: string | null;
+  /** El secreto (token / API key / contraseña) nunca se devuelve. */
+  hasSecret: boolean;
+  lastSyncAt: ISODate | null;
+  lastError: string | null;
+  deviceCount: number;
+  /** Solo TRACCAR: URL donde Traccar debe reenviar eventos y posiciones. */
+  webhookUrl: string | null;
+  createdAt: ISODate;
+}
+export interface GpsDevice {
+  externalId: string;
+  name: string;
+  lastPositionAt: ISODate | null;
+  latitude: number | null;
+  longitude: number | null;
+  linkedVehicleId: UUID | null;
+}
+
 export interface PlatformMetrics {
   activeTenants: number;
   trialTenants: number;
@@ -319,6 +434,8 @@ export interface CompanyKpis {
   expiringDocuments: { vehicleId: UUID; identifier: string; type: VehicleDocumentType; expiresAt: ISODate }[];
   expiringLicenses: { driverId: UUID; name: string; expiresAt: ISODate }[];
   tripStartsToday: (Trip & { vehicleIdentifier: string; driverName: string })[];
+  /** Vehículos asignados que aún no tienen checklist de salida hoy. */
+  pendingToday: { vehicleId: UUID; identifier: string; driverId: UUID; driverName: string; shiftLabel: string | null }[];
 }
 
 export interface WorkerHome {

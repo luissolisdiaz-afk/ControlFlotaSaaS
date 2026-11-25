@@ -1,21 +1,4 @@
-import {
-  AlertTriangle,
-  Building2,
-  ClipboardCheck,
-  ClipboardList,
-  FileSearch,
-  Gauge,
-  History,
-  LogOut,
-  Menu,
-  Settings,
-  SlidersHorizontal,
-  Truck,
-  UserCog,
-  Users,
-  X,
-  type LucideIcon,
-} from 'lucide-react';
+import { AlertTriangle, Building2, ClipboardCheck, ClipboardList, FileSearch, Gauge, History, LogOut, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Truck, UserCog, Users, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useLocation } from 'react-router';
@@ -41,14 +24,16 @@ interface NavItem {
 const NAV: NavItem[] = [
   { to: '/platform', label: 'nav.dashboard', icon: Gauge, roles: ['SUPERADMIN'], end: true },
   { to: '/platform/tenants', label: 'nav.tenants', icon: Building2, roles: ['SUPERADMIN'] },
+  { to: '/platform/billing', label: 'nav.billing', icon: Receipt, roles: ['SUPERADMIN'] },
   { to: '/platform/templates', label: 'nav.globalTemplates', icon: ClipboardList, roles: ['SUPERADMIN'] },
   { to: '/company', label: 'nav.dashboard', icon: Gauge, roles: ['ADMIN', 'SUBADMIN'], end: true, permission: 'dashboard.view' },
   { to: '/company/alerts', label: 'nav.alerts', icon: AlertTriangle, roles: ['ADMIN', 'SUBADMIN'], permission: 'alerts.manage' },
   { to: '/company/fleet', label: 'nav.fleet', icon: Truck, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/assignments', label: 'nav.assignments', icon: UserCog, roles: ['ADMIN', 'SUBADMIN'] },
-  { to: '/company/users', label: 'nav.users', icon: Users, roles: ['ADMIN', 'SUBADMIN'] },
-  { to: '/company/templates', label: 'nav.templates', icon: ClipboardList, roles: ['ADMIN', 'SUBADMIN'] },
+  { to: '/company/users', label: 'nav.users', icon: Users, roles: ['ADMIN', 'SUBADMIN'], permission: 'users.write' },
+  { to: '/company/templates', label: 'nav.templates', icon: ClipboardList, roles: ['ADMIN', 'SUBADMIN'], permission: 'templates.write' },
   { to: '/company/audit', label: 'nav.audit', icon: FileSearch, roles: ['ADMIN', 'SUBADMIN'], permission: 'submissions.view' },
+  { to: '/company/integrations', label: 'nav.integrations', icon: Satellite, roles: ['ADMIN'] },
   { to: '/company/settings', label: 'nav.settings', icon: Settings, roles: ['ADMIN'] },
   { to: '/driver', label: 'nav.home', icon: ClipboardCheck, roles: ['WORKER'], end: true },
   { to: '/driver/history', label: 'nav.history', icon: History, roles: ['WORKER'] },
