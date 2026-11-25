@@ -3,7 +3,8 @@
 > ⚠️ **Todos estos textos son borradores técnicos y requieren revisión de un abogado**
 > antes de publicarse, idealmente con experiencia en protección de datos en los países
 > donde se venderá ControlFlota (Chile, resto de Latinoamérica, EE. UU., UE, Brasil).
-> Completa los campos entre corchetes (`[RAZÓN SOCIAL]`, correos, URLs, ley aplicable).
+> Completa los campos entre corchetes (`[RAZÓN SOCIAL]`, correos, URLs).
+> **Ley aplicable y jurisdicción: Chile** (tribunales ordinarios de Santiago, a confirmar).
 
 | Documento | Archivo | Público |
 |---|---|---|

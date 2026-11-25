@@ -79,7 +79,7 @@ Las pruebas de restauración se realizan al menos una vez por trimestre.
 | Alta | Una función principal no funciona | 1 día hábil |
 | Normal | Consultas, errores menores | 2 días hábiles |
 
-Canal: [soporte@dominio]. Horario hábil: lunes a viernes de [09:00 a 18:00, zona horaria].
+Canal: [soporte@dominio]. Horario hábil: lunes a viernes de 09:00 a 18:00, hora de Chile continental (America/Santiago), excepto feriados legales en Chile.
 
 ## 7. Estado del servicio
 

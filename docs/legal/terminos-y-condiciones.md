@@ -3,7 +3,8 @@
 **Versión:** 2026-11-25 · **Vigente desde:** [FECHA DE LANZAMIENTO]
 
 > ⚠️ **Borrador para revisión legal.** Debe ser revisado por un abogado antes de
-> publicarse, en especial las secciones 10 (responsabilidad) y 15 (ley aplicable).
+> publicarse, en especial las secciones 10 (responsabilidad) y 15 (ley aplicable:
+> Chile).
 > Los campos entre corchetes (`[...]`) deben completarse. Ver [README](README.md).
 
 ## 1. Partes y aceptación
@@ -109,7 +110,8 @@ conectividad.
 - La responsabilidad total de ControlFlota por cualquier reclamo está limitada al
   monto pagado por el Cliente en los **12 meses** anteriores al hecho que lo origina.
 - Nada en estos Términos limita derechos irrenunciables de consumidores o
-  trabajadores bajo la ley aplicable.
+  trabajadores bajo la ley aplicable, incluida la Ley N.º 19.496 en Chile cuando el
+  Cliente tenga la calidad de consumidor.
 
 ## 11. Propiedad intelectual
 
@@ -140,9 +142,15 @@ iniciar sesión.
 
 ## 15. Ley aplicable y controversias
 
-Estos Términos se rigen por las leyes de **[PAÍS]** y las controversias se someterán a
-**[TRIBUNALES / ARBITRAJE DE CIUDAD]**, sin perjuicio de los derechos irrenunciables
-que la ley del domicilio del Cliente o del Usuario le otorgue.
+Estos Términos se rigen por las **leyes de la República de Chile**. Para cualquier
+controversia, las partes fijan domicilio en la ciudad de **[Santiago]** y se someten a la
+competencia de sus **tribunales ordinarios de justicia**.
+
+Lo anterior no priva al Cliente o al Usuario de los derechos irrenunciables que le
+otorguen la ley de su domicilio ni, cuando corresponda, la Ley N.º 19.496 sobre
+Protección de los Derechos de los Consumidores, la Ley N.º 19.628 y la Ley N.º 21.719
+sobre protección de datos personales, ni las normas imperativas de protección de datos
+de otros países (como el RGPD o la LGPD) que resulten aplicables.
 
 ## 16. Contacto
 

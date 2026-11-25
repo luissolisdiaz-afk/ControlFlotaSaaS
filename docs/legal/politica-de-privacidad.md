@@ -11,7 +11,9 @@
 ControlFlota (en adelante, "ControlFlota", "nosotros") es una plataforma en la nube
 para el control operativo de flotas de vehículos y checklists pre-operacionales,
 operada por **[RAZÓN SOCIAL]**, identificada con **[RUT / NIF / EIN]**, con domicilio en
-**[DIRECCIÓN]**.
+**[DIRECCIÓN]**, Chile. Este tratamiento se rige por la ley chilena (Ley N.º 19.628 y,
+desde el 1 de diciembre de 2026, Ley N.º 21.719), sin perjuicio de las leyes de
+protección de datos de otros países que te apliquen según dónde te encuentres.
 
 Contacto de privacidad: **[privacidad@dominio]**.
 [Si corresponde: Delegado de Protección de Datos (DPO): [NOMBRE, CORREO].]
