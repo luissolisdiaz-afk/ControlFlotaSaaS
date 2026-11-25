@@ -71,6 +71,12 @@ Antes de agregar cualquier SDK que envíe datos a un tercero:
    cargarlo **solo después del consentimiento** (cookie `cf_consent`), nunca en el
    `index.html` estático.
 4. Preferir opciones sin cookies y autohospedadas (Plausible o Umami en el mismo VPS).
-5. Mapas: los mosaicos de OpenStreetMap exigen atribución visible
+5. **Licencias no OSI:** la Hippocratic License (usada por `react-leaflet` y
+   `@react-leaflet/core`) impone restricciones de uso y no es de código abierto según
+   la OSI; no está en la lista permitida. El frontend (PR #3) usa Leaflet (BSD-2-Clause)
+   directamente por esa razón.
+6. Mapas: los mosaicos de OpenStreetMap exigen atribución visible
    ("© OpenStreetMap contributors") y respetar su política de uso; para volumen
-   comercial usar un proveedor de mosaicos con contrato.
+   comercial usar un proveedor de mosaicos con contrato y agregarlo a la tabla de
+   subencargados de la Política de Privacidad (recibe la IP del visitante). Auditoría
+   del frontend: `docs/compliance/auditoria-web.md` (PR #3).

@@ -96,6 +96,7 @@ bajo contratos que los obligan a proteger los datos:
 | [PROVEEDOR DE ALMACENAMIENTO S3] | Fotos, firmas y documentos | [REGIÓN] |
 | [PROVEEDOR DE CORREO] | Envío de correos | [REGIÓN] |
 | [PROCESADOR DE PAGOS] | Cobros | [REGIÓN] |
+| [PROVEEDOR DE MOSAICOS DE MAPA] | Mostrar los mapas de rutas y checklists (recibe la IP del navegador al cargar el mapa) | [REGIÓN] |
 
 La lista actualizada se publica en [URL DE SUBENCARGADOS] y avisamos a los Clientes
 con al menos 30 días de anticipación antes de agregar uno nuevo.
