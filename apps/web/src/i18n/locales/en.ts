@@ -12,6 +12,7 @@ const en: Messages = {
     create: 'Create',
     back: 'Back',
     next: 'Next',
+    viewAsTable: 'View as table',
     previous: 'Previous',
     loading: 'Loading…',
     retry: 'Retry',

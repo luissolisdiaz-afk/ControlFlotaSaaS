@@ -11,6 +11,7 @@ const es = {
     create: 'Crear',
     back: 'Volver',
     next: 'Siguiente',
+    viewAsTable: 'Ver como tabla',
     previous: 'Anterior',
     loading: 'Cargando…',
     retry: 'Reintentar',

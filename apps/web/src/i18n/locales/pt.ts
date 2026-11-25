@@ -12,6 +12,7 @@ const pt: Messages = {
     create: 'Criar',
     back: 'Voltar',
     next: 'Próximo',
+    viewAsTable: 'Ver como tabela',
     previous: 'Anterior',
     loading: 'Carregando…',
     retry: 'Tentar novamente',

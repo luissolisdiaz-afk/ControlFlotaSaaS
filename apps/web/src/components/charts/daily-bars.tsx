@@ -40,7 +40,7 @@ export function DailyBars({ data, title, summary }: { data: { date: string; coun
                   <span className="pointer-events-none absolute -top-8 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded bg-asphalt px-2 py-1 text-xs text-on-asphalt group-hover:block">
                     {label}
                   </span>
-                  <span className="absolute -bottom-0 left-1/2 -translate-x-1/2 text-[0.65rem] text-ink-muted">{d.date.slice(8, 10)}</span>
+                  <span className="absolute -bottom-5 left-1/2 -translate-x-1/2 text-[0.65rem] text-ink-muted tabular">{d.date.slice(8, 10)}</span>
                 </div>
               );
             })}
@@ -48,7 +48,7 @@ export function DailyBars({ data, title, summary }: { data: { date: string; coun
         </div>
       </div>
       <details className="mt-3">
-        <summary className="cursor-pointer text-sm font-semibold text-link">{title} — tabla</summary>
+        <summary className="cursor-pointer text-sm font-semibold text-link">{t('common.viewAsTable')}</summary>
         <Table label={title} className="mt-2">
           <thead>
             <tr>

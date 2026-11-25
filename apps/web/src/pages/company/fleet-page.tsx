@@ -236,7 +236,7 @@ export function FleetPage() {
                   </ul>
                 </Td>
                 <Td>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex items-center gap-1.5 whitespace-nowrap">
                     {canWrite ? (
                       <Button size="sm" variant="outline" onClick={() => open(v)} aria-label={`${t('common.edit')} ${v.identifier}`}>
                         <Pencil aria-hidden="true" />
