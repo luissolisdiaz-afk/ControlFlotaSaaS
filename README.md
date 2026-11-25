@@ -9,6 +9,7 @@ Arquitectura API-First: una API REST (NestJS + Prisma + PostgreSQL) consumida po
 |------|-----------|--------|
 | 1 | Esquema de base de datos (`apps/api/prisma/schema.prisma` + migración) | ✅ |
 | 2 | Seed de datos demo y 2 plantillas predefinidas | ✅ |
+| — | Cumplimiento legal: textos legales, registro de aceptación, baja de correos, cancelación simple, licencias, SLA (`docs/legal`, `docs/compliance`) | ✅ (textos pendientes de revisión legal) |
 | 3 | Backend API: auth JWT, guards de tenant/roles, CRUD, motor de checklists, dashboards | Pendiente |
 | 4 | Frontend web responsivo (`apps/web`) | Pendiente |
 | 5 | Empaquetado móvil con Capacitor (APK / Xcode) | Pendiente |
@@ -30,6 +31,12 @@ Arquitectura API-First: una API REST (NestJS + Prisma + PostgreSQL) consumida po
 │           ├── checklists/template-schema.ts  # Contrato zod del JSON de plantillas
 │           ├── prisma/           # PrismaService global
 │           └── health/           # GET /api/v1/health
+├── docs/
+│   ├── legal/                    # Términos, Privacidad, Cookies, SLA (borradores versionados)
+│   └── compliance/               # Retención (recomendación), licencias/SDKs, diseño de cancelación y baja
+├── scripts/generate-third-party-notices.mjs  # THIRD_PARTY_NOTICES.md + chequeo de licencias
+├── LICENSE                       # Propietario
+├── THIRD_PARTY_NOTICES.md        # Avisos de licencias de dependencias (generado)
 ├── docker-compose.yml            # PostgreSQL 16 + MinIO (S3)
 └── package.json                  # npm workspaces
 ```

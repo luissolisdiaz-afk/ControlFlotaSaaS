@@ -44,6 +44,7 @@ enum TenantStatus {
   TRIAL
   ACTIVE
   SUSPENDED
+  CANCELLED // Plan cancelado por el cliente; acceso solo lectura/exportación hasta la purga
 
   @@map("tenant_status")
 }
@@ -175,6 +176,45 @@ enum WebhookDeliveryStatus {
   @@map("webhook_delivery_status")
 }
 
+enum LegalDocumentType {
+  TERMS_OF_SERVICE
+  PRIVACY_POLICY
+  DATA_PROCESSING_AGREEMENT // Anexo de encargo de tratamiento (B2B / GDPR art. 28)
+  COOKIE_POLICY
+
+  @@map("legal_document_type")
+}
+
+// Cómo quedó registrada la aceptación (prueba de consentimiento).
+enum LegalAcceptanceMethod {
+  SIGNUP_CHECKBOX // Casilla no premarcada al crear la cuenta
+  RE_ACCEPT_PROMPT // Aviso de nueva versión al iniciar sesión
+  ADMIN_ON_BEHALF_OF_TENANT // Admin acepta el contrato en nombre de su empresa
+
+  @@map("legal_acceptance_method")
+}
+
+// Correos que el usuario puede dejar de recibir. Los TRANSACCIONALES (alertas
+// críticas, recuperación de contraseña, avisos de seguridad o de facturación)
+// no son de suscripción y no aparecen aquí.
+enum EmailCategory {
+  PRODUCT_UPDATES // Novedades y nuevas funciones
+  MARKETING // Ofertas, newsletters, encuestas
+  ACTIVITY_DIGEST // Resumen semanal de la flota (informativo, no crítico)
+
+  @@map("email_category")
+}
+
+enum EmailPreferenceSource {
+  SIGNUP
+  SETTINGS
+  UNSUBSCRIBE_LINK // Enlace del pie del correo
+  ONE_CLICK_HEADER // List-Unsubscribe-Post (RFC 8058) desde el cliente de correo
+  ADMIN
+
+  @@map("email_preference_source")
+}
+
 enum AttachmentKind {
   PHOTO
   SIGNATURE
@@ -219,8 +259,19 @@ model Tenant {
   suspendedAt     DateTime? @map("suspended_at") @db.Timestamptz(3)
   suspendedReason String?   @map("suspended_reason")
   trialEndsAt     DateTime? @map("trial_ends_at") @db.Timestamptz(3)
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // Cancelación simple (docs/legal/cancelacion-de-plan.md): un solo paso desde
+  // Configuración > Plan, sin llamadas ni formularios obligatorios. El acceso
+  // sigue hasta el fin del período pagado; luego el tenant pasa a CANCELLED.
+  currentPeriodEndsAt DateTime? @map("current_period_ends_at") @db.Timestamptz(3)
+  cancelRequestedAt   DateTime? @map("cancel_requested_at") @db.Timestamptz(3)
+  cancelRequestedById String?   @map("cancel_requested_by_id") @db.Uuid
+  cancelEffectiveAt   DateTime? @map("cancel_effective_at") @db.Timestamptz(3)
+  cancellationReason  String?   @map("cancellation_reason") @db.VarChar(500) // Opcional, nunca obligatorio
+  cancelledAt         DateTime? @map("cancelled_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   users                User[]
   vehicles             Vehicle[]
@@ -232,6 +283,8 @@ model Tenant {
   maintenanceAlerts    MaintenanceAlert[]
   attachments          Attachment[]
   telemetryReadings    TelemetryReading[]
+  legalAcceptances     LegalAcceptance[]
+  cancelRequestedBy    User?                 @relation("TenantCancelRequestedBy", fields: [cancelRequestedById], references: [id], onDelete: SetNull)
 
   @@index([status])
   @@map("tenants")
@@ -267,18 +320,22 @@ model User {
 
   tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
-  refreshTokens       RefreshToken[]
-  assignmentsAsDriver VehicleAssignment[]   @relation("AssignmentDriver")
-  assignmentsCreated  VehicleAssignment[]   @relation("AssignmentCreatedBy")
-  submissions         ChecklistSubmission[] @relation("SubmissionDriver")
-  submissionsReviewed ChecklistSubmission[] @relation("SubmissionReviewer")
-  trips               Trip[]
-  templatesCreated    ChecklistTemplate[]
-  alertsReported      MaintenanceAlert[]    @relation("AlertReporter")
-  alertsAssigned      MaintenanceAlert[]    @relation("AlertAssignee")
-  alertsAcknowledged  MaintenanceAlert[]    @relation("AlertAcknowledger")
-  alertsResolved      MaintenanceAlert[]    @relation("AlertResolver")
-  attachmentsUploaded Attachment[]
+  tenantCancellationsRequested Tenant[]              @relation("TenantCancelRequestedBy")
+  refreshTokens                RefreshToken[]
+  assignmentsAsDriver          VehicleAssignment[]   @relation("AssignmentDriver")
+  assignmentsCreated           VehicleAssignment[]   @relation("AssignmentCreatedBy")
+  submissions                  ChecklistSubmission[] @relation("SubmissionDriver")
+  submissionsReviewed          ChecklistSubmission[] @relation("SubmissionReviewer")
+  trips                        Trip[]
+  templatesCreated             ChecklistTemplate[]
+  alertsReported               MaintenanceAlert[]    @relation("AlertReporter")
+  alertsAssigned               MaintenanceAlert[]    @relation("AlertAssignee")
+  alertsAcknowledged           MaintenanceAlert[]    @relation("AlertAcknowledger")
+  alertsResolved               MaintenanceAlert[]    @relation("AlertResolver")
+  attachmentsUploaded          Attachment[]
+  legalAcceptances             LegalAcceptance[]
+  emailPreferences             EmailPreference[]
+  cookieConsents               CookieConsent[]
 
   // Destino de las FK compuestas (id, tenant_id) desde tablas del tenant.
   @@unique([id, tenantId])
@@ -683,4 +740,95 @@ model TelemetryReading {
   @@unique([vehicleId, recordedAt]) // Idempotencia ante reenvíos del proveedor
   @@index([tenantId, recordedAt(sort: Desc)])
   @@map("telemetry_readings")
+}
+
+// -----------------------------------------------------------------------------
+// Cumplimiento legal (docs/legal)
+// -----------------------------------------------------------------------------
+
+// Cada versión publicada de un documento legal. Es inmutable: un cambio de texto
+// crea una fila nueva con `version` mayor. `content_sha256` permite demostrar qué
+// texto exacto estaba vigente cuando alguien lo aceptó.
+model LegalDocument {
+  id                   String            @id @default(uuid(7)) @db.Uuid
+  type                 LegalDocumentType
+  version              String            @db.VarChar(20) // "2026-11-25" o semver
+  locale               Locale            @default(es)
+  title                String            @db.VarChar(200)
+  url                  String // Ruta pública del texto, p. ej. /legal/terminos/2026-11-25
+  contentSha256        String            @map("content_sha256") @db.Char(64)
+  // Si es true, los usuarios deben volver a aceptar antes de seguir usando la app.
+  requiresReacceptance Boolean           @default(true) @map("requires_reacceptance")
+  effectiveAt          DateTime          @map("effective_at") @db.Timestamptz(3)
+  publishedAt          DateTime          @default(now()) @map("published_at") @db.Timestamptz(3)
+
+  acceptances LegalAcceptance[]
+
+  @@unique([type, version, locale])
+  @@index([type, locale, effectiveAt(sort: Desc)]) // "versión vigente"
+  @@map("legal_documents")
+}
+
+// Registro de QUIÉN aceptó QUÉ versión y CUÁNDO. Solo inserción (un trigger de la
+// migración rechaza UPDATE/DELETE): es la prueba ante un reclamo o auditoría.
+// El usuario no se borra mientras tenga aceptaciones; para el derecho de supresión
+// se anonimiza (ver docs/legal/retencion-de-datos.md).
+model LegalAcceptance {
+  id         String                @id @default(uuid(7)) @db.Uuid
+  userId     String                @map("user_id") @db.Uuid
+  tenantId   String?               @map("tenant_id") @db.Uuid // Empresa del usuario al aceptar (NULL = SUPERADMIN)
+  documentId String                @map("document_id") @db.Uuid
+  method     LegalAcceptanceMethod
+  acceptedAt DateTime              @default(now()) @map("accepted_at") @db.Timestamptz(3)
+  ipAddress  String?               @map("ip_address") @db.VarChar(45)
+  userAgent  String?               @map("user_agent") @db.VarChar(512)
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  tenant   Tenant?       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  document LegalDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, documentId]) // Aceptar dos veces la misma versión no duplica
+  @@index([tenantId, acceptedAt(sort: Desc)])
+  @@index([documentId])
+  @@map("legal_acceptances")
+}
+
+// Preferencias de correo no transaccional. Sin fila = no suscrito (opt-in).
+// La baja se hace con un enlace firmado (src/legal/unsubscribe-token.ts) que no
+// exige iniciar sesión, y con la cabecera List-Unsubscribe-Post (RFC 8058).
+model EmailPreference {
+  userId     String                @map("user_id") @db.Uuid
+  category   EmailCategory
+  subscribed Boolean
+  source     EmailPreferenceSource
+  updatedAt  DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, category])
+  @@index([category, subscribed]) // Lista de destinatarios de una campaña
+  @@map("email_preferences")
+}
+
+// Prueba del consentimiento de cookies (GDPR art. 7.1). `visitor_id` es el UUID
+// guardado en la cookie estrictamente necesaria `cf_consent`; `user_id` se rellena
+// si el visitante tenía sesión. Cada cambio de elección es una fila nueva.
+model CookieConsent {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  visitorId     String   @map("visitor_id") @db.Uuid
+  userId        String?  @map("user_id") @db.Uuid
+  policyVersion String   @map("policy_version") @db.VarChar(20)
+  analytics     Boolean
+  marketing     Boolean
+  // IP truncada (último octeto / últimos 80 bits en cero): basta como evidencia
+  // sin guardar una IP completa de un visitante anónimo.
+  ipTruncated   String?  @map("ip_truncated") @db.VarChar(45)
+  userAgent     String?  @map("user_agent") @db.VarChar(512)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([visitorId, createdAt(sort: Desc)])
+  @@index([userId])
+  @@map("cookie_consents")
 }

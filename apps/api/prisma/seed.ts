@@ -17,6 +17,7 @@ import bcrypt from 'bcryptjs';
 import { Prisma, PrismaClient, UserRole, VehicleDocumentType, VehicleType } from '@prisma/client';
 import { parseTemplateSchema } from '../src/checklists/template-schema';
 import { SEED_IDS } from './seed/ids';
+import { seedLegal } from './seed/legal';
 
 const prisma = new PrismaClient();
 
@@ -350,6 +351,9 @@ async function main(): Promise<void> {
     { timeout: 30_000 },
   );
 
+  // Documentos legales vigentes y aceptación de los usuarios demo.
+  await seedLegal(prisma);
+
   const [tenants, users, vehicles, templates, assignments] = await Promise.all([
     prisma.tenant.count(),
     prisma.user.count(),
@@ -357,9 +361,10 @@ async function main(): Promise<void> {
     prisma.checklistTemplate.count(),
     prisma.vehicleAssignment.count({ where: { unassignedAt: null } }),
   ]);
+  const legalAcceptances = await prisma.legalAcceptance.count();
 
   console.log('\n✅ Seed completado');
-  console.log(`   Empresas: ${tenants} · Usuarios: ${users} · Vehículos: ${vehicles} · Plantillas: ${templates} · Asignaciones vigentes: ${assignments}`);
+  console.log(`   Empresas: ${tenants} · Usuarios: ${users} · Vehículos: ${vehicles} · Plantillas: ${templates} · Asignaciones vigentes: ${assignments} · Aceptaciones legales: ${legalAcceptances}`);
   console.log('\n   Usuarios demo (misma contraseña: SEED_DEFAULT_PASSWORD)');
   console.table([
     { rol: 'SUPERADMIN', email: 'superadmin@controlflota.example' },

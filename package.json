@@ -16,6 +16,10 @@
     "db:reset": "npm run prisma:reset -w apps/api",
     "api:dev": "npm run start:dev -w apps/api",
     "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
-  }
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "licenses:notices": "node scripts/generate-third-party-notices.mjs",
+    "licenses:check": "node scripts/generate-third-party-notices.mjs --check"
+  },
+  "license": "UNLICENSED"
 }
