@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 1,
+  "sections": [
+    {
+      "id": "documentation",
+      "title": { "es": "Documentación", "en": "Documentation", "pt": "Documentação" },
+      "questions": [
+        { "id": "driver_license_valid", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Licencia profesional vigente de la clase requerida", "en": "Valid professional license of the required class", "pt": "CNH profissional válida da categoria exigida" } },
+        { "id": "registration_valid", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Permiso de circulación / registro vigente (tracto y remolque)", "en": "Registration valid (tractor and trailer)", "pt": "Licenciamento válido (cavalo e reboque)" } },
+        { "id": "insurance_valid", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Seguro obligatorio vigente", "en": "Mandatory insurance valid", "pt": "Seguro obrigatório válido" } },
+        { "id": "technical_inspection_valid", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Revisión técnica vigente", "en": "Technical inspection valid", "pt": "Inspeção técnica válida" } },
+        { "id": "cargo_documents", "type": "boolean_tri", "isCritical": false,
+          "label": { "es": "Guía de despacho / documentación de la carga", "en": "Waybill / cargo documentation", "pt": "Nota fiscal / documentação da carga" } }
+      ]
+    },
+    {
+      "id": "walkaround",
+      "title": { "es": "Inspección exterior", "en": "Walk-around inspection", "pt": "Inspeção externa" },
+      "questions": [
+        { "id": "tires_condition", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Neumáticos (incluye duales) sin cortes, deformaciones ni desgaste excesivo", "en": "Tires (including duals) free of cuts, bulges or excessive wear", "pt": "Pneus (incluindo duplos) sem cortes, bolhas ou desgaste excessivo" } },
+        { "id": "wheel_nuts", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Tuercas de rueda completas, sin indicios de soltura", "en": "Wheel nuts complete, no signs of loosening", "pt": "Porcas de roda completas, sem sinais de folga" } },
+        { "id": "suspension", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Suspensión: muelles, bolsas de aire y amortiguadores sin daños", "en": "Suspension: springs, air bags and shocks undamaged", "pt": "Suspensão: molas, bolsões de ar e amortecedores sem danos" } },
+        { "id": "headlights", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Luces delanteras (altas y bajas)", "en": "Headlights (high and low beam)", "pt": "Faróis (alto e baixo)" } },
+        { "id": "brake_lights", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Luces de freno, traseras e intermitentes", "en": "Brake, tail and turn lights", "pt": "Luzes de freio, traseiras e setas" } },
+        { "id": "clearance_lights", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Luces de gálibo y cintas reflectantes", "en": "Clearance lights and reflective tape", "pt": "Luzes delimitadoras e faixas refletivas" } },
+        { "id": "mirrors", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Espejos retrovisores y de punto ciego", "en": "Rear-view and blind-spot mirrors", "pt": "Retrovisores e espelhos de ponto cego" } },
+        { "id": "windshield_wipers", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Parabrisas y limpiaparabrisas", "en": "Windshield and wipers", "pt": "Para-brisa e limpadores" } },
+        { "id": "mudflaps_bumpers", "type": "boolean_tri", "isCritical": false,
+          "label": { "es": "Parachoques, guardafangos y barra antiempotramiento", "en": "Bumpers, mudflaps and underride guard", "pt": "Para-choques, para-lamas e para-choque traseiro" } },
+        { "id": "photo_front", "type": "photo", "minPhotos": 1, "maxPhotos": 2,
+          "label": { "es": "Foto frontal del camión", "en": "Front photo of the truck", "pt": "Foto frontal do caminhão" } },
+        { "id": "photo_rear", "type": "photo", "minPhotos": 1, "maxPhotos": 2,
+          "label": { "es": "Foto trasera (carga / remolque)", "en": "Rear photo (cargo / trailer)", "pt": "Foto traseira (carga / reboque)" } }
+      ]
+    },
+    {
+      "id": "brakes_air",
+      "title": { "es": "Frenos y sistema de aire", "en": "Brakes and air system", "pt": "Freios e sistema de ar" },
+      "questions": [
+        { "id": "service_brake", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Freno de servicio responde correctamente", "en": "Service brake responds correctly", "pt": "Freio de serviço responde corretamente" } },
+        { "id": "parking_brake", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Freno de estacionamiento retiene el vehículo", "en": "Parking brake holds the vehicle", "pt": "Freio de estacionamento segura o veículo" } },
+        { "id": "air_pressure", "type": "number", "unit": "pressure_psi", "min": 0, "max": 200,
+          "label": { "es": "Presión de aire del sistema de frenos (psi)", "en": "Brake system air pressure (psi)", "pt": "Pressão de ar do sistema de freios (psi)" },
+          "help": { "es": "Operación normal: 100 a 125 psi", "en": "Normal operation: 100 to 125 psi", "pt": "Operação normal: 100 a 125 psi" } },
+        { "id": "air_leaks", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Sin fugas de aire audibles; alarma de baja presión funciona", "en": "No audible air leaks; low-pressure warning works", "pt": "Sem vazamentos de ar audíveis; alarme de baixa pressão funciona" } },
+        { "id": "air_tanks_drained", "type": "boolean_tri", "isCritical": false,
+          "label": { "es": "Estanques de aire purgados", "en": "Air tanks drained", "pt": "Reservatórios de ar drenados" } },
+        { "id": "brake_hoses", "type": "boolean_tri", "isCritical": true,
+          "label": { "es": "Mangueras y conexiones de freno al remolque (glad hands) en buen estado", "en": "Trailer brake hoses and glad hands in good condition", "pt": "Mangueiras e engates de freio do reboque em bom estado" } }
+      ]
+    },
+    {
+      "id": "coupling_cargo",
+      "title": { "es": "Acople y carga", "en": "Coupling and cargo", "pt": "Engate e carga" },
+      "questions": [
+        { "id": "fifth_wheel", "type": "boolean_tri", "isCritical": true,
+          "label": { "es": "Quinta rueda / enganche asegurado y lubricado, seguro trabado", "en": "Fifth wheel / hitch secured and greased, locking jaw engaged", "pt": "Quinta roda / engate travado e lubrificado" } },
+        { "id": "trailer_electrical", "type": "boolean_tri", "isCritical": false,
+          "label": { "es": "Conexión eléctrica del remolque", "en": "Trailer electrical connection", "pt": "Conexão elétrica do reboque" } },
+        { "id": "landing_gear", "type": "boolean_tri", "isCritical": false,
+          "label": { "es": "Patas de apoyo del remolque totalmente recogidas", "en": "Trailer landing gear fully raised", "pt": "Pés de apoio do reboque totalmente recolhidos" } },
+        { "id": "cargo_secured", "type": "boolean_tri", "isCritical": true,
+          "label": { "es": "Carga estibada y asegurada (amarras, cadenas, lonas)", "en": "Cargo stowed and secured (straps, chains, tarps)", "pt": "Carga estivada e amarrada (cintas, correntes, lonas)" } },
+        { "id": "doors_seals", "type": "boolean_tri", "isCritical": false,
+          "label": { "es": "Puertas de carga cerradas y sellos instalados", "en": "Cargo doors closed and seals installed", "pt": "Portas de carga fechadas e lacres instalados" } }
+      ]
+    },
+    {
+      "id": "cabin_safety",
+      "title": { "es": "Cabina y equipo de seguridad", "en": "Cabin and safety equipment", "pt": "Cabine e equipamentos de segurança" },
+      "questions": [
+        { "id": "steering", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Dirección sin juego excesivo", "en": "Steering without excessive play", "pt": "Direção sem folga excessiva" } },
+        { "id": "seat_belts", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Cinturón de seguridad operativo", "en": "Seat belt working", "pt": "Cinto de segurança funcionando" } },
+        { "id": "horn_reverse_alarm", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Bocina y alarma de retroceso", "en": "Horn and reverse alarm", "pt": "Buzina e alarme de ré" } },
+        { "id": "dashboard_warnings", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Tablero sin luces de advertencia", "en": "No dashboard warning lights", "pt": "Painel sem luzes de advertência" } },
+        { "id": "tachograph", "type": "boolean_tri", "isCritical": false,
+          "label": { "es": "Tacógrafo / registrador de jornada operativo", "en": "Tachograph / ELD working", "pt": "Tacógrafo operando" } },
+        { "id": "fire_extinguisher", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Extintor cargado, vigente y fijado", "en": "Fire extinguisher charged, in date and secured", "pt": "Extintor carregado, válido e fixado" } },
+        { "id": "wheel_chocks", "type": "boolean_tri", "isCritical": false,
+          "label": { "es": "Cuñas de rueda", "en": "Wheel chocks", "pt": "Calços de roda" } },
+        { "id": "warning_triangles", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Triángulos o conos, chaleco reflectante y botiquín", "en": "Triangles or cones, reflective vest and first aid kit", "pt": "Triângulos ou cones, colete refletivo e kit de primeiros socorros" } }
+      ]
+    },
+    {
+      "id": "engine_fluids",
+      "title": { "es": "Motor y fluidos", "en": "Engine and fluids", "pt": "Motor e fluidos" },
+      "questions": [
+        { "id": "engine_oil", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Nivel de aceite de motor", "en": "Engine oil level", "pt": "Nível de óleo do motor" } },
+        { "id": "coolant", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Nivel de refrigerante", "en": "Coolant level", "pt": "Nível do líquido de arrefecimento" } },
+        { "id": "power_steering_fluid", "type": "boolean_tri", "isCritical": false,
+          "label": { "es": "Aceite de dirección hidráulica", "en": "Power steering fluid", "pt": "Fluido da direção hidráulica" } },
+        { "id": "adblue", "type": "boolean_tri", "isCritical": false,
+          "label": { "es": "Nivel de AdBlue / DEF", "en": "AdBlue / DEF level", "pt": "Nível de ARLA 32" } },
+        { "id": "belts_hoses", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Correas y mangueras sin grietas", "en": "Belts and hoses without cracks", "pt": "Correias e mangueiras sem trincas" } },
+        { "id": "no_leaks", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Sin fugas visibles (aceite, combustible, refrigerante)", "en": "No visible leaks (oil, fuel, coolant)", "pt": "Sem vazamentos visíveis (óleo, combustível, arrefecimento)" } }
+      ]
+    },
+    {
+      "id": "readings",
+      "title": { "es": "Lecturas", "en": "Readings", "pt": "Leituras" },
+      "questions": [
+        { "id": "odometer", "type": "number", "unit": "distance", "semantic": "odometer", "min": 0, "max": 9999999,
+          "label": { "es": "Kilometraje actual", "en": "Current odometer", "pt": "Quilometragem atual" },
+          "help": { "es": "No puede ser menor que el último registrado", "en": "Cannot be lower than the last recorded value", "pt": "Não pode ser menor que o último registrado" } },
+        { "id": "engine_hours", "type": "number", "unit": "hours", "semantic": "engine_hours", "required": false, "min": 0, "decimals": 1,
+          "label": { "es": "Horómetro (horas de motor)", "en": "Engine hours", "pt": "Horímetro (horas de motor)" } },
+        { "id": "fuel_level", "type": "number", "unit": "percent", "semantic": "fuel_level", "min": 0, "max": 100,
+          "label": { "es": "Nivel de combustible (%)", "en": "Fuel level (%)", "pt": "Nível de combustível (%)" } },
+        { "id": "photo_dashboard", "type": "photo", "minPhotos": 1, "maxPhotos": 1,
+          "label": { "es": "Foto del tablero mostrando odómetro y presión de aire", "en": "Photo of the dashboard showing odometer and air pressure", "pt": "Foto do painel mostrando hodômetro e pressão de ar" } }
+      ]
+    },
+    {
+      "id": "closing",
+      "title": { "es": "Cierre", "en": "Closing", "pt": "Encerramento" },
+      "questions": [
+        { "id": "observations", "type": "text", "required": false, "multiline": true, "maxLength": 1000,
+          "label": { "es": "Observaciones generales", "en": "General observations", "pt": "Observações gerais" } },
+        { "id": "driver_signature", "type": "signature",
+          "label": { "es": "Firma del conductor", "en": "Driver's signature", "pt": "Assinatura do motorista" },
+          "help": { "es": "Declaro que realicé la inspección y que la información es verídica", "en": "I declare that I performed the inspection and the information is true", "pt": "Declaro que realizei a inspeção e que as informações são verdadeiras" } }
+      ]
+    }
+  ]
+}

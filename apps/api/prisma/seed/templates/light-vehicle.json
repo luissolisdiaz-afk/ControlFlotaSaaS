@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "sections": [
+    {
+      "id": "documentation",
+      "title": { "es": "Documentación", "en": "Documentation", "pt": "Documentação" },
+      "questions": [
+        { "id": "driver_license_valid", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Licencia de conducir vigente y portada por el conductor", "en": "Driver's license valid and carried by the driver", "pt": "CNH válida e portada pelo motorista" } },
+        { "id": "registration_valid", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Permiso de circulación / registro vigente", "en": "Vehicle registration valid", "pt": "Licenciamento do veículo em dia" } },
+        { "id": "insurance_valid", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Seguro obligatorio vigente", "en": "Mandatory insurance valid", "pt": "Seguro obrigatório válido" } },
+        { "id": "technical_inspection_valid", "type": "boolean_tri", "isCritical": false,
+          "label": { "es": "Revisión técnica vigente", "en": "Technical inspection valid", "pt": "Inspeção técnica válida" } }
+      ]
+    },
+    {
+      "id": "exterior",
+      "title": { "es": "Exterior", "en": "Exterior", "pt": "Exterior" },
+      "questions": [
+        { "id": "tires_condition", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Neumáticos sin cortes, deformaciones ni desgaste bajo el testigo", "en": "Tires free of cuts, bulges or wear below the indicator", "pt": "Pneus sem cortes, bolhas ou desgaste abaixo do indicador" } },
+        { "id": "spare_tire", "type": "boolean_tri", "isCritical": false,
+          "label": { "es": "Rueda de repuesto, gata y llave de ruedas", "en": "Spare tire, jack and lug wrench", "pt": "Estepe, macaco e chave de roda" } },
+        { "id": "headlights", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Luces delanteras (altas y bajas) funcionando", "en": "Headlights (high and low beam) working", "pt": "Faróis (alto e baixo) funcionando" } },
+        { "id": "brake_lights", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Luces de freno y traseras funcionando", "en": "Brake and tail lights working", "pt": "Luzes de freio e traseiras funcionando" } },
+        { "id": "turn_signals", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Intermitentes y luces de emergencia", "en": "Turn signals and hazard lights", "pt": "Setas e pisca-alerta" } },
+        { "id": "mirrors", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Espejos retrovisores completos y ajustados", "en": "Mirrors complete and adjusted", "pt": "Retrovisores completos e ajustados" } },
+        { "id": "windshield_wipers", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Parabrisas sin trizaduras que limiten la visión y limpiaparabrisas operativos", "en": "Windshield without vision-impairing cracks and working wipers", "pt": "Para-brisa sem trincas que limitem a visão e limpadores funcionando" } },
+        { "id": "body_damage", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Carrocería sin daños nuevos", "en": "Bodywork without new damage", "pt": "Carroceria sem novos danos" } },
+        { "id": "photo_front", "type": "photo", "minPhotos": 1, "maxPhotos": 2,
+          "label": { "es": "Foto frontal del vehículo", "en": "Front photo of the vehicle", "pt": "Foto frontal do veículo" } }
+      ]
+    },
+    {
+      "id": "cabin_safety",
+      "title": { "es": "Cabina y seguridad", "en": "Cabin and safety", "pt": "Cabine e segurança" },
+      "questions": [
+        { "id": "service_brake", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Freno de servicio responde correctamente (pedal firme)", "en": "Service brake responds correctly (firm pedal)", "pt": "Freio de serviço responde corretamente (pedal firme)" } },
+        { "id": "parking_brake", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Freno de mano / estacionamiento operativo", "en": "Parking brake working", "pt": "Freio de estacionamento funcionando" } },
+        { "id": "steering", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Dirección sin juego excesivo ni ruidos", "en": "Steering without excessive play or noise", "pt": "Direção sem folga excessiva ou ruídos" } },
+        { "id": "seat_belts", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Cinturones de seguridad operativos en todos los asientos", "en": "Seat belts working on all seats", "pt": "Cintos de segurança funcionando em todos os assentos" } },
+        { "id": "horn", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Bocina funcionando", "en": "Horn working", "pt": "Buzina funcionando" } },
+        { "id": "dashboard_warnings", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Tablero sin luces de advertencia encendidas", "en": "No warning lights on the dashboard", "pt": "Painel sem luzes de advertência acesas" } },
+        { "id": "fire_extinguisher", "type": "boolean_tri", "isCritical": true,
+          "label": { "es": "Extintor cargado, vigente y fijado", "en": "Fire extinguisher charged, in date and secured", "pt": "Extintor carregado, válido e fixado" } },
+        { "id": "first_aid_kit", "type": "boolean_tri", "isCritical": false,
+          "label": { "es": "Botiquín de primeros auxilios", "en": "First aid kit", "pt": "Kit de primeiros socorros" } },
+        { "id": "warning_triangles", "type": "boolean_tri", "isCritical": false,
+          "label": { "es": "Triángulos de emergencia y chaleco reflectante", "en": "Warning triangles and reflective vest", "pt": "Triângulo de sinalização e colete refletivo" } }
+      ]
+    },
+    {
+      "id": "engine_fluids",
+      "title": { "es": "Motor y fluidos", "en": "Engine and fluids", "pt": "Motor e fluidos" },
+      "questions": [
+        { "id": "engine_oil", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Nivel de aceite de motor entre mínimo y máximo", "en": "Engine oil level between min and max", "pt": "Nível de óleo do motor entre mínimo e máximo" } },
+        { "id": "coolant", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Nivel de refrigerante correcto", "en": "Coolant level correct", "pt": "Nível do líquido de arrefecimento correto" } },
+        { "id": "brake_fluid", "type": "boolean_tri", "isCritical": true, "allowNotApplicable": false,
+          "label": { "es": "Nivel de líquido de frenos correcto", "en": "Brake fluid level correct", "pt": "Nível do fluido de freio correto" } },
+        { "id": "no_leaks", "type": "boolean_tri", "isCritical": false, "allowNotApplicable": false,
+          "label": { "es": "Sin fugas visibles bajo el vehículo", "en": "No visible leaks under the vehicle", "pt": "Sem vazamentos visíveis sob o veículo" } }
+      ]
+    },
+    {
+      "id": "readings",
+      "title": { "es": "Lecturas", "en": "Readings", "pt": "Leituras" },
+      "questions": [
+        { "id": "odometer", "type": "number", "unit": "distance", "semantic": "odometer", "min": 0, "max": 9999999,
+          "label": { "es": "Kilometraje actual", "en": "Current odometer", "pt": "Quilometragem atual" },
+          "help": { "es": "No puede ser menor que el último registrado", "en": "Cannot be lower than the last recorded value", "pt": "Não pode ser menor que o último registrado" } },
+        { "id": "fuel_level", "type": "number", "unit": "percent", "semantic": "fuel_level", "min": 0, "max": 100,
+          "label": { "es": "Nivel de combustible (%)", "en": "Fuel level (%)", "pt": "Nível de combustível (%)" } },
+        { "id": "photo_dashboard", "type": "photo", "minPhotos": 1, "maxPhotos": 1,
+          "label": { "es": "Foto del tablero mostrando el odómetro", "en": "Photo of the dashboard showing the odometer", "pt": "Foto do painel mostrando o hodômetro" } }
+      ]
+    },
+    {
+      "id": "closing",
+      "title": { "es": "Cierre", "en": "Closing", "pt": "Encerramento" },
+      "questions": [
+        { "id": "observations", "type": "text", "required": false, "multiline": true, "maxLength": 1000,
+          "label": { "es": "Observaciones generales", "en": "General observations", "pt": "Observações gerais" } },
+        { "id": "driver_signature", "type": "signature",
+          "label": { "es": "Firma del conductor", "en": "Driver's signature", "pt": "Assinatura do motorista" },
+          "help": { "es": "Declaro que la información entregada es verídica", "en": "I declare that the information provided is true", "pt": "Declaro que as informações fornecidas são verdadeiras" } }
+      ]
+    }
+  ]
+}

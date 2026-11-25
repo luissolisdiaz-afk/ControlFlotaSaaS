@@ -1,0 +1,686 @@
+// =============================================================================
+// ControlFlota SaaS — Esquema de base de datos (PostgreSQL + Prisma)
+// =============================================================================
+//
+// Convenciones:
+// - IDs UUID v7 (ordenables por tiempo) generados por Prisma, almacenados como `uuid`.
+// - Modelos en PascalCase / campos en camelCase; tablas y columnas en snake_case (@map).
+// - Aislamiento multi-tenant: toda tabla de negocio lleva `tenant_id`. Las relaciones
+//   entre entidades de una misma empresa usan claves foráneas COMPUESTAS
+//   (id, tenant_id), de modo que la base de datos rechaza cualquier fila que
+//   mezcle datos de dos empresas (p. ej. asignar el vehículo de la empresa A a un
+//   conductor de la empresa B), aunque la aplicación tuviera un bug.
+// - Unidades canónicas en BD: distancia en km, volumen en litros. La conversión a
+//   mi / galones se hace en la capa de presentación según la configuración del tenant.
+// - Fechas siempre en UTC (`timestamptz`). La zona horaria del dispositivo se guarda
+//   aparte para poder mostrar la hora local del evento.
+// - Restricciones que Prisma no sabe expresar (CHECK, índices únicos parciales) viven
+//   en la migración SQL inicial: prisma/migrations/*_init/migration.sql.
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// -----------------------------------------------------------------------------
+// Enums
+// -----------------------------------------------------------------------------
+
+enum UserRole {
+  SUPERADMIN // Dueño de la plataforma SaaS (sin tenant)
+  ADMIN // Admin Empresa
+  SUBADMIN // Supervisor / Jefe de Operaciones
+  WORKER // Trabajador / Conductor
+
+  @@map("user_role")
+}
+
+enum TenantStatus {
+  TRIAL
+  ACTIVE
+  SUSPENDED
+
+  @@map("tenant_status")
+}
+
+enum DistanceUnit {
+  KM
+  MI
+
+  @@map("distance_unit")
+}
+
+enum VolumeUnit {
+  LITERS
+  GALLONS
+
+  @@map("volume_unit")
+}
+
+enum Locale {
+  es
+  en
+  pt
+
+  @@map("locale")
+}
+
+enum VehicleType {
+  LIGHT_VEHICLE // Auto, SUV
+  PICKUP
+  VAN
+  BUS
+  CARGO_TRUCK
+  TRACTOR_TRAILER
+  HEAVY_MACHINERY
+  MOTORCYCLE
+  OTHER
+
+  @@map("vehicle_type")
+}
+
+enum VehicleStatus {
+  OPERATIONAL // Apto para operar
+  IN_ROUTE // Con una ruta iniciada
+  MAINTENANCE_REQUIRED // No apto: bloqueado por falla crítica
+  IN_MAINTENANCE // En taller
+  OUT_OF_SERVICE // Dado de baja temporal
+
+  @@map("vehicle_status")
+}
+
+enum VehicleDocumentType {
+  REGISTRATION // Permiso de circulación / registro
+  INSURANCE // Seguro obligatorio / SOAP
+  TECHNICAL_INSPECTION // Revisión técnica / ITV
+  EMISSIONS // Certificado de emisiones
+  OPERATING_PERMIT // Permiso de transporte / carga
+  OTHER
+
+  @@map("vehicle_document_type")
+}
+
+enum ChecklistTemplateStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+
+  @@map("checklist_template_status")
+}
+
+enum ChecklistKind {
+  PRE_TRIP // Checklist pre-operacional (inicia ruta)
+  POST_TRIP // Checklist al finalizar ruta
+
+  @@map("checklist_kind")
+}
+
+enum ChecklistSubmissionStatus {
+  APPROVED // Todo cumple
+  APPROVED_WITH_OBSERVATIONS // Hay "No Cumple" no críticos
+  REJECTED_CRITICAL // Al menos un ítem crítico "No Cumple": vehículo bloqueado
+
+  @@map("checklist_submission_status")
+}
+
+enum TripStatus {
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+
+  @@map("trip_status")
+}
+
+enum AlertSource {
+  CRITICAL_CHECKLIST_FAILURE
+  CHECKLIST_OBSERVATION
+  ROUTE_INCIDENT
+  DOCUMENT_EXPIRY
+  TELEMETRY
+  MANUAL
+
+  @@map("alert_source")
+}
+
+enum AlertSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+
+  @@map("alert_severity")
+}
+
+enum AlertStatus {
+  OPEN
+  ACKNOWLEDGED
+  IN_PROGRESS
+  RESOLVED
+  DISMISSED
+
+  @@map("alert_status")
+}
+
+enum WebhookDeliveryStatus {
+  PENDING
+  DELIVERED
+  FAILED
+  SKIPPED // El tenant no tiene webhook configurado
+
+  @@map("webhook_delivery_status")
+}
+
+enum AttachmentKind {
+  PHOTO
+  SIGNATURE
+  DOCUMENT
+
+  @@map("attachment_kind")
+}
+
+// -----------------------------------------------------------------------------
+// Tenant (Empresa)
+// -----------------------------------------------------------------------------
+
+model Tenant {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  name        String       @db.VarChar(160)
+  slug        String       @unique @db.VarChar(80)
+  legalName   String?      @map("legal_name") @db.VarChar(200)
+  taxId       String?      @map("tax_id") @db.VarChar(40) // RUT, RFC, CNPJ, EIN… sin formato fijo
+  countryCode String       @map("country_code") @db.Char(2) // ISO 3166-1 alfa-2
+  status      TenantStatus @default(TRIAL)
+
+  // Plan y límites (gestionados por el Superadmin)
+  plan        String @default("standard") @db.VarChar(40)
+  maxVehicles Int    @default(10) @map("max_vehicles")
+  maxUsers    Int    @default(20) @map("max_users")
+
+  // Configuración regional
+  defaultLocale          Locale       @default(es) @map("default_locale")
+  timezone               String       @default("UTC") @db.VarChar(64) // IANA, p. ej. America/Santiago
+  distanceUnit           DistanceUnit @default(KM) @map("distance_unit")
+  volumeUnit             VolumeUnit   @default(LITERS) @map("volume_unit")
+  vehicleIdentifierLabel String       @default("Patente") @map("vehicle_identifier_label") @db.VarChar(40) // "Placa", "License plate"…
+
+  // Notificaciones de alertas (Push / WhatsApp / Email vía un endpoint del cliente o n8n/Zapier)
+  alertWebhookUrl    String? @map("alert_webhook_url")
+  alertWebhookSecret String? @map("alert_webhook_secret") // Firma HMAC-SHA256 del payload
+
+  // Permisos configurables del Subadmin y otras preferencias.
+  // Forma: { "subadminPermissions": ["vehicles.write", "assignments.write", ...] }
+  settings Json @default("{}") @db.JsonB
+
+  suspendedAt     DateTime? @map("suspended_at") @db.Timestamptz(3)
+  suspendedReason String?   @map("suspended_reason")
+  trialEndsAt     DateTime? @map("trial_ends_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  users                User[]
+  vehicles             Vehicle[]
+  vehicleDocuments     VehicleDocument[]
+  vehicleAssignments   VehicleAssignment[]
+  checklistTemplates   ChecklistTemplate[]
+  checklistSubmissions ChecklistSubmission[]
+  trips                Trip[]
+  maintenanceAlerts    MaintenanceAlert[]
+  attachments          Attachment[]
+  telemetryReadings    TelemetryReading[]
+
+  @@index([status])
+  @@map("tenants")
+}
+
+// -----------------------------------------------------------------------------
+// User
+// -----------------------------------------------------------------------------
+
+model User {
+  id       String   @id @default(uuid(7)) @db.Uuid
+  // NULL solo para SUPERADMIN (garantizado por CHECK en la migración).
+  tenantId String?  @map("tenant_id") @db.Uuid
+  role     UserRole
+
+  email        String  @unique @db.VarChar(254) // Siempre en minúsculas: login sin elegir empresa
+  passwordHash String  @map("password_hash")
+  firstName    String  @map("first_name") @db.VarChar(80)
+  lastName     String  @map("last_name") @db.VarChar(80)
+  phone        String? @db.VarChar(32) // E.164 recomendado (WhatsApp)
+  nationalId   String? @map("national_id") @db.VarChar(40) // RUT, DNI, CPF…
+  locale       Locale  @default(es)
+
+  // Datos de conductor
+  driverLicenseNumber    String?   @map("driver_license_number") @db.VarChar(40)
+  driverLicenseClass     String?   @map("driver_license_class") @db.VarChar(20)
+  driverLicenseExpiresAt DateTime? @map("driver_license_expires_at") @db.Date
+
+  isActive    Boolean   @default(true) @map("is_active")
+  lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  refreshTokens       RefreshToken[]
+  assignmentsAsDriver VehicleAssignment[]   @relation("AssignmentDriver")
+  assignmentsCreated  VehicleAssignment[]   @relation("AssignmentCreatedBy")
+  submissions         ChecklistSubmission[] @relation("SubmissionDriver")
+  submissionsReviewed ChecklistSubmission[] @relation("SubmissionReviewer")
+  trips               Trip[]
+  templatesCreated    ChecklistTemplate[]
+  alertsReported      MaintenanceAlert[]    @relation("AlertReporter")
+  alertsAssigned      MaintenanceAlert[]    @relation("AlertAssignee")
+  alertsAcknowledged  MaintenanceAlert[]    @relation("AlertAcknowledger")
+  alertsResolved      MaintenanceAlert[]    @relation("AlertResolver")
+  attachmentsUploaded Attachment[]
+
+  // Destino de las FK compuestas (id, tenant_id) desde tablas del tenant.
+  @@unique([id, tenantId])
+  @@index([tenantId, role])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.Char(64) // SHA-256 hex; nunca el token en claro
+  familyId  String    @map("family_id") @db.Uuid // Rotación: reutilizar un token revocado invalida toda la familia
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  userAgent String?   @map("user_agent") @db.VarChar(512)
+  ipAddress String?   @map("ip_address") @db.VarChar(45)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+// -----------------------------------------------------------------------------
+// Flota
+// -----------------------------------------------------------------------------
+
+model Vehicle {
+  id       String @id @default(uuid(7)) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+
+  // Identificador visible (patente / placa / matrícula) sin formato de un país.
+  identifier String        @db.VarChar(32)
+  vin        String?       @db.VarChar(32)
+  brand      String        @db.VarChar(60)
+  model      String        @db.VarChar(60)
+  year       Int
+  type       VehicleType
+  status     VehicleStatus @default(OPERATIONAL)
+  color      String?       @db.VarChar(40)
+
+  currentOdometerKm  Int       @default(0) @map("current_odometer_km")
+  odometerUpdatedAt  DateTime? @map("odometer_updated_at") @db.Timestamptz(3)
+  fuelCapacityLiters Decimal?  @map("fuel_capacity_liters") @db.Decimal(8, 2)
+
+  // Integración telemática (Traccar, Wialon, etc.)
+  externalGpsProvider String?   @map("external_gps_provider") @db.VarChar(40)
+  externalGpsId       String?   @map("external_gps_id") @db.VarChar(80)
+  lastKnownLatitude   Float?    @map("last_known_latitude")
+  lastKnownLongitude  Float?    @map("last_known_longitude")
+  lastKnownAt         DateTime? @map("last_known_at") @db.Timestamptz(3)
+
+  // Plantilla de checklist que se usa por defecto para este vehículo.
+  defaultTemplateId String? @map("default_template_id") @db.Uuid
+
+  notes      String?
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3) // Baja lógica: conserva historial
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  defaultTemplate ChecklistTemplate? @relation(fields: [defaultTemplateId], references: [id], onDelete: SetNull)
+
+  documents         VehicleDocument[]
+  assignments       VehicleAssignment[]
+  submissions       ChecklistSubmission[]
+  trips             Trip[]
+  maintenanceAlerts MaintenanceAlert[]
+  telemetryReadings TelemetryReading[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, identifier])
+  @@unique([externalGpsProvider, externalGpsId]) // El webhook de telemetría resuelve el vehículo sin tenant
+  @@index([tenantId, status])
+  @@map("vehicles")
+}
+
+model VehicleDocument {
+  id        String              @id @default(uuid(7)) @db.Uuid
+  tenantId  String              @map("tenant_id") @db.Uuid
+  vehicleId String              @map("vehicle_id") @db.Uuid
+  type      VehicleDocumentType
+  name      String?             @db.VarChar(120) // Etiqueta libre cuando type = OTHER
+  number    String?             @db.VarChar(80)
+  issuedAt  DateTime?           @map("issued_at") @db.Date
+  expiresAt DateTime            @map("expires_at") @db.Date
+  fileKey   String?             @map("file_key") // Clave del objeto en S3
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vehicle Vehicle @relation(fields: [vehicleId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@index([tenantId, expiresAt]) // KPI "documentos por vencer"
+  @@index([vehicleId])
+  @@map("vehicle_documents")
+}
+
+// Un vehículo puede estar asignado a varios conductores (turnos) y un conductor a
+// varios vehículos. Una asignación vigente tiene unassigned_at NULL; el índice
+// único parcial de la migración impide duplicar la misma pareja vigente.
+model VehicleAssignment {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  vehicleId    String    @map("vehicle_id") @db.Uuid
+  driverId     String    @map("driver_id") @db.Uuid
+  assignedById String?   @map("assigned_by_id") @db.Uuid
+  shiftLabel   String?   @map("shift_label") @db.VarChar(60) // "Turno mañana", "Noche"…
+  notes        String?
+  assignedAt   DateTime  @default(now()) @map("assigned_at") @db.Timestamptz(3)
+  unassignedAt DateTime? @map("unassigned_at") @db.Timestamptz(3)
+
+  tenant     Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vehicle    Vehicle @relation(fields: [vehicleId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  driver     User    @relation("AssignmentDriver", fields: [driverId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  assignedBy User?   @relation("AssignmentCreatedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, driverId, unassignedAt]) // "Mis vehículos" del trabajador
+  @@index([tenantId, vehicleId, unassignedAt])
+  @@map("vehicle_assignments")
+}
+
+// -----------------------------------------------------------------------------
+// Checklists
+// -----------------------------------------------------------------------------
+
+// tenant_id NULL  => plantilla GLOBAL predefinida (gestionada por el Superadmin),
+//                    visible para todas las empresas.
+// tenant_id != NULL => plantilla propia de la empresa (creada o clonada de una global).
+// `schema` contiene la estructura JSONB validada con zod (src/checklists/template-schema.ts).
+model ChecklistTemplate {
+  id               String                  @id @default(uuid(7)) @db.Uuid
+  tenantId         String?                 @map("tenant_id") @db.Uuid
+  code             String                  @db.VarChar(60) // Clave estable: LIGHT_VEHICLE, CARGO_TRUCK…
+  name             String                  @db.VarChar(160)
+  description      String?
+  kind             ChecklistKind           @default(PRE_TRIP)
+  vehicleTypes     VehicleType[]           @map("vehicle_types") // Tipos a los que aplica
+  status           ChecklistTemplateStatus @default(DRAFT)
+  version          Int                     @default(1) // Se incrementa al publicar cambios
+  schema           Json                    @db.JsonB
+  sourceTemplateId String?                 @map("source_template_id") @db.Uuid // Plantilla de la que se clonó
+  createdById      String?                 @map("created_by_id") @db.Uuid
+  publishedAt      DateTime?               @map("published_at") @db.Timestamptz(3)
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant         Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sourceTemplate ChecklistTemplate?  @relation("TemplateClones", fields: [sourceTemplateId], references: [id], onDelete: SetNull)
+  clones         ChecklistTemplate[] @relation("TemplateClones")
+  createdBy      User?               @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  submissions     ChecklistSubmission[]
+  defaultVehicles Vehicle[]
+
+  // Unicidad de `code`: (tenant_id, code) para plantillas de empresa y `code` para
+  // globales; ambos son índices únicos parciales definidos en la migración.
+  @@index([tenantId, status])
+  @@index([schema], type: Gin) // Búsquedas JSONB (p. ej. preguntas críticas)
+  @@map("checklist_templates")
+}
+
+// Ejecución de un checklist por un conductor.
+// Guarda una copia (`templateSnapshot`) de la plantilla tal como estaba al momento de
+// llenarse: editar la plantilla después nunca altera el historial ni la auditoría.
+model ChecklistSubmission {
+  id               String                    @id @default(uuid(7)) @db.Uuid
+  tenantId         String                    @map("tenant_id") @db.Uuid
+  templateId       String                    @map("template_id") @db.Uuid
+  templateVersion  Int                       @map("template_version")
+  templateSnapshot Json                      @map("template_snapshot") @db.JsonB
+  vehicleId        String                    @map("vehicle_id") @db.Uuid
+  driverId         String                    @map("driver_id") @db.Uuid
+  kind             ChecklistKind             @default(PRE_TRIP)
+  status           ChecklistSubmissionStatus
+
+  // Respuestas: { "<questionId>": { value, comment?, photoKeys?: string[] } }
+  answers Json @db.JsonB
+
+  // Valores desnormalizados para KPIs y validaciones rápidas
+  odometerKm        Int?    @map("odometer_km")
+  fuelLevelPercent  Int?    @map("fuel_level_percent")
+  nonCompliantCount Int     @default(0) @map("non_compliant_count")
+  criticalFailCount Int     @default(0) @map("critical_fail_count")
+  signatureKey      String? @map("signature_key") // Firma (PNG) en S3
+
+  // Geolocalización al INICIAR el checklist
+  startedAt      DateTime @map("started_at") @db.Timestamptz(3) // timestamp_utc del dispositivo
+  startLatitude  Float    @map("start_latitude")
+  startLongitude Float    @map("start_longitude")
+  startAccuracyM Float    @map("start_accuracy_m")
+  startTimezone  String   @map("start_timezone") @db.VarChar(64)
+  startAddress   String?  @map("start_address") // Reverse geocoding (puede resolverse al sincronizar)
+
+  // Geolocalización al FINALIZAR (enviar) el checklist
+  completedAt  DateTime @map("completed_at") @db.Timestamptz(3)
+  endLatitude  Float    @map("end_latitude")
+  endLongitude Float    @map("end_longitude")
+  endAccuracyM Float    @map("end_accuracy_m")
+  endTimezone  String   @map("end_timezone") @db.VarChar(64)
+  endAddress   String?  @map("end_address")
+
+  // Cruce con telemetría externa: posición del GPS del vehículo vs. teléfono
+  vehicleGpsLatitude      Float?    @map("vehicle_gps_latitude")
+  vehicleGpsLongitude     Float?    @map("vehicle_gps_longitude")
+  vehicleGpsRecordedAt    DateTime? @map("vehicle_gps_recorded_at") @db.Timestamptz(3)
+  phoneToVehicleDistanceM Float?    @map("phone_to_vehicle_distance_m")
+
+  // Offline-first: el dispositivo genera el UUID y lo reenvía hasta recibir 2xx.
+  // El único (tenant_id, client_submission_id) hace la sincronización idempotente.
+  clientSubmissionId String   @map("client_submission_id") @db.Uuid
+  capturedOffline    Boolean  @default(false) @map("captured_offline")
+  syncedAt           DateTime @default(now()) @map("synced_at") @db.Timestamptz(3)
+  deviceInfo         Json?    @map("device_info") @db.JsonB // { platform, appVersion, model }
+
+  // Revisión del supervisor
+  reviewedById String?   @map("reviewed_by_id") @db.Uuid
+  reviewedAt   DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  reviewNotes  String?   @map("review_notes")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  template   ChecklistTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  vehicle    Vehicle           @relation(fields: [vehicleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  driver     User              @relation("SubmissionDriver", fields: [driverId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  reviewedBy User?             @relation("SubmissionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  tripStarted       Trip?              @relation("TripPreChecklist")
+  tripEnded         Trip?              @relation("TripPostChecklist")
+  maintenanceAlerts MaintenanceAlert[]
+  attachments       Attachment[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, clientSubmissionId])
+  @@index([tenantId, completedAt(sort: Desc)]) // Tabla de auditoría / checklists del día
+  @@index([tenantId, status, completedAt(sort: Desc)])
+  @@index([vehicleId, completedAt(sort: Desc)]) // Último odómetro registrado
+  @@index([driverId, completedAt(sort: Desc)]) // Historial personal del trabajador
+  @@map("checklist_submissions")
+}
+
+// Ruta: se abre con un checklist PRE_TRIP aprobado y se cierra al finalizar la ruta.
+// Los pines del mapa del Admin salen de start_latitude/start_longitude.
+model Trip {
+  id                   String     @id @default(uuid(7)) @db.Uuid
+  tenantId             String     @map("tenant_id") @db.Uuid
+  vehicleId            String     @map("vehicle_id") @db.Uuid
+  driverId             String     @map("driver_id") @db.Uuid
+  preTripSubmissionId  String     @map("pre_trip_submission_id") @db.Uuid
+  postTripSubmissionId String?    @map("post_trip_submission_id") @db.Uuid
+  status               TripStatus @default(IN_PROGRESS)
+
+  startedAt       DateTime @map("started_at") @db.Timestamptz(3)
+  startLatitude   Float    @map("start_latitude")
+  startLongitude  Float    @map("start_longitude")
+  startAddress    String?  @map("start_address")
+  startOdometerKm Int      @map("start_odometer_km")
+
+  endedAt       DateTime? @map("ended_at") @db.Timestamptz(3)
+  endLatitude   Float?    @map("end_latitude")
+  endLongitude  Float?    @map("end_longitude")
+  endAddress    String?   @map("end_address")
+  endOdometerKm Int?      @map("end_odometer_km")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant             Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vehicle            Vehicle              @relation(fields: [vehicleId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  driver             User                 @relation(fields: [driverId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  preTripSubmission  ChecklistSubmission  @relation("TripPreChecklist", fields: [preTripSubmissionId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  postTripSubmission ChecklistSubmission? @relation("TripPostChecklist", fields: [postTripSubmissionId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  maintenanceAlerts  MaintenanceAlert[]
+
+  @@unique([id, tenantId])
+  @@unique([preTripSubmissionId, tenantId]) // Un checklist abre como máximo una ruta
+  @@unique([postTripSubmissionId, tenantId])
+  // "Solo una ruta IN_PROGRESS por vehículo": índice único parcial en la migración.
+  @@index([tenantId, startedAt(sort: Desc)]) // Mapa de rutas del día
+  @@index([driverId, status])
+  @@index([vehicleId, status])
+  @@map("trips")
+}
+
+// -----------------------------------------------------------------------------
+// Alertas de mantenimiento / fallas
+// -----------------------------------------------------------------------------
+
+model MaintenanceAlert {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  tenantId     String        @map("tenant_id") @db.Uuid
+  vehicleId    String        @map("vehicle_id") @db.Uuid
+  submissionId String?       @map("submission_id") @db.Uuid
+  tripId       String?       @map("trip_id") @db.Uuid
+  source       AlertSource
+  severity     AlertSeverity
+  status       AlertStatus   @default(OPEN)
+  title        String        @db.VarChar(200)
+  description  String?
+
+  // Ítems que fallaron: [{ questionId, sectionTitle, label, isCritical, comment, photoKeys }]
+  failedItems Json? @map("failed_items") @db.JsonB
+
+  // Si es true, el vehículo queda en MAINTENANCE_REQUIRED hasta que la alerta se resuelva.
+  blocksVehicle Boolean @default(false) @map("blocks_vehicle")
+
+  // Evita duplicar alertas automáticas (p. ej. "doc:<documentId>:30d").
+  dedupeKey String? @map("dedupe_key") @db.VarChar(120)
+
+  reportedById     String?   @map("reported_by_id") @db.Uuid
+  assignedToId     String?   @map("assigned_to_id") @db.Uuid
+  acknowledgedById String?   @map("acknowledged_by_id") @db.Uuid
+  acknowledgedAt   DateTime? @map("acknowledged_at") @db.Timestamptz(3)
+  resolvedById     String?   @map("resolved_by_id") @db.Uuid
+  resolvedAt       DateTime? @map("resolved_at") @db.Timestamptz(3)
+  resolutionNotes  String?   @map("resolution_notes")
+
+  // Entrega del webhook de notificación (Push / WhatsApp / Email)
+  webhookStatus        WebhookDeliveryStatus @default(PENDING) @map("webhook_status")
+  webhookAttempts      Int                   @default(0) @map("webhook_attempts")
+  webhookLastAttemptAt DateTime?             @map("webhook_last_attempt_at") @db.Timestamptz(3)
+  webhookLastError     String?               @map("webhook_last_error")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant         Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vehicle        Vehicle              @relation(fields: [vehicleId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  submission     ChecklistSubmission? @relation(fields: [submissionId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  trip           Trip?                @relation(fields: [tripId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  reportedBy     User?                @relation("AlertReporter", fields: [reportedById], references: [id], onDelete: SetNull)
+  assignedTo     User?                @relation("AlertAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  acknowledgedBy User?                @relation("AlertAcknowledger", fields: [acknowledgedById], references: [id], onDelete: SetNull)
+  resolvedBy     User?                @relation("AlertResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  attachments    Attachment[]
+
+  @@unique([tenantId, dedupeKey])
+  @@index([tenantId, status, severity]) // KPI "fallas críticas activas"
+  @@index([vehicleId, status])
+  @@index([webhookStatus, webhookLastAttemptAt]) // Worker de reintentos
+  @@map("maintenance_alerts")
+}
+
+// -----------------------------------------------------------------------------
+// Archivos (S3 / R2 / MinIO)
+// -----------------------------------------------------------------------------
+
+// Registro de cada objeto subido. La app móvil sube por URL prefirmada y luego
+// referencia `storage_key` en las respuestas del checklist.
+model Attachment {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  tenantId     String         @map("tenant_id") @db.Uuid
+  kind         AttachmentKind
+  storageKey   String         @unique @map("storage_key") // tenants/<tenantId>/submissions/<id>/<uuid>.jpg
+  mimeType     String         @map("mime_type") @db.VarChar(100)
+  sizeBytes    Int            @map("size_bytes")
+  sha256       String?        @db.Char(64)
+  submissionId String?        @map("submission_id") @db.Uuid
+  questionId   String?        @map("question_id") @db.VarChar(80)
+  alertId      String?        @map("alert_id") @db.Uuid
+  uploadedById String?        @map("uploaded_by_id") @db.Uuid
+  latitude     Float?
+  longitude    Float?
+  capturedAt   DateTime?      @map("captured_at") @db.Timestamptz(3)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant     Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  submission ChecklistSubmission? @relation(fields: [submissionId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  alert      MaintenanceAlert?    @relation(fields: [alertId], references: [id], onDelete: SetNull)
+  uploadedBy User?                @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, submissionId])
+  @@index([alertId])
+  @@map("attachments")
+}
+
+// -----------------------------------------------------------------------------
+// Telemetría externa (POST /api/v1/webhooks/telemetry)
+// -----------------------------------------------------------------------------
+
+model TelemetryReading {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  vehicleId  String   @map("vehicle_id") @db.Uuid
+  provider   String   @db.VarChar(40)
+  latitude   Float
+  longitude  Float
+  speedKph   Float?   @map("speed_kph")
+  headingDeg Float?   @map("heading_deg")
+  odometerKm Float?   @map("odometer_km")
+  ignitionOn Boolean? @map("ignition_on")
+  recordedAt DateTime @map("recorded_at") @db.Timestamptz(3) // Hora del dispositivo GPS
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+  raw        Json?    @db.JsonB
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vehicle Vehicle @relation(fields: [vehicleId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([vehicleId, recordedAt]) // Idempotencia ante reenvíos del proveedor
+  @@index([tenantId, recordedAt(sort: Desc)])
+  @@map("telemetry_readings")
+}
