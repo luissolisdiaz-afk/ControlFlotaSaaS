@@ -143,7 +143,7 @@ iniciar sesión.
 ## 15. Ley aplicable y controversias
 
 Estos Términos se rigen por las **leyes de la República de Chile**. Para cualquier
-controversia, las partes fijan domicilio en la ciudad de **[Santiago]** y se someten a la
+controversia, las partes fijan domicilio en la ciudad de **Santiago** y se someten a la
 competencia de sus **tribunales ordinarios de justicia**.
 
 Lo anterior no priva al Cliente o al Usuario de los derechos irrenunciables que le
