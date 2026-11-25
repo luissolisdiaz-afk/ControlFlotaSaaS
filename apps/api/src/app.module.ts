@@ -1,9 +1,55 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AlertsModule } from './alerts/alerts.controller';
+import { AssignmentsModule } from './assignments/assignments.controller';
+import { AuthModule } from './auth/auth.module';
+import { env } from './config/env';
+import { DashboardModule } from './dashboard/dashboard.controller';
+import { GeoModule } from './geo/geo.service';
+import { GpsModule } from './gps/gps.controller';
 import { HealthModule } from './health/health.module';
+import { LegalModule } from './legal/legal.module';
+import { MailModule } from './mail/mail.service';
+import { PlatformModule } from './platform/platform.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { SubmissionsModule } from './submissions/submissions.controller';
+import { TemplatesModule } from './templates/templates.controller';
+import { TenantModule } from './tenant/tenant.module';
+import { TripsModule } from './trips/trips.controller';
+import { UploadsModule } from './uploads/uploads.controller';
+import { UsersModule } from './users/users.module';
+import { VehiclesModule } from './vehicles/vehicles.module';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, HealthModule],
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    // Límite general por IP; las rutas sensibles (login, públicas) tienen límites propios.
+    ThrottlerModule.forRoot({
+      throttlers: [{ name: 'default', ttl: 60_000, limit: 300 }],
+      skipIf: () => env().NODE_ENV === 'test' && env().DISABLE_THROTTLE,
+    }),
+    PrismaModule,
+    MailModule,
+    GeoModule,
+    LegalModule,
+    AuthModule,
+    HealthModule,
+    PlatformModule,
+    TenantModule,
+    UsersModule,
+    VehiclesModule,
+    AssignmentsModule,
+    TemplatesModule,
+    UploadsModule,
+    AlertsModule,
+    SubmissionsModule,
+    TripsModule,
+    DashboardModule,
+    GpsModule,
+  ],
+  // El throttler va antes del guard de autenticación (registrado en AuthModule).
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

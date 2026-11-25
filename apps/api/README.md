@@ -1,0 +1,128 @@
+# ControlFlota API (Paso 3)
+
+API REST de ControlFlotaSaaS: NestJS 11 + Prisma 6 + PostgreSQL 16. Sirve al panel web
+(`apps/web`, cliente `src/lib/api/client.ts`) y a las apps móviles del Paso 5.
+
+Todas las rutas cuelgan de `/api/v1`. Los errores tienen siempre la forma
+`{ code, message, details? }` con códigos estables (`invalid_credentials`, `tenant_suspended`,
+`legal_acceptance_required`, `missing_permission`, `period_already_invoiced`, …).
+
+## Puesta en marcha
+
+```bash
+cp .env.example .env          # rellena los secretos (openssl rand -base64 32)
+npm install                   # desde la raíz del monorepo
+npm run prisma:deploy -w @controlflota/api
+npm run prisma:seed -w @controlflota/api
+npm run start:dev -w @controlflota/api
+```
+
+Usuarios demo (clave en `SEED_DEFAULT_PASSWORD`): `superadmin@controlflota.example`,
+`admin@`, `supervisor@` (SUBADMIN), `conductor1@` y `conductor2@transportes-andinos.example`.
+
+## Pruebas
+
+| Comando | Qué hace |
+| --- | --- |
+| `npm test` | Pruebas unitarias (reglas del checklist, tokens de baja). |
+| `npm run typecheck` | Comprobación de tipos. |
+| `npm run test:e2e` | Compila, levanta la API en el puerto 3999 contra la base de `DATABASE_URL` y recorre los flujos completos: auth, aislamiento entre empresas, roles, motor de checklists, facturación, GPS (con un Traccar simulado) y cumplimiento. Necesita la base migrada y con el seed. |
+
+## Seguridad y multi-empresa
+
+- Access token JWT HS256 de 15 min; refresh token opaco de 30 días, rotado en cada uso. Si se
+  reutiliza un refresh ya rotado se revoca toda la familia (robo de token).
+- Un guard global carga usuario y empresa desde la base en cada petición. Toda consulta filtra
+  por la empresa del token y las FK compuestas `(id, tenant_id)` impiden cruzar datos en la base.
+- Empresa `SUSPENDED`: 403 `tenant_suspended`. `CANCELLED`: solo el ADMIN entra, en solo lectura.
+- Si hay términos o privacidad sin aceptar: 403 `legal_acceptance_required`, salvo las rutas que
+  la app móvil necesita para no perder datos offline (envío de checklists, cierre de viajes,
+  incidentes, subidas).
+- Roles: SUPERADMIN (dueño de la plataforma), ADMIN, SUBADMIN (permisos propios o los de la
+  empresa, y `vehicleScope` opcional) y WORKER.
+- Límites de peticiones por IP (300/min general, 10/min en login).
+
+## Endpoints
+
+**Auth**: `POST auth/login`, `auth/refresh`, `auth/logout`, `GET auth/me`,
+`POST auth/password/change`, `auth/password/forgot`, `auth/password/reset` (también activa invitaciones).
+
+**Empresa (ADMIN)**: `GET|PATCH tenant` (incluye `settings.subadminPermissions` y
+`settings.notifications`), `POST tenant/alert-webhook/secret`, `POST tenant/subscription/cancel|resume`,
+`GET tenant/invoices`, `GET tenant/invoices/:id`.
+
+**Usuarios**: `GET|POST users`, `PATCH users/:id`, `POST users/:id/invitation`.
+
+**Vehículos y asignaciones**: `GET|POST vehicles`, `GET|PATCH|DELETE vehicles/:id`,
+`PUT vehicles/:id/gps-link`, `GET|POST assignments`, `DELETE assignments/:id`.
+
+**Plantillas**: `GET|POST checklist-templates`, `GET|PATCH checklist-templates/:id`,
+`POST checklist-templates/:id/clone|publish|archive`. Publicar crea una versión inmutable; los
+envíos se validan contra la versión que vio el conductor.
+
+**Checklists y viajes**: `POST checklist-submissions` (idempotente por `clientSubmissionId`),
+`GET checklist-submissions`, `GET checklist-submissions/:id`, `POST checklist-submissions/:id/review`,
+`GET trips`, `POST trips/:id/end`. Un FAIL crítico rechaza el checklist, crea una alerta
+bloqueante y deja el vehículo en `MAINTENANCE_REQUIRED`.
+
+**Alertas**: `GET alerts`, `PATCH alerts/:id`, `POST alerts/incidents`. Las críticas se envían por
+correo y al webhook de la empresa, firmado con `X-ControlFlota-Signature: sha256=HMAC(secreto, timestamp.cuerpo)`.
+
+**Evidencias**: `POST uploads` (multipart), `GET uploads/:key/url`, `GET files/:token`.
+
+**Dashboard**: `GET dashboard/company`, `GET dashboard/worker`. **Geo**: `GET geo/reverse`.
+
+**Legal**: `GET legal/documents/current`, `POST legal/acceptances`, `GET legal/acceptances/me`,
+`POST cookie-consents`, `GET|PUT me/email-preferences`, `GET|POST email/unsubscribe`.
+
+**Panel del dueño (SUPERADMIN)**: `GET platform/metrics`, `GET|POST platform/tenants`,
+`PATCH platform/tenants/:id`, `POST platform/tenants/:id/status`, `GET platform/tenants/:id/quote`,
+`GET|POST platform/plans`, `PATCH platform/plans/:id`, `GET platform/billing/summary`,
+`GET|POST platform/invoices`, `GET platform/invoices/:id`, `POST platform/invoices/generate`,
+`POST platform/invoices/:id/issue|void|mark-paid|payments`.
+
+**GPS (ADMIN)**: `GET|POST integrations/gps`, `PATCH|DELETE integrations/gps/:id`,
+`POST integrations/gps/:id/test`, `GET integrations/gps/:id/devices`.
+Webhooks entrantes: `POST webhooks/gps/:id/:token` o `POST webhooks/gps/:id` con `Authorization: Bearer <token>`.
+
+**Salud**: `GET health`.
+
+## Facturación del dueño
+
+Precio mensual = `monthlyPrice` + `pricePerVehicle` × vehículos sobre `includedVehicles`, más IVA
+(19 % por defecto). Las facturas pasan por `DRAFT → ISSUED → PAID` (o `VOID`) y se numeran
+`CF-AAAA-NNNNNN` con una secuencia de Postgres. Un índice único impide facturar dos veces el mismo
+periodo. `POST platform/invoices/generate` es idempotente. Los montos se redondean según la
+moneda (CLP sin decimales). La factura electrónica del SII queda fuera de este paso.
+
+## Integraciones GPS
+
+Cada empresa conecta su propia plataforma. Las credenciales se guardan cifradas con AES-256-GCM
+(`GPS_CREDENTIALS_KEY`). Un proceso consulta cada integración según `pollIntervalSeconds`
+(120 s por defecto) con reintentos exponenciales. La telemetría nunca sobrescribe el odómetro
+que registra el conductor.
+
+| Proveedor | Datos que pide | Cómo llegan las posiciones |
+| --- | --- | --- |
+| Traccar | URL del servidor; usuario y clave, o solo token | Consulta periódica y, opcional, tiempo real: en `traccar.xml` poner `forward.enable=true`, `forward.type=json` y `forward.url=<webhookUrl>` que devuelve la integración. |
+| Wialon | Token de 72 caracteres (URL opcional; por defecto `hst-api.wialon.com`) | Solo consulta periódica. El token se crea en `https://hosting.wialon.com/login.html?access_type=-1`. |
+| Plaspy | Usuario y API key | Consulta periódica. Unidades de velocidad y kilometraje supuestas (km/h, km): verificar con una cuenta real. |
+| Webhook genérico | Nada | La plataforma hace POST JSON a `webhookUrl` con `{ deviceId \| imei, latitude, longitude, timestamp, speedKph?, headingDeg?, odometerKm?, ignition? }`. Sirve para WOX, Flespi, n8n, etc. |
+| GPSWOX | — | Pendiente hasta que un cliente lo use (responde 501 `provider_not_available`). |
+
+Las URLs de proveedores se validan para que no apunten a redes privadas (`ALLOW_PRIVATE_URLS=true`
+solo en desarrollo).
+
+## Variables de entorno
+
+Ver `.env.example`. En producción la API no arranca si algún secreto conserva el valor de
+ejemplo. `DISABLE_JOBS=true` apaga los procesos de fondo y `DISABLE_THROTTLE=true` (solo con
+`NODE_ENV=test`) apaga los límites de peticiones.
+
+## Pendientes
+
+- Factura electrónica SII (DTE).
+- Driver de correo SMTP o proveedor transaccional (hoy `MAIL_DRIVER=log`).
+- Adaptador GPSWOX.
+- Webhooks salientes: validar la IP resuelta al enviar (hoy se valida la URL al guardarla).
+- El cliente http del web puede reutilizar `src/checklists/rules.ts` vía `@contract`.

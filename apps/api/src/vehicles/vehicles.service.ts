@@ -1,0 +1,171 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma, type VehicleDocumentType, type VehicleStatus, type VehicleType } from '@prisma/client';
+import { ApiError, conflict, notFound, unprocessable } from '../common/api-error';
+import { canSeeVehicle, vehicleFilter, type TenantPrincipal } from '../common/principal';
+import { serializeVehicle } from '../common/serialize';
+import { PrismaService } from '../prisma/prisma.service';
+
+export interface VehicleDocumentInput {
+  type: VehicleDocumentType;
+  name: string | null;
+  number: string | null;
+  issuedAt: string | null;
+  expiresAt: string;
+}
+
+export interface VehicleInput {
+  identifier: string;
+  vin: string | null;
+  brand: string;
+  model: string;
+  year: number;
+  type: VehicleType;
+  color: string | null;
+  currentOdometerKm: number;
+  fuelCapacityLiters: number | null;
+  externalGpsProvider: string | null;
+  externalGpsId: string | null;
+  gpsIntegrationId: string | null;
+  defaultTemplateId: string | null;
+  notes: string | null;
+  documents?: VehicleDocumentInput[];
+}
+
+const day = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`) : null);
+const MANUAL_STATUSES: VehicleStatus[] = ['OPERATIONAL', 'IN_MAINTENANCE', 'OUT_OF_SERVICE'];
+
+@Injectable()
+export class VehiclesService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async list(p: TenantPrincipal, includeArchived = false) {
+    const vehicles = await this.prisma.vehicle.findMany({
+      where: { tenantId: p.tenantId, id: vehicleFilter(p), ...(includeArchived ? {} : { archivedAt: null }) },
+      include: { documents: { orderBy: { expiresAt: 'asc' } } },
+      orderBy: { identifier: 'asc' },
+    });
+    return vehicles.map(serializeVehicle);
+  }
+
+  async get(p: Pick<TenantPrincipal, 'tenantId' | 'vehicleScope'>, id: string) {
+    if (!canSeeVehicle(p, id)) throw notFound();
+    const v = await this.prisma.vehicle.findFirst({ where: { id, tenantId: p.tenantId }, include: { documents: { orderBy: { expiresAt: 'asc' } } } });
+    if (!v) throw notFound();
+    return serializeVehicle(v);
+  }
+
+  /** Valida referencias a otras entidades: deben ser de la misma empresa. */
+  private async checkRefs(tenantId: string, input: Partial<Omit<VehicleInput, 'documents'>>): Promise<Partial<Omit<VehicleInput, 'documents'>>> {
+    const out = { ...input };
+    if (input.defaultTemplateId) {
+      const tpl = await this.prisma.checklistTemplate.findFirst({ where: { id: input.defaultTemplateId, tenantId }, select: { id: true } });
+      if (!tpl) throw unprocessable('invalid_template', undefined, 'La plantilla no pertenece a la empresa');
+    }
+    if (input.gpsIntegrationId) {
+      const integ = await this.prisma.gpsIntegration.findFirst({ where: { id: input.gpsIntegrationId, tenantId }, select: { provider: true } });
+      if (!integ) throw unprocessable('invalid_gps_integration');
+      out.externalGpsProvider = integ.provider.toLowerCase();
+    }
+    if (input.externalGpsId !== undefined && !input.externalGpsId) {
+      out.externalGpsId = null;
+      out.externalGpsProvider = null;
+      out.gpsIntegrationId = null;
+    } else if (input.externalGpsId && !out.externalGpsProvider) {
+      throw unprocessable('gps_provider_required', undefined, 'Indica el proveedor GPS o la integración');
+    }
+    return out;
+  }
+
+  private mapUniqueError(e: unknown): never {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+      const target = String((e.meta as { target?: unknown })?.target ?? '');
+      if (target.includes('external_gps') || target.includes('externalGps')) throw conflict('gps_id_taken');
+      throw conflict('identifier_taken');
+    }
+    throw e;
+  }
+
+  async create(actor: TenantPrincipal, { documents = [], ...input }: VehicleInput) {
+    const data = await this.checkRefs(actor.tenantId, input);
+    const identifier = input.identifier.trim().toUpperCase();
+    try {
+      const id = await this.prisma.$transaction(async (tx) => {
+        const [tenant] = await tx.$queryRaw<{ max_vehicles: number }[]>`SELECT max_vehicles FROM tenants WHERE id = ${actor.tenantId}::uuid FOR UPDATE`;
+        const count = await tx.vehicle.count({ where: { tenantId: actor.tenantId, archivedAt: null } });
+        if (!tenant || count >= tenant.max_vehicles) throw conflict('vehicle_limit_reached');
+        const v = await tx.vehicle.create({
+          data: {
+            ...(data as Omit<VehicleInput, 'documents'>),
+            identifier,
+            tenantId: actor.tenantId,
+            odometerUpdatedAt: new Date(),
+            documents: {
+              create: documents.map((d) => ({ ...d, tenantId: actor.tenantId, issuedAt: day(d.issuedAt), expiresAt: day(d.expiresAt)! })),
+            },
+          },
+        });
+        return v.id;
+      });
+      return this.get(actor, id);
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+      this.mapUniqueError(e);
+    }
+  }
+
+  async update(actor: TenantPrincipal, id: string, { documents, status, ...patch }: Partial<VehicleInput> & { status?: VehicleStatus }) {
+    const vehicle = canSeeVehicle(actor, id) ? await this.prisma.vehicle.findFirst({ where: { id, tenantId: actor.tenantId, archivedAt: null } }) : null;
+    if (!vehicle) throw notFound();
+    const data = await this.checkRefs(actor.tenantId, patch);
+    if (data.identifier) data.identifier = data.identifier.trim().toUpperCase();
+
+    if (status && status !== vehicle.status) {
+      if (!MANUAL_STATUSES.includes(status)) throw unprocessable('invalid_status', undefined, 'Ese estado lo calcula el sistema');
+      const [blocking, inRoute] = await Promise.all([
+        this.prisma.maintenanceAlert.count({ where: { tenantId: actor.tenantId, vehicleId: id, blocksVehicle: true, status: { notIn: ['RESOLVED', 'DISMISSED'] } } }),
+        this.prisma.trip.count({ where: { tenantId: actor.tenantId, vehicleId: id, status: 'IN_PROGRESS' } }),
+      ]);
+      if (inRoute) throw conflict('trip_in_progress');
+      if (status === 'OPERATIONAL' && blocking) throw conflict('vehicle_has_blocking_alerts', 'Resuelve las fallas críticas antes de habilitar el vehículo');
+    }
+    if (data.currentOdometerKm !== undefined && data.currentOdometerKm < vehicle.currentOdometerKm) {
+      throw unprocessable('odometer_below_last');
+    }
+
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.vehicle.update({
+          where: { id },
+          data: {
+            ...data,
+            ...(status ? { status } : {}),
+            ...(data.currentOdometerKm !== undefined && data.currentOdometerKm !== vehicle.currentOdometerKm ? { odometerUpdatedAt: new Date() } : {}),
+          },
+        });
+        if (documents) {
+          // La lista enviada reemplaza a la anterior (el formulario edita todos los documentos juntos).
+          await tx.vehicleDocument.deleteMany({ where: { vehicleId: id, tenantId: actor.tenantId } });
+          await tx.vehicleDocument.createMany({
+            data: documents.map((d) => ({ ...d, vehicleId: id, tenantId: actor.tenantId, issuedAt: day(d.issuedAt), expiresAt: day(d.expiresAt)! })),
+          });
+        }
+      });
+    } catch (e) {
+      this.mapUniqueError(e);
+    }
+    return this.get(actor, id);
+  }
+
+  /** Baja lógica: conserva el historial y libera las asignaciones vigentes. */
+  async archive(actor: TenantPrincipal, id: string): Promise<void> {
+    const vehicle = await this.prisma.vehicle.findFirst({ where: { id, tenantId: actor.tenantId } });
+    if (!vehicle) throw notFound();
+    if (vehicle.archivedAt) return;
+    if (await this.prisma.trip.count({ where: { tenantId: actor.tenantId, vehicleId: id, status: 'IN_PROGRESS' } })) throw conflict('trip_in_progress');
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.vehicle.update({ where: { id }, data: { archivedAt: now } }),
+      this.prisma.vehicleAssignment.updateMany({ where: { tenantId: actor.tenantId, vehicleId: id, unassignedAt: null }, data: { unassignedAt: now } }),
+    ]);
+  }
+}

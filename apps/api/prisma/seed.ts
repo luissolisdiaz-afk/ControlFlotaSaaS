@@ -36,6 +36,55 @@ function daysFromToday(days: number): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 }
 
+/** Versión publicada inmutable (v1) de una plantilla del seed. */
+async function upsertVersion(tx: Prisma.TransactionClient, templateId: string, name: string, schema: Prisma.InputJsonValue, publishedById: string) {
+  await tx.checklistTemplateVersion.upsert({
+    where: { templateId_version: { templateId, version: 1 } },
+    create: { templateId, version: 1, name, schema, publishedById },
+    update: { name, schema },
+  });
+}
+
+/** Mes `offset` relativo al actual: [inicio, fin] como fechas UTC sin hora. */
+function monthRange(offset: number): [Date, Date] {
+  const now = new Date();
+  return [new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1)), new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset + 1, 0))];
+}
+
+async function seedInvoices(tx: Prisma.TransactionClient, tenantId: string, createdById: string) {
+  // Plan Profesional: 129.000 + IVA 19 % = 153.510 CLP (3 vehículos, dentro de los 20 incluidos).
+  const subtotal = new Prisma.Decimal(129_000);
+  const taxAmount = new Prisma.Decimal(24_510);
+  const total = subtotal.add(taxAmount);
+  const lines = [{ description: 'Plan Profesional', quantity: 1, unitPrice: 129_000, amount: 129_000 }];
+  const [prevStart, prevEnd] = monthRange(-1);
+  const [curStart, curEnd] = monthRange(0);
+  const issuedPrev = new Date(prevStart.getTime() + DAY_MS);
+  const paidPrev = new Date(prevStart.getTime() + 8 * DAY_MS);
+
+  await tx.invoice.upsert({
+    where: { id: SEED_IDS.invoices.paid },
+    create: {
+      id: SEED_IDS.invoices.paid, tenantId, number: 'CF-DEMO-000001', status: 'PAID', currency: 'CLP', periodStart: prevStart, periodEnd: prevEnd,
+      lines, subtotal, taxAmount, total, amountPaid: total, issuedAt: issuedPrev, dueAt: new Date(issuedPrev.getTime() + 15 * DAY_MS), paidAt: paidPrev, createdById,
+    },
+    update: {},
+  });
+  const hasPayment = await tx.payment.count({ where: { invoiceId: SEED_IDS.invoices.paid } });
+  if (!hasPayment) {
+    await tx.payment.create({ data: { tenantId, invoiceId: SEED_IDS.invoices.paid, amount: total, currency: 'CLP', method: 'BANK_TRANSFER', reference: 'TRX-DEMO-001', paidAt: paidPrev, recordedById: createdById } });
+  }
+  const issuedCur = new Date(curStart.getTime() + DAY_MS);
+  await tx.invoice.upsert({
+    where: { id: SEED_IDS.invoices.open },
+    create: {
+      id: SEED_IDS.invoices.open, tenantId, number: 'CF-DEMO-000002', status: 'ISSUED', currency: 'CLP', periodStart: curStart, periodEnd: curEnd,
+      lines, subtotal, taxAmount, total, issuedAt: issuedCur, dueAt: new Date(issuedCur.getTime() + 15 * DAY_MS), createdById,
+    },
+    update: {},
+  });
+}
+
 interface SeedUser {
   id: string;
   role: UserRole;
@@ -81,6 +130,18 @@ async function main(): Promise<void> {
       });
 
       // ---------------------------------------------------------------------
+      // 1b. Planes comerciales (precios demo en CLP, sin IVA)
+      // ---------------------------------------------------------------------
+      const plans = [
+        { id: SEED_IDS.plans.standard, code: 'standard', name: 'Estándar', monthlyPrice: 49_000, pricePerVehicle: 4_500, includedVehicles: 5, maxVehicles: 10, maxUsers: 20 },
+        { id: SEED_IDS.plans.professional, code: 'professional', name: 'Profesional', monthlyPrice: 129_000, pricePerVehicle: 3_500, includedVehicles: 20, maxVehicles: 50, maxUsers: 100 },
+      ];
+      for (const { id, ...plan } of plans) {
+        const data = { ...plan, currency: 'CLP', taxRate: new Prisma.Decimal('0.19'), isActive: true };
+        await tx.plan.upsert({ where: { code: plan.code }, create: { id, ...data }, update: data });
+      }
+
+      // ---------------------------------------------------------------------
       // 2. Plantillas globales predefinidas (tenant_id NULL)
       // ---------------------------------------------------------------------
       const globalTemplates = [
@@ -117,6 +178,7 @@ async function main(): Promise<void> {
           publishedAt: now,
         };
         await tx.checklistTemplate.upsert({ where: { id: tpl.id }, create: { id: tpl.id, ...data }, update: data });
+        await upsertVersion(tx, tpl.id, tpl.name, tpl.schema, superadmin.id);
       }
 
       // ---------------------------------------------------------------------
@@ -129,6 +191,7 @@ async function main(): Promise<void> {
         countryCode: 'CL',
         status: 'ACTIVE' as const,
         plan: 'professional',
+        currentPeriodEndsAt: monthRange(0)[1],
         maxVehicles: 50,
         maxUsers: 100,
         defaultLocale: 'es' as const,
@@ -236,6 +299,7 @@ async function main(): Promise<void> {
           publishedAt: now,
         };
         await tx.checklistTemplate.upsert({ where: { id }, create: { id, ...data }, update: data });
+        await upsertVersion(tx, id, tpl.name, tpl.schema, SEED_IDS.users.admin);
       }
 
       // ---------------------------------------------------------------------
@@ -347,6 +411,11 @@ async function main(): Promise<void> {
         };
         await tx.vehicleAssignment.upsert({ where: { id: a.id }, create: { id: a.id, ...data }, update: data });
       }
+
+      // ---------------------------------------------------------------------
+      // 9. Facturación demo: el mes pasado pagado y el actual emitido (por cobrar)
+      // ---------------------------------------------------------------------
+      await seedInvoices(tx, tenant.id, superadmin.id);
     },
     { timeout: 30_000 },
   );

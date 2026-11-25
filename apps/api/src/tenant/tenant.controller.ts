@@ -1,0 +1,90 @@
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { z } from 'zod';
+import { Roles, TenantUser } from '../common/decorators';
+import { SUBADMIN_PERMISSIONS, type TenantPrincipal } from '../common/principal';
+import { optionalText, parse, timeZone } from '../common/zod';
+import { BillingService } from '../platform/billing.service';
+import { TenantService } from './tenant.service';
+
+const settingsSchema = z
+  .object({
+    name: z.string().trim().min(2).max(160),
+    legalName: optionalText(200),
+    taxId: optionalText(40),
+    defaultLocale: z.enum(['es', 'en', 'pt']),
+    timezone: timeZone,
+    distanceUnit: z.enum(['KM', 'MI']),
+    volumeUnit: z.enum(['LITERS', 'GALLONS']),
+    vehicleIdentifierLabel: z.string().trim().min(1).max(40),
+    subadminPermissions: z.array(z.enum(SUBADMIN_PERMISSIONS)).max(SUBADMIN_PERMISSIONS.length),
+    /** Avisos: correo ante fallas críticas, destinatarios extra, días de anticipación de vencimientos y resumen diario. */
+    notifications: z
+      .object({
+        criticalEmail: z.boolean(),
+        recipients: z.array(z.string().email().max(254)).max(20),
+        documentExpiryDays: z.number().int().min(1).max(180),
+        dailyDigest: z.boolean(),
+      })
+      .strict(),
+    /** Webhook de alertas (n8n, Zapier, endpoint propio) para Push / WhatsApp / correo. */
+    alertWebhookUrl: z.string().url().startsWith('https://').max(500).nullable(),
+  })
+  .partial()
+  .strict();
+
+@Controller('tenant')
+export class TenantController {
+  constructor(
+    private readonly tenants: TenantService,
+    private readonly billing: BillingService,
+  ) {}
+
+  @Roles('ADMIN', 'SUBADMIN', 'WORKER')
+  @Get()
+  get(@TenantUser() user: TenantPrincipal) {
+    return this.tenants.get(user.tenantId);
+  }
+
+  @Roles('ADMIN')
+  @Patch()
+  update(@TenantUser() user: TenantPrincipal, @Body() body: unknown) {
+    return this.tenants.update(user.tenantId, parse(settingsSchema, body));
+  }
+
+  /** Secreto para verificar la firma `X-ControlFlota-Signature` del webhook de alertas (se muestra una vez). */
+  @Roles('ADMIN')
+  @Post('alert-webhook/secret')
+  @HttpCode(200)
+  rotateSecret(@TenantUser() user: TenantPrincipal) {
+    return this.tenants.rotateWebhookSecret(user.tenantId);
+  }
+
+  @Roles('ADMIN')
+  @Post('subscription/cancel')
+  @HttpCode(200)
+  cancel(@TenantUser() user: TenantPrincipal, @Body() body: unknown) {
+    const { reason } = parse(z.object({ reason: optionalText(500) }), body ?? {});
+    return this.tenants.cancel(user.tenantId, user.userId, reason);
+  }
+
+  @Roles('ADMIN')
+  @Post('subscription/resume')
+  @HttpCode(200)
+  resume(@TenantUser() user: TenantPrincipal) {
+    return this.tenants.resume(user.tenantId);
+  }
+
+  /** Facturas de la propia empresa (el Admin las ve también con el plan cancelado). */
+  @Roles('ADMIN')
+  @Get('invoices')
+  async invoices(@TenantUser() user: TenantPrincipal) {
+    const page = await this.billing.listInvoices({ tenantId: user.tenantId, status: ['ISSUED', 'PAID'], limit: 100, offset: 0 });
+    return page;
+  }
+
+  @Roles('ADMIN')
+  @Get('invoices/:id')
+  invoice(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string) {
+    return this.billing.getInvoice(id, user.tenantId);
+  }
+}

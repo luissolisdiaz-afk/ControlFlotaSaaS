@@ -215,6 +215,43 @@ enum EmailPreferenceSource {
   @@map("email_preference_source")
 }
 
+enum GpsProvider {
+  TRACCAR // REST /api/positions + reenvío (forward.url) en tiempo real
+  WIALON // Remote API (token/login + core/search_items), Hosting o Local
+  GPSWOX // API de GPSWOX y servidores marca blanca basados en él (user_api_hash)
+  PLASPY // API de Plaspy / Altagama (Auth/Token + lastLocation)
+  GENERIC_WEBHOOK // Cualquier plataforma que pueda enviar JSON a una URL
+
+  @@map("gps_provider")
+}
+
+enum GpsIntegrationStatus {
+  ACTIVE
+  PAUSED // Pausada por el cliente
+  ERROR // Falló varias veces seguidas; se reintenta con espera creciente
+
+  @@map("gps_integration_status")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED // Emitida: cuenta por cobrar hasta que amount_paid = total
+  PAID
+  VOID // Anulada (nunca se borra: auditoría)
+
+  @@map("invoice_status")
+}
+
+enum PaymentMethod {
+  BANK_TRANSFER
+  CARD
+  CASH
+  CHECK
+  OTHER
+
+  @@map("payment_method")
+}
+
 enum AttachmentKind {
   PHOTO
   SIGNATURE
@@ -237,7 +274,7 @@ model Tenant {
   status      TenantStatus @default(TRIAL)
 
   // Plan y límites (gestionados por el Superadmin)
-  plan        String @default("standard") @db.VarChar(40)
+  plan        String @default("standard") @db.VarChar(40) // FK a plans.code
   maxVehicles Int    @default(10) @map("max_vehicles")
   maxUsers    Int    @default(20) @map("max_users")
 
@@ -284,6 +321,10 @@ model Tenant {
   attachments          Attachment[]
   telemetryReadings    TelemetryReading[]
   legalAcceptances     LegalAcceptance[]
+  gpsIntegrations      GpsIntegration[]
+  invoices             Invoice[]
+  payments             Payment[]
+  planRef              Plan                  @relation(fields: [plan], references: [code], onDelete: Restrict, onUpdate: Cascade)
   cancelRequestedBy    User?                 @relation("TenantCancelRequestedBy", fields: [cancelRequestedById], references: [id], onDelete: SetNull)
 
   @@index([status])
@@ -313,6 +354,11 @@ model User {
   driverLicenseClass     String?   @map("driver_license_class") @db.VarChar(20)
   driverLicenseExpiresAt DateTime? @map("driver_license_expires_at") @db.Date
 
+  // Solo SUBADMIN: permisos propios (NULL = los de la empresa) y vehículos que puede ver
+  // (NULL = todos). Arreglos JSON de strings / UUIDs.
+  permissions  Json? @db.JsonB
+  vehicleScope Json? @map("vehicle_scope") @db.JsonB
+
   isActive    Boolean   @default(true) @map("is_active")
   lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(3)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -320,22 +366,25 @@ model User {
 
   tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
-  tenantCancellationsRequested Tenant[]              @relation("TenantCancelRequestedBy")
+  tenantCancellationsRequested Tenant[]                   @relation("TenantCancelRequestedBy")
   refreshTokens                RefreshToken[]
-  assignmentsAsDriver          VehicleAssignment[]   @relation("AssignmentDriver")
-  assignmentsCreated           VehicleAssignment[]   @relation("AssignmentCreatedBy")
-  submissions                  ChecklistSubmission[] @relation("SubmissionDriver")
-  submissionsReviewed          ChecklistSubmission[] @relation("SubmissionReviewer")
+  assignmentsAsDriver          VehicleAssignment[]        @relation("AssignmentDriver")
+  assignmentsCreated           VehicleAssignment[]        @relation("AssignmentCreatedBy")
+  submissions                  ChecklistSubmission[]      @relation("SubmissionDriver")
+  submissionsReviewed          ChecklistSubmission[]      @relation("SubmissionReviewer")
   trips                        Trip[]
   templatesCreated             ChecklistTemplate[]
-  alertsReported               MaintenanceAlert[]    @relation("AlertReporter")
-  alertsAssigned               MaintenanceAlert[]    @relation("AlertAssignee")
-  alertsAcknowledged           MaintenanceAlert[]    @relation("AlertAcknowledger")
-  alertsResolved               MaintenanceAlert[]    @relation("AlertResolver")
+  alertsReported               MaintenanceAlert[]         @relation("AlertReporter")
+  alertsAssigned               MaintenanceAlert[]         @relation("AlertAssignee")
+  alertsAcknowledged           MaintenanceAlert[]         @relation("AlertAcknowledger")
+  alertsResolved               MaintenanceAlert[]         @relation("AlertResolver")
   attachmentsUploaded          Attachment[]
   legalAcceptances             LegalAcceptance[]
   emailPreferences             EmailPreference[]
   cookieConsents               CookieConsent[]
+  templateVersionsPublished    ChecklistTemplateVersion[]
+  invoicesCreated              Invoice[]
+  paymentsRecorded             Payment[]
 
   // Destino de las FK compuestas (id, tenant_id) desde tablas del tenant.
   @@unique([id, tenantId])
@@ -385,7 +434,8 @@ model Vehicle {
 
   // Integración telemática (Traccar, Wialon, etc.)
   externalGpsProvider String?   @map("external_gps_provider") @db.VarChar(40)
-  externalGpsId       String?   @map("external_gps_id") @db.VarChar(80)
+  externalGpsId       String?   @map("external_gps_id") @db.VarChar(80) // IMEI / ID único del equipo en la plataforma GPS
+  gpsIntegrationId    String?   @map("gps_integration_id") @db.Uuid // Integración que alimenta la posición
   lastKnownLatitude   Float?    @map("last_known_latitude")
   lastKnownLongitude  Float?    @map("last_known_longitude")
   lastKnownAt         DateTime? @map("last_known_at") @db.Timestamptz(3)
@@ -400,6 +450,7 @@ model Vehicle {
 
   tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   defaultTemplate ChecklistTemplate? @relation(fields: [defaultTemplateId], references: [id], onDelete: SetNull)
+  gpsIntegration  GpsIntegration?    @relation(fields: [gpsIntegrationId, tenantId], references: [id, tenantId], onDelete: NoAction)
 
   documents         VehicleDocument[]
   assignments       VehicleAssignment[]
@@ -410,7 +461,8 @@ model Vehicle {
 
   @@unique([id, tenantId])
   @@unique([tenantId, identifier])
-  @@unique([externalGpsProvider, externalGpsId]) // El webhook de telemetría resuelve el vehículo sin tenant
+  @@unique([tenantId, externalGpsProvider, externalGpsId]) // Un equipo GPS por vehículo dentro de la empresa
+  @@index([gpsIntegrationId])
   @@index([tenantId, status])
   @@map("vehicles")
 }
@@ -492,12 +544,32 @@ model ChecklistTemplate {
 
   submissions     ChecklistSubmission[]
   defaultVehicles Vehicle[]
+  versions        ChecklistTemplateVersion[]
 
   // Unicidad de `code`: (tenant_id, code) para plantillas de empresa y `code` para
   // globales; ambos son índices únicos parciales definidos en la migración.
   @@index([tenantId, status])
   @@index([schema], type: Gin) // Búsquedas JSONB (p. ej. preguntas críticas)
   @@map("checklist_templates")
+}
+
+// Copia inmutable de cada versión PUBLICADA de una plantilla. El conductor llena la
+// versión que vio (aunque haya estado offline mientras el Admin editaba la plantilla) y
+// el envío se valida contra esa misma versión.
+model ChecklistTemplateVersion {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  templateId    String   @map("template_id") @db.Uuid
+  version       Int
+  name          String   @db.VarChar(160)
+  schema        Json     @db.JsonB
+  publishedById String?  @map("published_by_id") @db.Uuid
+  publishedAt   DateTime @default(now()) @map("published_at") @db.Timestamptz(3)
+
+  template    ChecklistTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  publishedBy User?             @relation(fields: [publishedById], references: [id], onDelete: SetNull)
+
+  @@unique([templateId, version])
+  @@map("checklist_template_versions")
 }
 
 // Ejecución de un checklist por un conductor.
@@ -831,4 +903,125 @@ model CookieConsent {
   @@index([visitorId, createdAt(sort: Desc)])
   @@index([userId])
   @@map("cookie_consents")
+}
+
+// -----------------------------------------------------------------------------
+// Integraciones con plataformas GPS (Traccar, Wialon, GPSWOX, Plaspy, webhook)
+// -----------------------------------------------------------------------------
+
+// Conexión de una empresa con su servidor GPS. Las credenciales (token, usuario/clave,
+// API key) se guardan cifradas con AES-256-GCM (GPS_CREDENTIALS_KEY) y nunca se devuelven.
+// Los proveedores que envían datos usan un webhook cuyo token es HMAC(GPS_WEBHOOK_SECRET, id).
+model GpsIntegration {
+  id                  String               @id @default(uuid(7)) @db.Uuid
+  tenantId            String               @map("tenant_id") @db.Uuid
+  provider            GpsProvider
+  name                String               @db.VarChar(80)
+  baseUrl             String?              @map("base_url") @db.VarChar(300)
+  username            String?              @db.VarChar(120) // Usuario visible (no secreto)
+  credentialsEnc      String?              @map("credentials_enc") // iv.tag.ciphertext (base64url)
+  pollIntervalSeconds Int                  @default(120) @map("poll_interval_seconds")
+  status              GpsIntegrationStatus @default(ACTIVE)
+  lastSyncAt          DateTime?            @map("last_sync_at") @db.Timestamptz(3)
+  lastPositionAt      DateTime?            @map("last_position_at") @db.Timestamptz(3)
+  nextSyncAt          DateTime?            @map("next_sync_at") @db.Timestamptz(3)
+  lastError           String?              @map("last_error") @db.VarChar(500)
+  consecutiveFailures Int                  @default(0) @map("consecutive_failures")
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vehicles Vehicle[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId])
+  @@index([status, nextSyncAt]) // Worker de sincronización
+  @@map("gps_integrations")
+}
+
+// -----------------------------------------------------------------------------
+// Facturación del dueño de la plataforma (reventa del servicio a las flotas)
+// -----------------------------------------------------------------------------
+
+// Plan comercial. Precio mensual = monthly_price + price_per_vehicle × vehículos sobre los incluidos.
+model Plan {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  code             String   @unique @db.VarChar(40)
+  name             String   @db.VarChar(80)
+  description      String?
+  currency         String   @default("CLP") @db.Char(3) // ISO 4217
+  monthlyPrice     Decimal  @default(0) @map("monthly_price") @db.Decimal(14, 2)
+  pricePerVehicle  Decimal  @default(0) @map("price_per_vehicle") @db.Decimal(14, 2)
+  includedVehicles Int      @default(0) @map("included_vehicles")
+  taxRate          Decimal  @default(0.19) @map("tax_rate") @db.Decimal(5, 4) // IVA Chile 19 %
+  maxVehicles      Int      @default(10) @map("max_vehicles")
+  maxUsers         Int      @default(20) @map("max_users")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenants Tenant[]
+
+  @@map("plans")
+}
+
+// Factura (documento de cobro interno). La boleta/factura electrónica del SII se emitiría
+// aparte con un proveedor de DTE; aquí se guarda su folio en `tax_document_number`.
+model Invoice {
+  id                String        @id @default(uuid(7)) @db.Uuid
+  tenantId          String        @map("tenant_id") @db.Uuid
+  number            String        @unique @db.VarChar(30) // CF-2026-000001 (secuencia)
+  status            InvoiceStatus @default(DRAFT)
+  currency          String        @db.Char(3)
+  periodStart       DateTime      @map("period_start") @db.Date
+  periodEnd         DateTime      @map("period_end") @db.Date
+  // [{ description, quantity, unitPrice, amount }]
+  lines             Json          @db.JsonB
+  subtotal          Decimal       @db.Decimal(14, 2)
+  taxAmount         Decimal       @map("tax_amount") @db.Decimal(14, 2)
+  total             Decimal       @db.Decimal(14, 2)
+  amountPaid        Decimal       @default(0) @map("amount_paid") @db.Decimal(14, 2)
+  issuedAt          DateTime?     @map("issued_at") @db.Timestamptz(3)
+  dueAt             DateTime?     @map("due_at") @db.Date
+  paidAt            DateTime?     @map("paid_at") @db.Timestamptz(3)
+  voidedAt          DateTime?     @map("voided_at") @db.Timestamptz(3)
+  voidReason        String?       @map("void_reason") @db.VarChar(300)
+  taxDocumentNumber String?       @map("tax_document_number") @db.VarChar(40)
+  notes             String?
+  createdById       String?       @map("created_by_id") @db.Uuid
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  createdBy User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  payments  Payment[]
+
+  // "Un período no se factura dos veces" (salvo anuladas): índice único parcial en la migración.
+  @@unique([id, tenantId])
+  @@index([tenantId, periodStart(sort: Desc)])
+  @@index([status, dueAt]) // Cuentas por cobrar / morosidad
+  @@map("invoices")
+}
+
+// Pago recibido. Solo inserción en la práctica: un error se corrige anulando la factura.
+model Payment {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  tenantId     String        @map("tenant_id") @db.Uuid
+  invoiceId    String        @map("invoice_id") @db.Uuid
+  amount       Decimal       @db.Decimal(14, 2)
+  currency     String        @db.Char(3)
+  method       PaymentMethod
+  reference    String?       @db.VarChar(120) // N.º de transferencia, voucher…
+  paidAt       DateTime      @map("paid_at") @db.Timestamptz(3)
+  notes        String?
+  recordedById String?       @map("recorded_by_id") @db.Uuid
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant     Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  invoice    Invoice @relation(fields: [invoiceId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  recordedBy User?   @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId])
+  @@index([paidAt(sort: Desc)]) // Ingresos por mes
+  @@map("payments")
 }
