@@ -12,9 +12,13 @@ import { createServer, type Server } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import { PrismaClient } from '@prisma/client';
+import bcrypt from 'bcryptjs';
 import { SEED_IDS } from '../prisma/seed/ids';
 import { buildDemoInvoicePdf, buildSimplePdf } from '../src/expenses/simple-pdf';
 import { MovementMonitor } from '../src/gps/movement-monitor.service';
+import type { MailMessage, MailService } from '../src/mail/mail.service';
+import { DataRetentionService } from '../src/tenant/data-retention.service';
+import { StorageService } from '../src/uploads/storage.service';
 import type { PrismaService } from '../src/prisma/prisma.service';
 
 const PORT = 3999;
@@ -844,5 +848,109 @@ describe('mensajería: SMTP y WhatsApp configurados por el dueño', () => {
     assert.equal(crit.status, 201);
     await waitFor(() => evolution.some((e) => e.body?.number === '56911112222' && /Alerta crítica/.test(e.body.text) && /Choque en ruta/.test(e.body.text)), 'WhatsApp de la alerta crítica');
     await prisma.maintenanceAlert.updateMany({ where: { id: crit.body.id }, data: { status: 'DISMISSED', resolvedAt: new Date() } });
+  });
+});
+
+describe('retención de datos al dejar de pagar', () => {
+  let sa: string;
+  let tenantId: string;
+  let adminId: string;
+  let photoKey: string;
+  const mails: MailMessage[] = [];
+  let retention: DataRetentionService;
+
+  before(async () => {
+    // El job corre en este proceso con la misma configuración que la API.
+    try {
+      process.loadEnvFile('.env');
+    } catch {
+      /* sin .env: variables ya definidas */
+    }
+    process.env.API_PUBLIC_URL = `http://127.0.0.1:${PORT}`;
+    retention = new DataRetentionService(prisma as unknown as PrismaService, new StorageService(), { send: async (m: MailMessage) => void mails.push(m) } as unknown as MailService);
+
+    sa = (await login('superadmin@controlflota.example')).accessToken;
+    const email = `admin-${randomUUID().slice(0, 8)}@retencion.example`;
+    const created = await api('POST', '/platform/tenants', {
+      token: sa,
+      body: {
+        name: 'Empresa que se va', countryCode: 'cl', plan: 'standard', defaultLocale: 'es', timezone: 'America/Santiago',
+        distanceUnit: 'KM', volumeUnit: 'LITERS', vehicleIdentifierLabel: 'Patente', adminEmail: email, adminFirstName: 'Rita', adminLastName: 'Retención',
+      },
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    tenantId = created.body.id;
+    // La prueba de mensajería deja un SMTP configurado: la clave se define directo en la base.
+    await prisma.user.update({ where: { email }, data: { passwordHash: await bcrypt.hash('ClaveNueva123', 4) } });
+    const s = await login(email, 'ClaveNueva123');
+    adminId = s.user.id;
+    const docs = await api('GET', '/legal/documents/current');
+    assert.equal((await api('POST', '/legal/acceptances', { token: s.accessToken, body: { documents: docs.body, method: 'ADMIN_ON_BEHALF_OF_TENANT' } })).status, 201);
+    photoKey = await upload(s.accessToken);
+  });
+
+  const status = (st: 'ACTIVE' | 'SUSPENDED') => api('POST', `/platform/tenants/${tenantId}/status`, { token: sa, body: { status: st, reason: st === 'SUSPENDED' ? 'No pagó' : null } });
+  const linkOf = (m: MailMessage) => m.link!.split('\n')[0].replace(/^Parte \d+: /, '');
+
+  it('al suspender se programa el borrado a 6 meses y se envía la descarga completa', async () => {
+    assert.equal((await status('SUSPENDED')).status, 200);
+    const now = new Date();
+    await retention.sweep(now);
+    const t = await prisma.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+    assert.ok(t.dataPurgeAt);
+    const months = (t.dataPurgeAt.getUTCFullYear() - now.getUTCFullYear()) * 12 + t.dataPurgeAt.getUTCMonth() - now.getUTCMonth();
+    assert.equal(months, 6);
+    assert.equal((t.dataExport as any).status, 'READY');
+
+    const mail = mails.find((m) => m.template === 'data_export_ready');
+    assert.ok(mail, 'debió avisar al Admin');
+    assert.match(mail.subject, /Empresa que se va/);
+    const res = await fetch(linkOf(mail), { redirect: 'manual' });
+    assert.equal(res.status, 302);
+    const zip = Buffer.from(await (await fetch(res.headers.get('location')!)).arrayBuffer());
+    assert.equal(zip.subarray(0, 2).toString(), 'PK');
+    const names = zip.toString('latin1');
+    for (const n of ['LEEME.txt', 'planillas/usuarios.csv', 'planillas/gastos.csv', 'datos/empresa.json', 'archivos/fotos/']) assert.ok(names.includes(n), `falta ${n}`);
+    assert.ok(!names.includes('password_hash') && !names.includes('passwordHash'), 'no debe incluir contraseñas');
+
+    // Un token alterado no sirve.
+    assert.equal((await fetch(linkOf(mail).slice(0, -2) + 'xx', { redirect: 'manual' })).status, 404);
+    const listed = await api('GET', '/platform/tenants', { token: sa });
+    const row = (Array.isArray(listed.body) ? listed.body : listed.body.items).find((x: any) => x.id === tenantId);
+    assert.equal(row.dataPurgeAt, t.dataPurgeAt.toISOString());
+  });
+
+  it('si vuelve a pagar se anula el borrado y el enlace deja de servir', async () => {
+    const link = linkOf(mails.find((m) => m.template === 'data_export_ready')!);
+    const res = await status('ACTIVE');
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.dataPurgeAt, null);
+    assert.equal((await fetch(link, { redirect: 'manual' })).status, 404);
+    await retention.sweep();
+    assert.equal((await prisma.tenant.findUniqueOrThrow({ where: { id: tenantId } })).dataPurgeAt, null);
+  });
+
+  it('cumplido el plazo se borran archivos y datos; queda la ficha mínima', async () => {
+    assert.equal((await status('SUSPENDED')).status, 200);
+    await retention.sweep();
+    // Simula que pasaron los 6 meses.
+    await prisma.tenant.update({ where: { id: tenantId }, data: { dataPurgeAt: new Date(Date.now() - 1000) } });
+    await retention.sweep();
+
+    const t = await prisma.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+    assert.ok(t.dataPurgedAt);
+    assert.equal(t.name, 'Empresa que se va');
+    assert.equal(await prisma.attachment.count({ where: { tenantId } }), 0);
+    assert.equal(await prisma.checklistTemplate.count({ where: { tenantId } }), 0);
+    await assert.rejects(new StorageService().read(photoKey));
+    // El Admin aceptó términos: se conserva esa prueba, pero sin datos personales.
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: adminId } });
+    assert.match(u.email, /^eliminado\+/);
+    assert.equal(u.isActive, false);
+    assert.ok((await prisma.legalAcceptance.count({ where: { userId: adminId } })) > 0);
+
+    const again = await status('ACTIVE');
+    assert.equal(again.status, 409);
+    assert.equal(again.body.code, 'tenant_data_purged');
   });
 });

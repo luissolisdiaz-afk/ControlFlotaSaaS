@@ -515,6 +515,11 @@ export class MockApiClient implements ApiClient {
     await this.persist();
     return clone(t);
   };
+  getDataExport: ApiClient['getDataExport'] = async () => {
+    const { db, user } = await this.me('ADMIN');
+    const t = this.tenantOf(db, user);
+    return { purgeAt: t.dataPurgeAt ?? null, status: t.dataPurgeAt ? 'BUILDING' : 'NONE', parts: [] };
+  };
 
   listUsers: ApiClient['listUsers'] = async () => {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN');

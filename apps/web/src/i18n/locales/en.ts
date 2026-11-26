@@ -520,6 +520,13 @@ const en: Messages = {
     cancelScheduledBy: 'Requested on {{date}}.',
     resume: 'Undo cancellation',
     resumed: 'The subscription will remain active.',
+    retentionNote: 'If you stop paying, we keep your data for 6 months and email you a link to download all of it. After that it is permanently deleted.',
+    retentionTitle: 'Your data',
+    retentionPurge: 'It will be permanently deleted on {{date}}.',
+    retentionBody: 'Download everything before that date: vehicle, user and expense spreadsheets, the full data and every file (invoices, photos, signatures and documents). If you subscribe again before then, nothing is deleted.',
+    retentionDownload: 'Download everything ({{size}})',
+    retentionDownloadPart: 'Part {{n}} ({{size}})',
+    retentionPreparing: 'We are preparing the download. We will email you the link.',
     adminOnly: 'Only the company administrator can change the plan.',
   },
   worker: {

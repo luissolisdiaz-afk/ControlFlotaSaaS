@@ -193,6 +193,7 @@ export class HttpApiClient implements ApiClient {
   updateTenantSettings: ApiClient['updateTenantSettings'] = (input) => this.patch('/tenant', input);
   cancelSubscription: ApiClient['cancelSubscription'] = (reason) => this.post('/tenant/subscription/cancel', { reason });
   resumeSubscription: ApiClient['resumeSubscription'] = () => this.post('/tenant/subscription/resume');
+  getDataExport: ApiClient['getDataExport'] = () => this.get('/tenant/data-export');
   listUsers: ApiClient['listUsers'] = () => this.get('/users');
   createUser: ApiClient['createUser'] = (input) => this.post('/users', input);
   updateUser: ApiClient['updateUser'] = (id, patch) => this.patch(`/users/${id}`, patch);

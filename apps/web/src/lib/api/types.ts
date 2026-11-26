@@ -194,7 +194,17 @@ export interface Tenant {
   cancelEffectiveAt: ISODate | null;
   cancellationReason: string | null;
   cancelledAt: ISODate | null;
+  /** Retención: día en que se borrará la información (empresa cancelada o suspendida). */
+  dataPurgeAt?: ISODate | null;
+  dataPurgedAt?: ISODate | null;
   createdAt: ISODate;
+}
+
+/** Exportación completa que se ofrece al dejar de pagar (vence el día del borrado). */
+export interface DataExportInfo {
+  purgeAt: ISODate | null;
+  status: 'NONE' | 'BUILDING' | 'READY';
+  parts: { sizeBytes: number; url: string }[];
 }
 
 export interface TenantWithUsage extends Tenant {

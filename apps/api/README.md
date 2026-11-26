@@ -174,6 +174,31 @@ reparaciones, neumáticos…) en `POST /expenses` (multipart `file` + `category`
   factura (RUT + tipo + folio) dos veces.
 - pdf.js es un módulo ES: se carga con `require()` de ESM, que necesita Node ≥ 22.13.
 
+## Compresión de archivos y retención de datos
+
+Para que una empresa pueda estar 10 años o más sin que el almacenamiento se dispare:
+
+- **Fotos** (`src/uploads/compress.ts`): al subirlas se reducen a 1600 px por lado y JPEG
+  calidad 72, con la orientación aplicada y sin metadatos (se quita la ubicación del celular).
+  Una foto de 4-6 MB queda en ~200-400 KB. Si no conviene, se guarda la original.
+- **PDF**: las facturas electrónicas normales (con texto) no se tocan; ya pesan poco. Los PDF
+  escaneados de más de 400 KB (o con texto de más de 5 MB) se vuelven a dibujar a 120 dpi
+  **después** de leer los montos, y solo se guardan si quedan en menos del 70 %.
+
+Retención (`src/tenant/data-retention.service.ts`, job cada 30 min):
+
+1. Mientras la empresa está activa se guarda todo.
+2. Al quedar `CANCELLED` o `SUSPENDED` se fija `data_purge_at` = hoy + 6 meses y se arma una
+   exportación completa (ZIP de hasta 2 GB por parte: planillas CSV, datos en JSON y todos los
+   archivos). Se envía a los Admin un enlace público firmado (`GET /data-export/:token`) que
+   vence el día del borrado. El Admin de una empresa cancelada también la ve en
+   *Configuración > Plan* (`GET /tenant/data-export`).
+3. Si la empresa se reactiva antes (`POST /platform/tenants/:id/status` → `ACTIVE`), se anula el
+   borrado y se eliminan los ZIP.
+4. Cumplido el plazo se borran todos sus archivos y datos operativos. Se conserva la ficha
+   mínima de la empresa, las facturas y pagos del servicio y las aceptaciones legales (el
+   usuario queda anonimizado). Una empresa borrada ya no se puede reactivar (409).
+
 ## Variables de entorno
 
 Ver `.env.example`. En producción la API no arranca si algún secreto conserva el valor de

@@ -15,7 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
 import { LOCALE_NAMES, SUPPORTED_LOCALES } from '@/i18n';
-import { api, DEFAULT_GPS_RULES, SUBADMIN_PERMISSIONS, type GpsRules, type NotificationSettings, type SubadminPermission, type Tenant, type TenantSettingsInput } from '@/lib/api';
+import { api, DEFAULT_GPS_RULES, SUBADMIN_PERMISSIONS, type GpsRules, type NotificationSettings, type SubadminPermission, type DataExportInfo, type Tenant, type TenantSettingsInput } from '@/lib/api';
 
 import { formatDate } from '@/lib/format';
 
@@ -362,6 +362,8 @@ function PlanPanel({ tenant, onChange }: { tenant: Tenant; onChange: (t: Tenant)
         </CardBody>
       </Card>
 
+      {tenant.dataPurgeAt ? <DataRetentionCard tenant={tenant} /> : null}
+
       <Card>
         <CardHeader>
           <CardTitle>{t('settings.cancelTitle')}</CardTitle>
@@ -379,6 +381,7 @@ function PlanPanel({ tenant, onChange }: { tenant: Tenant; onChange: (t: Tenant)
           ) : (
             <>
               <p>{t('settings.cancelIntro')}</p>
+              <p className="mt-2 text-sm text-ink-muted">{t('settings.retentionNote')}</p>
               <Button className="mt-4" variant="outline" onClick={() => setConfirming(true)}>
                 {t('settings.cancelButton')}
               </Button>
@@ -403,5 +406,46 @@ function PlanPanel({ tenant, onChange }: { tenant: Tenant; onChange: (t: Tenant)
         </Field>
       </ConfirmDialog>
     </div>
+  );
+}
+
+/** Empresa que dejó de pagar: fecha de borrado y descarga de toda su información. */
+function DataRetentionCard({ tenant }: { tenant: Tenant }) {
+  const { t, i18n } = useTranslation();
+  const [info, setInfo] = useState<DataExportInfo | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api
+      .getDataExport()
+      .then((r) => alive && setInfo(r))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const date = formatDate(tenant.dataPurgeAt!, i18n.language, tenant.timezone);
+  const mb = (n: number) => `${Math.max(1, Math.round(n / 1024 / 1024)).toLocaleString(i18n.language)} MB`;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t('settings.retentionTitle')}</CardTitle>
+      </CardHeader>
+      <CardBody>
+        <Callout tone="danger" role="status" title={t('settings.retentionPurge', { date })}>
+          {t('settings.retentionBody')}
+        </Callout>
+        {info?.parts.length ? (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {info.parts.map((p, i) => (
+              <a key={p.url} href={p.url} className={buttonVariants({ variant: 'dark' })} rel="noreferrer">
+                {info.parts.length > 1 ? t('settings.retentionDownloadPart', { n: i + 1, size: mb(p.sizeBytes) }) : t('settings.retentionDownload', { size: mb(p.sizeBytes) })}
+              </a>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-4 text-ink-muted">{t('settings.retentionPreparing')}</p>
+        )}
+      </CardBody>
+    </Card>
   );
 }

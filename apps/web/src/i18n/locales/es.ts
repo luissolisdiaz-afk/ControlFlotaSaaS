@@ -543,6 +543,13 @@ const es = {
     cancelScheduledBy: 'Solicitada el {{date}}.',
     resume: 'Deshacer cancelación',
     resumed: 'La suscripción seguirá activa.',
+    retentionNote: 'Si dejas de pagar, guardamos tu información 6 meses y te enviamos un enlace para descargarla completa. Después se borra de forma definitiva.',
+    retentionTitle: 'Tu información',
+    retentionPurge: 'Se borrará de forma definitiva el {{date}}.',
+    retentionBody: 'Descarga todo antes de esa fecha: planillas de vehículos, usuarios y gastos, los datos completos y todos los archivos (facturas, fotos, firmas y documentos). Si vuelves a contratar el servicio antes, no se borra nada.',
+    retentionDownload: 'Descargar todo ({{size}})',
+    retentionDownloadPart: 'Parte {{n}} ({{size}})',
+    retentionPreparing: 'Estamos preparando la descarga. Te enviaremos el enlace por correo.',
     adminOnly: 'Solo el administrador de la empresa puede cambiar el plan.',
   },
   worker: {

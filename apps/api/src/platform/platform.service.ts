@@ -4,6 +4,8 @@ import { ApiError, conflict, notFound } from '../common/api-error';
 import { serializeTenant } from '../common/serialize';
 import { AuthService, unusablePasswordHash } from '../auth/auth.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { exportPartsOf } from '../tenant/data-retention.service';
+import { StorageService } from '../uploads/storage.service';
 import { BillingService } from './billing.service';
 import { cloneGlobalTemplates, slugify } from './tenant-provisioning';
 
@@ -33,6 +35,7 @@ export class PlatformService {
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
     private readonly billing: BillingService,
+    private readonly storage: StorageService,
   ) {}
 
   async metrics() {
@@ -177,6 +180,8 @@ export class PlatformService {
   async setStatus(id: string, status: 'ACTIVE' | 'SUSPENDED', reason: string | null) {
     const tenant = await this.prisma.tenant.findUnique({ where: { id } });
     if (!tenant) throw notFound();
+    // Pasado el plazo de retención ya no hay datos que reactivar: se crea una empresa nueva.
+    if (status === 'ACTIVE' && tenant.dataPurgedAt) throw new ApiError('tenant_data_purged', 409, 'La información de esta empresa ya fue borrada');
     const data: Prisma.TenantUpdateInput =
       status === 'SUSPENDED'
         ? { status, suspendedAt: new Date(), suspendedReason: reason }
@@ -190,8 +195,14 @@ export class PlatformService {
             cancelRequestedBy: { disconnect: true },
             cancelEffectiveAt: null,
             cancellationReason: null,
+            // Vuelve a pagar: se anula el borrado programado y la exportación.
+            dataPurgeAt: null,
+            dataExport: Prisma.DbNull,
           };
     await this.prisma.tenant.update({ where: { id }, data });
+    if (status === 'ACTIVE') {
+      for (const p of exportPartsOf(tenant.dataExport)) await this.storage.remove(p.key).catch(() => undefined);
+    }
     if (status === 'SUSPENDED') {
       // Cierra las sesiones: el guard ya bloquea, pero así ni siquiera pueden renovar tokens.
       await this.prisma.refreshToken.updateMany({ where: { user: { tenantId: id }, revokedAt: null }, data: { revokedAt: new Date() } });

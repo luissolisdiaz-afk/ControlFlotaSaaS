@@ -520,6 +520,13 @@ const pt: Messages = {
     cancelScheduledBy: 'Solicitado em {{date}}.',
     resume: 'Desfazer cancelamento',
     resumed: 'A assinatura continuará ativa.',
+    retentionNote: 'Se você deixar de pagar, guardamos suas informações por 6 meses e enviamos um link para baixá-las por completo. Depois elas são apagadas definitivamente.',
+    retentionTitle: 'Suas informações',
+    retentionPurge: 'Serão apagadas definitivamente em {{date}}.',
+    retentionBody: 'Baixe tudo antes dessa data: planilhas de veículos, usuários e despesas, os dados completos e todos os arquivos (notas, fotos, assinaturas e documentos). Se você contratar o serviço novamente antes, nada é apagado.',
+    retentionDownload: 'Baixar tudo ({{size}})',
+    retentionDownloadPart: 'Parte {{n}} ({{size}})',
+    retentionPreparing: 'Estamos preparando o download. Enviaremos o link por e-mail.',
     adminOnly: 'Somente o administrador da empresa pode mudar o plano.',
   },
   worker: {
