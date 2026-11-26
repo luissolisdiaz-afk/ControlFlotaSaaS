@@ -158,6 +158,22 @@ alerta). Valores por defecto: 30 min, 15 min, 15 min, 500 m, 300 m, 0,5 km, 10 k
 Las URLs de proveedores se validan para que no apunten a redes privadas (`ALLOW_PRIVATE_URLS=true`
 solo en desarrollo).
 
+## Facturas de gastos (supervisor y admin)
+
+El supervisor y el admin suben los PDF de las facturas de sus servicios (mantención,
+reparaciones, neumáticos…) en `POST /expenses` (multipart `file` + `category` + `vehicleId?`).
+
+- El texto se lee con pdf.js (`src/expenses/pdf-text.ts`) y `invoice-extract.ts` saca tipo de
+  DTE, folio, RUT del emisor, fecha, neto, exento, IVA 19 %, otros impuestos y total. Si falta
+  algo lo calcula y lo marca como `CALCULATED`. Un PDF escaneado queda `FAILED` y se ingresa a mano.
+- La factura queda `PENDING_REVIEW` hasta que la persona confirma (`PATCH /expenses/:id` con
+  `confirm: true`); un CHECK en la base exige fecha y total = neto + exento + IVA + otros.
+- `GET /expenses/summary`: gasto mensual (solo confirmadas; las notas de crédito restan) por
+  tipo, vehículo y persona. `GET /expenses/export.zip?month=` baja los PDF del mes y un `resumen.csv`.
+- El supervisor solo ve las que subió; el admin, todas. Se rechaza el mismo archivo o la misma
+  factura (RUT + tipo + folio) dos veces.
+- pdf.js es un módulo ES: se carga con `require()` de ESM, que necesita Node ≥ 22.13.
+
 ## Variables de entorno
 
 Ver `.env.example`. En producción la API no arranca si algún secreto conserva el valor de

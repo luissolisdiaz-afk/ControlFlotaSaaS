@@ -592,7 +592,6 @@ describe('cumplimiento', () => {
   });
 });
 
-<<<<<<< HEAD
 describe('facturas de gastos del supervisor', () => {
   let sup: string;
   let adm: string;
@@ -709,7 +708,9 @@ describe('facturas de gastos del supervisor', () => {
     assert.equal(buf.readUInt32LE(0), 0x04034b50);
     assert.ok(buf.includes(Buffer.from('resumen.csv')));
     assert.ok(buf.includes(Buffer.from('Taller Mec')));
-=======
+  });
+});
+
 describe('mensajería: SMTP y WhatsApp configurados por el dueño', () => {
   let sa: string;
   let admin: string;
@@ -843,6 +844,5 @@ describe('mensajería: SMTP y WhatsApp configurados por el dueño', () => {
     assert.equal(crit.status, 201);
     await waitFor(() => evolution.some((e) => e.body?.number === '56911112222' && /Alerta crítica/.test(e.body.text) && /Choque en ruta/.test(e.body.text)), 'WhatsApp de la alerta crítica');
     await prisma.maintenanceAlert.updateMany({ where: { id: crit.body.id }, data: { status: 'DISMISSED', resolvedAt: new Date() } });
->>>>>>> origin/claude/project-thread-juj150
   });
 });
