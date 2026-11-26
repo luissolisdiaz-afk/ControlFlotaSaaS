@@ -67,7 +67,8 @@ export function itemsToLines(items: TextItem[]): string[] {
  */
 export async function pdfToLines(pdfjs: PdfJsLike, data: Uint8Array, maxPages = 3): Promise<string[]> {
   // isEvalSupported: false evita ejecutar código generado a partir de fuentes del PDF.
-  const task = pdfjs.getDocument({ data, isEvalSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0 });
+  // Copia: pdf.js transfiere el buffer al worker y lo deja inutilizable para quien llama.
+  const task = pdfjs.getDocument({ data: data.slice(), isEvalSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0 });
   try {
     const doc = await task.promise;
     const lines: string[] = [];

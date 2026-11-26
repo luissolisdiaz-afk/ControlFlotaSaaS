@@ -1,8 +1,10 @@
 import type { Messages } from './es';
+import { expensesPt } from './expenses';
 import { extraPt } from './extra';
 
 const pt: Messages = {
   ...extraPt,
+  ...expensesPt,
   common: {
     appName: 'ControlFlota',
     save: 'Salvar',

@@ -1,8 +1,10 @@
 /** Español (idioma fuente). en.ts y pt.ts deben tener exactamente las mismas claves. */
+import { expensesEs } from './expenses';
 import { extraEs } from './extra';
 
 const es = {
   ...extraEs,
+  ...expensesEs,
   common: {
     appName: 'ControlFlota',
     save: 'Guardar',

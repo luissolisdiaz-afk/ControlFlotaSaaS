@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useAuth, useSession } from '@/auth/auth-context';
 import { Kpi } from '@/components/domain/kpi';
+import { SpendCard } from '@/components/expenses/spend-card';
 import { Plate } from '@/components/domain/plate';
 import { SeverityBadge, SubmissionStatusBadge } from '@/components/domain/status';
 import { buttonVariants } from '@/components/ui/button';
@@ -137,6 +138,8 @@ export function CompanyDashboardPage() {
               icon={<AlertOctagon aria-hidden="true" className="size-4" />}
             />
           </dl>
+
+          <SpendCard isAdmin={!isSupervisor} />
 
           <div className="mt-6 grid gap-6 xl:grid-cols-[1.6fr_1fr]">
             <Card>

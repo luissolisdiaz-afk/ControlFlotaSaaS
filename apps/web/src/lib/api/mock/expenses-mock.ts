@@ -323,7 +323,7 @@ export class MockExpenses {
       patch = { ...patch, supplierTaxId: rut };
     }
     for (const k of ['category', 'documentType', 'documentNumber', 'supplierName', 'supplierTaxId', 'issueDate', 'notes'] as const) {
-      if (patch[k] !== undefined) (next as Record<string, unknown>)[k] = patch[k] === '' ? null : patch[k];
+      if (patch[k] !== undefined) (next as unknown as Record<string, unknown>)[k] = patch[k] === '' ? null : patch[k];
     }
     for (const f of AMOUNTS) if (patch[f] !== undefined) next[f] = patch[f] == null ? null : roundTo(patch[f]!, s.tenant.countryCode === 'CL' ? 0 : 2);
     next.manuallyEdited = AMOUNTS.some((f) => (next[f] ?? null) !== (e.readValues[f] ?? null));
