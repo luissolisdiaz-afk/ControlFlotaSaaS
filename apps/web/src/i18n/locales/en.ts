@@ -1,8 +1,10 @@
 import type { Messages } from './es';
 import { extraEn } from './extra';
+import { vacationsEn } from './vacations';
 
 const en: Messages = {
   ...extraEn,
+  ...vacationsEn,
   common: {
     appName: 'ControlFlota',
     save: 'Save',
@@ -108,8 +110,8 @@ const en: Messages = {
       'alerts.manage': 'Manage alerts',
       'maintenance.close': 'Close maintenance',
       'assignments.write': 'Reassign vehicles',
-      'vehicles.write': 'Edit vehicles',
-      'users.write': 'Create drivers',
+      'vehicles.write': 'Edit their vehicles',
+      'users.write': "Edit their drivers' details",
       'templates.write': 'Edit templates',
     },
     legalDoc: {
@@ -125,6 +127,15 @@ const en: Messages = {
     },
   },
   errors: {
+    invalid_driver_scope: 'One of the selected drivers no longer exists.',
+    substitute_same_as_absent: 'The substitute must be someone else.',
+    substitution_invalid_dates: 'The end date must be on or after the start date.',
+    substitution_too_long: 'A cover cannot last more than a year.',
+    substitution_in_past: 'That period is already over.',
+    substitution_requires_supervisors: 'Both people must be active supervisors.',
+    substitution_overlap: 'That supervisor already has a cover on those dates.',
+    substitute_on_vacation: 'The substitute is on vacation on those dates.',
+    substitution_closed: 'That cover already ended or was cancelled.',
     invalid_credentials: 'Incorrect email or password.',
     tenant_suspended: "Your company's account is suspended. Contact your administrator.",
     tenant_cancelled: "Your company's subscription was cancelled.",
@@ -166,6 +177,7 @@ const en: Messages = {
     preferences: 'Preferences',
     billing: 'Billing',
     integrations: 'GPS integrations',
+    vacations: 'Vacation cover',
   },
   auth: {
     title: 'Sign in',

@@ -24,6 +24,7 @@ import type {
   User,
   Vehicle,
   VehicleAssignment,
+  AuditLogEntry,
 } from '../types';
 
 export const MOCK_PASSWORD = 'Demo1234!';
@@ -33,8 +34,23 @@ export interface MockUser extends User {
   password: string;
 }
 
+/** Reemplazo de supervisor guardado (el estado se calcula según la fecha). */
+export interface MockSubstitution {
+  id: string;
+  tenantId: string;
+  absentId: string;
+  substituteId: string;
+  startsOn: string;
+  endsOn: string;
+  reason: string | null;
+  createdById: string | null;
+  createdAt: string;
+  cancelledAt: string | null;
+  cancelledById: string | null;
+}
+
 export interface MockDb {
-  version: 7;
+  version: 8;
   tenants: Tenant[];
   users: MockUser[];
   vehicles: Vehicle[];
@@ -53,6 +69,8 @@ export interface MockDb {
   gpsIntegrations: (GpsIntegration & { tenantId: string })[];
   /** Equipos que "reporta" cada proveedor, por id de integración. */
   gpsDevices: Record<string, Omit<GpsDevice, 'linkedVehicleId' | 'suggestedVehicleId' | 'suggestionAmbiguous'>[]>;
+  substitutions: MockSubstitution[];
+  auditLogs: (AuditLogEntry & { tenantId: string })[];
 }
 
 /** IDs propios de la demo web (no existen en el seed de la API). */
@@ -61,6 +79,7 @@ export const DEMO_IDS = {
   tenantSur: X(4),
   tenantMinera: X(5),
   subadmin2: X(106),
+  subadmin3: X(110),
   worker3: X(107),
   worker4: X(108),
   worker5: X(109),
@@ -122,6 +141,7 @@ function baseUser(partial: Partial<MockUser> & Pick<MockUser, 'id' | 'role' | 'e
     password: MOCK_PASSWORD,
     permissions: null,
     vehicleScope: null,
+    driverScope: null,
     ...partial,
   };
 }
@@ -352,7 +372,7 @@ export function createSeedDb(): MockDb {
   const users: MockUser[] = [
     baseUser({ id: SEED_IDS.users.superadmin, tenantId: null, role: 'SUPERADMIN', email: 'superadmin@controlflota.example', firstName: 'Sofía', lastName: 'Plataforma' }),
     baseUser({ id: SEED_IDS.users.admin, role: 'ADMIN', email: 'admin@transportes-andinos.example', firstName: 'Carolina', lastName: 'Muñoz', phone: '+56911112222' }),
-    // Supervisor de carga: solo ve los camiones (alcance por vehículo) con los permisos por defecto
+    // Supervisor de carga: solo ve los camiones y a sus conductores, con los permisos por defecto
     baseUser({
       id: SEED_IDS.users.subadmin,
       role: 'SUBADMIN',
@@ -361,6 +381,19 @@ export function createSeedDb(): MockDb {
       lastName: 'Rojas',
       phone: '+56933334444',
       vehicleScope: [SEED_IDS.vehicles.volvo, DEMO_IDS.scania, DEMO_IDS.hino],
+      driverScope: [SEED_IDS.users.worker2, DEMO_IDS.worker4, DEMO_IDS.worker5],
+    }),
+    // Supervisor reemplazante: sin vehículos ni conductores propios; hoy cubre las vacaciones de Andrés
+    baseUser({
+      id: DEMO_IDS.subadmin3,
+      role: 'SUBADMIN',
+      email: 'reemplazo@transportes-andinos.example',
+      firstName: 'Ignacio',
+      lastName: 'Fuentes',
+      phone: '+56944445555',
+      vehicleScope: [],
+      driverScope: [],
+      createdAt: iso(Date.now() - 5 * DAY),
     }),
     // Supervisora de turno: ve toda la flota pero con permisos acotados (solo seguimiento)
     baseUser({
@@ -920,8 +953,39 @@ export function createSeedDb(): MockDb {
   const emailPreferences: Record<string, EmailPreferences> = {};
   for (const u of users) emailPreferences[u.id] = { PRODUCT_UPDATES: true, MARKETING: false, ACTIVITY_DIGEST: true };
 
+  // --- Modo vacaciones: Ignacio reemplaza hoy a Andrés; Valentina lo cubrió el mes pasado ---
+  const substitutions: MockSubstitution[] = [
+    {
+      id: X(901), tenantId: SEED_IDS.tenant, absentId: SEED_IDS.users.subadmin, substituteId: DEMO_IDS.subadmin3,
+      startsOn: dateOnly(-2), endsOn: dateOnly(12), reason: 'Vacaciones de verano',
+      createdById: SEED_IDS.users.admin, createdAt: iso(now - 4 * DAY), cancelledAt: null, cancelledById: null,
+    },
+    {
+      id: X(902), tenantId: SEED_IDS.tenant, absentId: SEED_IDS.users.subadmin, substituteId: DEMO_IDS.subadmin2,
+      startsOn: dateOnly(-40), endsOn: dateOnly(-33), reason: 'Licencia médica',
+      createdById: SEED_IDS.users.admin, createdAt: iso(now - 41 * DAY), cancelledAt: null, cancelledById: null,
+    },
+  ];
+  const auditLogs: MockDb['auditLogs'] = [
+    {
+      id: X(951), tenantId: SEED_IDS.tenant, action: 'substitution.created', entityType: 'substitution', entityId: X(901),
+      data: { absentName: 'Andrés Rojas', substituteName: 'Ignacio Fuentes', startsOn: dateOnly(-2), endsOn: dateOnly(12), reason: 'Vacaciones de verano' },
+      actorId: SEED_IDS.users.admin, actorName: 'Carolina Muñoz', createdAt: iso(now - 4 * DAY),
+    },
+    {
+      id: X(952), tenantId: SEED_IDS.tenant, action: 'user.created', entityType: 'user', entityId: DEMO_IDS.subadmin3,
+      data: { name: 'Ignacio Fuentes', role: 'SUBADMIN' },
+      actorId: SEED_IDS.users.admin, actorName: 'Carolina Muñoz', createdAt: iso(now - 5 * DAY),
+    },
+    {
+      id: X(953), tenantId: SEED_IDS.tenant, action: 'substitution.created', entityType: 'substitution', entityId: X(902),
+      data: { absentName: 'Andrés Rojas', substituteName: 'Valentina Pardo', startsOn: dateOnly(-40), endsOn: dateOnly(-33), reason: 'Licencia médica' },
+      actorId: SEED_IDS.users.admin, actorName: 'Carolina Muñoz', createdAt: iso(now - 41 * DAY),
+    },
+  ];
+
   return {
-    version: 7,
+    version: 8,
     tenants,
     users,
     vehicles,
@@ -938,5 +1002,7 @@ export function createSeedDb(): MockDb {
     invoices,
     gpsIntegrations,
     gpsDevices,
+    substitutions,
+    auditLogs,
   };
 }

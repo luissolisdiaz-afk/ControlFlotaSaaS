@@ -190,6 +190,16 @@ export class HttpApiClient implements ApiClient {
   listUsers: ApiClient['listUsers'] = () => this.get('/users');
   createUser: ApiClient['createUser'] = (input) => this.post('/users', input);
   updateUser: ApiClient['updateUser'] = (id, patch) => this.patch(`/users/${id}`, patch);
+  listSubstitutions: ApiClient['listSubstitutions'] = () => this.get('/substitutions');
+  createSubstitution: ApiClient['createSubstitution'] = (input) => this.post('/substitutions', input);
+  cancelSubstitution: ApiClient['cancelSubstitution'] = (id) => this.post(`/substitutions/${id}/cancel`);
+  listAuditLogs: ApiClient['listAuditLogs'] = (filter = {}) => {
+    const q = new URLSearchParams();
+    if (filter.entityType) q.set('entityType', filter.entityType);
+    if (filter.entityId) q.set('entityId', filter.entityId);
+    if (filter.limit) q.set('limit', String(filter.limit));
+    return this.get(`/audit-logs${q.size ? `?${q}` : ''}`);
+  };
   listVehicles: ApiClient['listVehicles'] = () => this.get('/vehicles');
   createVehicle: ApiClient['createVehicle'] = (input) => this.post('/vehicles', input);
   updateVehicle: ApiClient['updateVehicle'] = (id, patch) => this.patch(`/vehicles/${id}`, patch);

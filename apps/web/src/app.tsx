@@ -26,6 +26,7 @@ const FleetPage = named(() => import('@/pages/company/fleet-page'), 'FleetPage')
 const AssignmentsPage = named(() => import('@/pages/company/assignments-page'), 'AssignmentsPage');
 const UsersPage = named(() => import('@/pages/company/users-page'), 'UsersPage');
 const AuditPage = named(() => import('@/pages/company/audit-page'), 'AuditPage');
+const VacationsPage = named(() => import('@/pages/company/vacations-page'), 'VacationsPage');
 const SettingsPage = named(() => import('@/pages/company/settings-page'), 'SettingsPage');
 const IntegrationsPage = named(() => import('@/pages/company/integrations-page'), 'IntegrationsPage');
 const DriverHomePage = named(() => import('@/pages/driver/driver-home-page'), 'DriverHomePage');
@@ -77,6 +78,7 @@ export function App() {
                   <Route path="/company/templates" element={guard(company, <TemplatesPage scope="tenant" />)} />
                   <Route path="/company/templates/:id" element={guard(company, <TemplateBuilderPage scope="tenant" />)} />
                   <Route path="/company/audit" element={guard(company, <AuditPage />)} />
+                  <Route path="/company/vacations" element={guard(['ADMIN'], <VacationsPage />)} />
                   <Route path="/company/integrations" element={guard(['ADMIN'], <IntegrationsPage />)} />
                   <Route path="/company/settings" element={guard(['ADMIN'], <SettingsPage />)} />
                   <Route path="/driver" element={guard(['WORKER'], <DriverHomePage />)} />

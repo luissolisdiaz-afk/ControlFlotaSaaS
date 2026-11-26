@@ -1,4 +1,4 @@
-import { AlertTriangle, Building2, ClipboardCheck, ClipboardList, FileSearch, Gauge, History, LogOut, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Truck, UserCog, Users, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Building2, CalendarClock, ClipboardCheck, ClipboardList, FileSearch, Gauge, History, LogOut, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Truck, UserCog, Users, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useLocation } from 'react-router';
@@ -7,7 +7,7 @@ import { LanguageSelect } from '@/components/domain/language-select';
 import { Logo } from '@/components/domain/logo';
 import { Button } from '@/components/ui/button';
 import { api, type SubadminPermission, type UserRole } from '@/lib/api';
-import { fullName } from '@/lib/format';
+import { formatDate, fullName } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { LegalFooter } from './footer';
 import { SyncStatusBar } from './sync-status';
@@ -31,6 +31,7 @@ const NAV: NavItem[] = [
   { to: '/company/fleet', label: 'nav.fleet', icon: Truck, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/assignments', label: 'nav.assignments', icon: UserCog, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/users', label: 'nav.users', icon: Users, roles: ['ADMIN', 'SUBADMIN'], permission: 'users.write' },
+  { to: '/company/vacations', label: 'nav.vacations', icon: CalendarClock, roles: ['ADMIN'] },
   { to: '/company/templates', label: 'nav.templates', icon: ClipboardList, roles: ['ADMIN', 'SUBADMIN'], permission: 'templates.write' },
   { to: '/company/audit', label: 'nav.audit', icon: FileSearch, roles: ['ADMIN', 'SUBADMIN'], permission: 'submissions.view' },
   { to: '/company/integrations', label: 'nav.integrations', icon: Satellite, roles: ['ADMIN'] },
@@ -45,7 +46,7 @@ const NAV: NavItem[] = [
  * en móvil, con Escape para cerrar y foco gestionado), franja de sincronización y pie legal.
  */
 export function AppShell() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { logout, can } = useAuth();
   const session = useSession();
   const location = useLocation();
@@ -165,6 +166,18 @@ export function AppShell() {
         <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 outline-none sm:px-6 lg:py-10">
           {api.mode === 'mock' ? (
             <p className="-mt-2 mb-4 rounded-md bg-sunken px-3 py-1 text-center text-xs text-ink-muted lg:-mt-6">{t('common.demoMode')}</p>
+          ) : null}
+          {session.access?.coveringFor.length ? (
+            <div role="status" className="mb-5 flex items-start gap-3 rounded-lg border-2 border-signal bg-signal/15 px-4 py-3 text-sm">
+              <CalendarClock aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+              <p>
+                {session.access.coveringFor.map((c) => (
+                  <span key={c.substitutionId} className="block">
+                    {t('vacations.coveringBanner', { name: c.name, date: formatDate(c.endsOn, i18n.language) })}
+                  </span>
+                ))}
+              </p>
+            </div>
           ) : null}
           <Outlet />
         </main>

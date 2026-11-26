@@ -1,8 +1,10 @@
 import type { Messages } from './es';
 import { extraPt } from './extra';
+import { vacationsPt } from './vacations';
 
 const pt: Messages = {
   ...extraPt,
+  ...vacationsPt,
   common: {
     appName: 'ControlFlota',
     save: 'Salvar',
@@ -108,8 +110,8 @@ const pt: Messages = {
       'alerts.manage': 'Gerenciar alertas',
       'maintenance.close': 'Encerrar manutenções',
       'assignments.write': 'Reatribuir veículos',
-      'vehicles.write': 'Editar veículos',
-      'users.write': 'Criar motoristas',
+      'vehicles.write': 'Editar seus veículos',
+      'users.write': 'Editar dados dos seus motoristas',
       'templates.write': 'Editar modelos',
     },
     legalDoc: {
@@ -125,6 +127,15 @@ const pt: Messages = {
     },
   },
   errors: {
+    invalid_driver_scope: 'Algum dos motoristas escolhidos não existe mais.',
+    substitute_same_as_absent: 'O substituto deve ser outra pessoa.',
+    substitution_invalid_dates: 'A data de término deve ser igual ou posterior à de início.',
+    substitution_too_long: 'A substituição não pode durar mais de um ano.',
+    substitution_in_past: 'Esse período já terminou.',
+    substitution_requires_supervisors: 'O titular e o substituto devem ser supervisores ativos.',
+    substitution_overlap: 'Esse supervisor já tem uma substituição nessas datas.',
+    substitute_on_vacation: 'O substituto está de férias nessas datas.',
+    substitution_closed: 'Essa substituição já terminou ou foi cancelada.',
     invalid_credentials: 'E-mail ou senha incorretos.',
     tenant_suspended: 'A conta da sua empresa está suspensa. Fale com o administrador.',
     tenant_cancelled: 'A assinatura da sua empresa foi cancelada.',
@@ -166,6 +177,7 @@ const pt: Messages = {
     preferences: 'Preferências',
     billing: 'Faturamento',
     integrations: 'Integrações GPS',
+    vacations: 'Modo férias',
   },
   auth: {
     title: 'Entrar',

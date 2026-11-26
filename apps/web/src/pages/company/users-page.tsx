@@ -1,6 +1,6 @@
 import { Pencil, Plus } from 'lucide-react';
 import { Plate } from '@/components/domain/plate';
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth, useSession } from '@/auth/auth-context';
 import { Badge } from '@/components/ui/badge';
@@ -26,19 +26,23 @@ export function UsersPage() {
   const { can } = useAuth();
   const toast = useToast();
   const errorMessage = useErrorMessage();
+  const isAdmin = session.user.role === 'ADMIN';
   const users = useResource(() => api.listUsers(), []);
   const vehicles = useResource(() => api.listVehicles(), []);
+  const substitutions = useResource(() => (isAdmin ? api.listSubstitutions() : Promise.resolve([])), [isAdmin]);
   const [roleFilter, setRoleFilter] = useState<'' | 'SUBADMIN' | 'WORKER'>('');
   const defaultPerms = session.tenant?.settings.subadminPermissions ?? [];
-  const isAdmin = session.user.role === 'ADMIN';
-  const canWrite = isAdmin || can('users.write');
+  // Altas: solo el Admin. El supervisor con users.write edita datos de sus conductores.
+  const canEditDrivers = isAdmin || can('users.write');
   const [editing, setEditing] = useState<User | 'new' | null>(null);
   const [form, setForm] = useState<UserInput>(EMPTY);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const set = <K extends keyof UserInput>(k: K, v: UserInput[K]) => setForm((f) => ({ ...f, [k]: v }));
-  const editable = (u: User) => canWrite && u.role !== 'ADMIN' && (isAdmin || u.role === 'WORKER');
+  const editable = (u: User) => (isAdmin ? u.role !== 'ADMIN' : canEditDrivers && u.role === 'WORKER');
+  const drivers = (users.data ?? []).filter((u) => u.role === 'WORKER' && u.isActive);
+  const activeSubs = (substitutions.data ?? []).filter((s) => s.status === 'ACTIVE');
 
   const openForm = (u: User | 'new') => {
     setError(null);
@@ -59,6 +63,7 @@ export function UsersPage() {
             driverLicenseExpiresAt: u.driverLicenseExpiresAt?.slice(0, 10) ?? '',
             permissions: u.permissions,
             vehicleScope: u.vehicleScope,
+            driverScope: u.driverScope,
           },
     );
   };
@@ -76,8 +81,15 @@ export function UsersPage() {
       driverLicenseClass: form.driverLicenseClass || null,
       driverLicenseExpiresAt: form.driverLicenseExpiresAt || null,
       permissions: form.role === 'SUBADMIN' ? (form.permissions ?? null) : null,
-      vehicleScope: form.role === 'SUBADMIN' && form.vehicleScope?.length ? form.vehicleScope : null,
+      vehicleScope: form.role === 'SUBADMIN' ? (form.vehicleScope ?? null) : null,
+      driverScope: form.role === 'SUBADMIN' ? (form.driverScope ?? null) : null,
     };
+    // El supervisor no envía alcance ni permisos (solo los define el Admin).
+    if (!isAdmin) {
+      delete clean.permissions;
+      delete clean.vehicleScope;
+      delete clean.driverScope;
+    }
     try {
       if (editing === 'new') {
         await api.createUser(clean);
@@ -111,7 +123,7 @@ export function UsersPage() {
         title={t('users.title')}
         subtitle={t('users.subtitle')}
         actions={
-          canWrite ? (
+          isAdmin ? (
             <Button onClick={() => openForm('new')}>
               <Plus aria-hidden="true" />
               {t('users.newUser')}
@@ -119,6 +131,7 @@ export function UsersPage() {
           ) : null
         }
       />
+      {!isAdmin ? <Callout tone="info" className="mb-4">{t('scope.adminOnlyCreate')}</Callout> : null}
       <Callout tone="info" className="mb-4" title={t('roles.title')}>
         <ul className="mt-1 grid gap-1 text-sm sm:grid-cols-3">
           <li><strong>{t('enums.role.ADMIN')}:</strong> {t('roles.ADMIN')}</li>
@@ -163,9 +176,20 @@ export function UsersPage() {
                     {u.role === 'SUBADMIN' ? (
                       <span className="block text-xs text-ink-muted">
                         {u.vehicleScope ? t('scope.someVehicles', { count: u.vehicleScope.length }) : t('scope.allVehicles')} ·{' '}
+                        {u.driverScope ? t('scope.someDrivers', { count: u.driverScope.length }) : t('scope.allDrivers')} ·{' '}
                         {u.permissions ? t('scope.customPerms', { count: u.permissions.length }) : t('scope.defaultPerms')}
                       </span>
                     ) : null}
+                    {activeSubs.filter((x) => x.absentId === u.id).map((x) => (
+                      <Badge key={x.id} tone="signal" className="mt-1 normal-case">
+                        {t('vacations.onVacationBadge', { name: x.substituteName, date: formatDate(x.endsOn, i18n.language) })}
+                      </Badge>
+                    ))}
+                    {activeSubs.filter((x) => x.substituteId === u.id).map((x) => (
+                      <Badge key={x.id} tone="info" className="mt-1 normal-case">
+                        {t('vacations.coveringBadge', { name: x.absentName, date: formatDate(x.endsOn, i18n.language) })}
+                      </Badge>
+                    ))}
                   </Td>
                   <Td className="whitespace-nowrap">{u.phone ?? '—'}</Td>
                   <Td className={days !== null && days <= 30 ? 'font-semibold text-warn' : undefined}>
@@ -179,9 +203,11 @@ export function UsersPage() {
                           <Pencil aria-hidden="true" />
                           {t('common.edit')}
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => void toggleActive(u)} aria-label={`${u.isActive ? t('users.deactivate') : t('users.activate')} ${fullName(u)}`}>
-                          {u.isActive ? t('users.deactivate') : t('users.activate')}
-                        </Button>
+                        {isAdmin ? (
+                          <Button size="sm" variant="ghost" onClick={() => void toggleActive(u)} aria-label={`${u.isActive ? t('users.deactivate') : t('users.activate')} ${fullName(u)}`}>
+                            {u.isActive ? t('users.deactivate') : t('users.activate')}
+                          </Button>
+                        ) : null}
                       </div>
                     ) : null}
                   </Td>
@@ -253,37 +279,39 @@ export function UsersPage() {
           ) : null}
           {form.role === 'SUBADMIN' && isAdmin ? (
             <>
-              <fieldset className="grid gap-2 border-t border-line pt-4 sm:col-span-2">
-                <legend className="font-display text-lg font-semibold uppercase tracking-wider">{t('scope.vehiclesTitle')}</legend>
-                <p className="text-sm text-ink-muted">{t('scope.vehiclesHelp')}</p>
-                <label className="flex min-h-11 items-center gap-3">
-                  <input type="radio" name="scope" className="size-5 accent-[var(--color-ink)]" checked={!form.vehicleScope} onChange={() => set('vehicleScope', null)} />
-                  {t('scope.allVehicles')}
-                </label>
-                <label className="flex min-h-11 items-center gap-3">
-                  <input type="radio" name="scope" className="size-5 accent-[var(--color-ink)]" checked={!!form.vehicleScope} onChange={() => set('vehicleScope', form.vehicleScope ?? [])} />
-                  {t('scope.onlySome')}
-                </label>
-                {form.vehicleScope ? (
-                  <ul className="grid gap-2 pl-8 sm:grid-cols-2" aria-label={t('scope.pickVehicles')}>
-                    {vehicles.data?.map((v) => {
-                      const checked = form.vehicleScope!.includes(v.id);
-                      return (
-                        <li key={v.id}>
-                          <label className="flex min-h-11 items-center gap-3">
-                            <Checkbox
-                              checked={checked}
-                              onChange={() => set('vehicleScope', checked ? form.vehicleScope!.filter((x) => x !== v.id) : [...form.vehicleScope!, v.id])}
-                            />
-                            <Plate size="sm">{v.identifier}</Plate>
-                            <span className="text-sm">{v.brand} {v.model}</span>
-                          </label>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : null}
-              </fieldset>
+              <ScopePicker
+                name="vehicle-scope"
+                title={t('scope.vehiclesTitle')}
+                help={t('scope.vehiclesHelp')}
+                allLabel={t('scope.allVehicles')}
+                allHelp={t('scope.allVehiclesHelp')}
+                someLabel={t('scope.onlySome')}
+                listLabel={t('scope.pickVehicles')}
+                value={form.vehicleScope ?? null}
+                onChange={(v) => set('vehicleScope', v)}
+                options={(vehicles.data ?? []).map((v) => ({
+                  id: v.id,
+                  label: (
+                    <>
+                      <Plate size="sm">{v.identifier}</Plate>
+                      <span className="text-sm">{v.brand} {v.model}</span>
+                    </>
+                  ),
+                }))}
+              />
+              <ScopePicker
+                name="driver-scope"
+                title={t('scope.driversTitle')}
+                help={t('scope.driversHelp')}
+                allLabel={t('scope.allDrivers')}
+                allHelp={t('scope.allDriversHelp')}
+                someLabel={t('scope.onlySomeDrivers')}
+                listLabel={t('scope.pickDrivers')}
+                emptyText={t('scope.noDriversYet')}
+                value={form.driverScope ?? null}
+                onChange={(v) => set('driverScope', v)}
+                options={drivers.map((d) => ({ id: d.id, label: <span className="text-sm">{fullName(d)}</span> }))}
+              />
               <fieldset className="grid gap-2 border-t border-line pt-4 sm:col-span-2">
                 <legend className="font-display text-lg font-semibold uppercase tracking-wider">{t('scope.permsTitle')}</legend>
                 <label className="flex min-h-11 items-center gap-3">
@@ -318,5 +346,68 @@ export function UsersPage() {
         </form>
       </Dialog>
     </>
+  );
+}
+
+interface ScopePickerProps {
+  name: string;
+  title: string;
+  help: string;
+  allLabel: string;
+  allHelp: string;
+  someLabel: string;
+  listLabel: string;
+  emptyText?: string;
+  /** null = todos (incluidos los que se agreguen después). */
+  value: string[] | null;
+  onChange: (value: string[] | null) => void;
+  options: { id: string; label: ReactNode }[];
+}
+
+/** "Todos" o "solo algunos" con casillas, para vehículos y conductores del supervisor. */
+function ScopePicker({ name, title, help, allLabel, allHelp, someLabel, listLabel, emptyText, value, onChange, options }: ScopePickerProps) {
+  const { t } = useTranslation();
+  return (
+    <fieldset className="grid gap-2 border-t border-line pt-4 sm:col-span-2">
+      <legend className="font-display text-lg font-semibold uppercase tracking-wider">{title}</legend>
+      <p className="text-sm text-ink-muted">{help}</p>
+      <label className="flex min-h-11 items-center gap-3">
+        <input type="radio" name={name} className="size-5 accent-[var(--color-ink)]" checked={!value} onChange={() => onChange(null)} />
+        <span>
+          {allLabel}
+          <span className="block text-xs text-ink-muted">{allHelp}</span>
+        </span>
+      </label>
+      <label className="flex min-h-11 items-center gap-3">
+        <input type="radio" name={name} className="size-5 accent-[var(--color-ink)]" checked={!!value} onChange={() => onChange(value ?? [])} />
+        {someLabel}
+      </label>
+      {value ? (
+        <div className="grid gap-2 pl-8">
+          {options.length ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-ink-muted">{t('scope.selected', { count: value.length, total: options.length })}</span>
+              <Button type="button" size="sm" variant="ghost" onClick={() => onChange(options.map((o) => o.id))}>{t('scope.selectAll')}</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => onChange([])}>{t('scope.selectNone')}</Button>
+            </div>
+          ) : (
+            <p className="text-sm text-ink-muted">{emptyText}</p>
+          )}
+          <ul className="grid gap-2 sm:grid-cols-2" aria-label={listLabel}>
+            {options.map((o) => {
+              const checked = value.includes(o.id);
+              return (
+                <li key={o.id}>
+                  <label className="flex min-h-11 items-center gap-3">
+                    <Checkbox checked={checked} onChange={() => onChange(checked ? value.filter((x) => x !== o.id) : [...value, o.id])} />
+                    {o.label}
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+    </fieldset>
   );
 }

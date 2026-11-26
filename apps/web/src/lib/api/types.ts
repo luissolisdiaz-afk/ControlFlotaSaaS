@@ -183,8 +183,56 @@ export interface User {
   createdAt: ISODate;
   /** Solo SUBADMIN: permisos propios; null = usa los permisos por defecto de la empresa. */
   permissions: SubadminPermission[] | null;
-  /** Solo SUBADMIN: vehículos que supervisa; null = todos. */
+  /** Solo SUBADMIN: vehículos que supervisa; null = todos (incluidos los futuros). */
   vehicleScope: UUID[] | null;
+  /** Solo SUBADMIN: conductores que maneja; null = todos (incluidos los futuros). */
+  driverScope: UUID[] | null;
+}
+
+/** Titular al que el supervisor reemplaza hoy (modo vacaciones). */
+export interface CoveringFor {
+  substitutionId: UUID;
+  userId: UUID;
+  name: string;
+  endsOn: ISODate;
+}
+
+/** Permisos y alcance efectivos del usuario (incluye lo heredado en modo vacaciones). */
+export interface EffectiveAccess {
+  permissions: SubadminPermission[];
+  vehicleScope: UUID[] | null;
+  driverScope: UUID[] | null;
+  coveringFor: CoveringFor[];
+}
+
+export type SubstitutionStatus = 'SCHEDULED' | 'ACTIVE' | 'FINISHED' | 'CANCELLED';
+
+/** Modo vacaciones: un supervisor reemplaza a otro entre dos fechas (inclusive). */
+export interface Substitution {
+  id: UUID;
+  absentId: UUID;
+  absentName: string;
+  substituteId: UUID;
+  substituteName: string;
+  startsOn: ISODate;
+  endsOn: ISODate;
+  reason: string | null;
+  status: SubstitutionStatus;
+  createdByName: string | null;
+  createdAt: ISODate;
+  cancelledAt: ISODate | null;
+  cancelledByName: string | null;
+}
+
+export interface AuditLogEntry {
+  id: UUID;
+  action: string;
+  entityType: string;
+  entityId: UUID | null;
+  data: Record<string, unknown>;
+  actorId: UUID | null;
+  actorName: string | null;
+  createdAt: ISODate;
 }
 
 export interface VehicleDocument {
@@ -352,6 +400,8 @@ export interface AuthSession {
   tenant: Tenant | null;
   /** Documentos legales vigentes que el usuario aún no aceptó (vacío = al día). */
   pendingLegal: LegalDocumentRef[];
+  /** Permisos y alcance efectivos (con modo vacaciones). Opcional por compatibilidad. */
+  access?: EffectiveAccess;
 }
 
 // --- Facturación (Superadmin) ------------------------------------------------------------
