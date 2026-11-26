@@ -1,0 +1,26 @@
+import { fileURLToPath, URL } from 'node:url';
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite';
+
+// La web reutiliza las plantillas del seed de la API (apps/api/prisma/seed/templates)
+// como datos del modo mock, por eso se permite leer la raíz del monorepo.
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // Contrato compartido con la API: el mismo esquema zod valida plantillas en web y backend
+      '@contract': fileURLToPath(new URL('../api/src/checklists', import.meta.url)),
+      '@seed': fileURLToPath(new URL('../api/prisma/seed', import.meta.url)),
+    },
+  },
+  server: {
+    port: 5173,
+    fs: { allow: [fileURLToPath(new URL('../..', import.meta.url))] },
+  },
+  build: {
+    target: 'es2022',
+    sourcemap: 'hidden',
+  },
+});
