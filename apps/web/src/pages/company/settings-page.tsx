@@ -18,6 +18,7 @@ import { LOCALE_NAMES, SUPPORTED_LOCALES } from '@/i18n';
 import { api, DEFAULT_GPS_RULES, SUBADMIN_PERMISSIONS, type GpsRules, type NotificationSettings, type SubadminPermission, type Tenant, type TenantSettingsInput } from '@/lib/api';
 
 import { formatDate } from '@/lib/format';
+import { ReportingSettings } from './reporting-settings';
 
 const DEFAULT_NOTIFICATIONS: NotificationSettings = { criticalEmail: true, recipients: [], documentExpiryDays: 30, dailyDigest: false };
 
@@ -136,6 +137,7 @@ export function SettingsPage() {
           <TabsTrigger value="notifications">{t('notifications.tab')}</TabsTrigger>
           <TabsTrigger value="gps">{t('gpsRules.tab')}</TabsTrigger>
           <TabsTrigger value="integrations">{t('nav.integrations')}</TabsTrigger>
+          <TabsTrigger value="powerbi">{t('reporting.tab')}</TabsTrigger>
           <TabsTrigger value="plan">{t('settings.plan')}</TabsTrigger>
         </TabsList>
 
@@ -301,6 +303,10 @@ export function SettingsPage() {
               {t('integrations.manage')}
             </Link>
           </div>
+        </TabsContent>
+
+        <TabsContent value="powerbi">
+          <ReportingSettings timeZone={tenant.timezone} />
         </TabsContent>
 
         <TabsContent value="plan">

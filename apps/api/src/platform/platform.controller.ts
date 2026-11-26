@@ -38,6 +38,8 @@ const updateTenantSchema = z
 
 const statusSchema = z.object({ status: z.enum(['ACTIVE', 'SUSPENDED']), reason: optionalText(300) });
 
+const PLAN_FEATURES = ['powerbi'] as const;
+
 const planSchema = z.object({
   code: z.string().regex(/^[a-z0-9][a-z0-9_-]{1,39}$/),
   name: z.string().trim().min(1).max(80),
@@ -49,6 +51,8 @@ const planSchema = z.object({
   taxRate: z.number().min(0).max(1).default(0.19),
   maxVehicles: z.number().int().min(1),
   maxUsers: z.number().int().min(1),
+  /** Funciones premium: "powerbi" = API de reportes para Power BI / Excel. */
+  features: z.array(z.enum(PLAN_FEATURES)).max(PLAN_FEATURES.length).optional(),
   isActive: z.boolean().optional(),
 });
 

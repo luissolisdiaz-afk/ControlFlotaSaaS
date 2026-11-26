@@ -16,6 +16,7 @@ import { MailModule } from './mail/mail.service';
 import { MessagingModule } from './messaging/platform-settings.controller';
 import { PlatformModule } from './platform/platform.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { ReportingModule } from './reporting/reporting.controller';
 import { SubmissionsModule } from './submissions/submissions.controller';
 import { TemplatesModule } from './templates/templates.controller';
 import { TenantModule } from './tenant/tenant.module';
@@ -52,6 +53,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     DashboardModule,
     GpsModule,
     ExpensesModule,
+    ReportingModule,
   ],
   // El throttler va antes del guard de autenticación (registrado en AuthModule).
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

@@ -250,6 +250,10 @@ export class HttpApiClient implements ApiClient {
   downloadExpensesZip: ApiClient['downloadExpensesZip'] = (month, uploadedById) =>
     this.request<Blob>('GET', `/expenses/export.zip?month=${month}${uploadedById ? `&uploadedById=${uploadedById}` : ''}`, undefined, { blob: true });
 
+  getReporting: ApiClient['getReporting'] = () => this.get('/tenant/reporting');
+  createApiKey: ApiClient['createApiKey'] = (input) => this.post('/tenant/reporting/keys', input);
+  revokeApiKey: ApiClient['revokeApiKey'] = (id) => this.del(`/tenant/reporting/keys/${id}`);
+
   // --- Trabajador -------------------------------------------------------------------------------
   getWorkerHome: ApiClient['getWorkerHome'] = () => this.get('/dashboard/worker');
   submitChecklist: ApiClient['submitChecklist'] = (input) => this.post('/checklist-submissions', input);

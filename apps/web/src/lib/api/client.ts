@@ -11,6 +11,7 @@
  */
 import type { AnswerMap } from '@/lib/checklist/types';
 import type { ExpenseFilter, ExpenseInvoice, ExpensePatch, ExpenseSummary, ExpenseUploadInput } from './expense-types';
+import type { ApiKey, ApiKeyInput, CreatedApiKey, ReportingOverview } from './reporting-types';
 import type {
   AlertSeverity,
   AlertStatus,
@@ -363,6 +364,14 @@ export interface ApiClient {
   deleteExpense(id: UUID): Promise<void>;
   /** GET /expenses/export.zip?month= — PDFs del mes + resumen.csv */
   downloadExpensesZip(month: string, uploadedById?: string): Promise<Blob>;
+
+  // --- Power BI / API de reportes (solo ADMIN) --------------------------------------------
+  /** GET /tenant/reporting — función en el plan, URL OData, catálogo de tablas y claves */
+  getReporting(): Promise<ReportingOverview>;
+  /** POST /tenant/reporting/keys — la contraseña se devuelve una sola vez */
+  createApiKey(input: ApiKeyInput): Promise<CreatedApiKey>;
+  /** DELETE /tenant/reporting/keys/:id */
+  revokeApiKey(id: UUID): Promise<ApiKey>;
 
   // Trabajador ------------------------------------------------------------------------------
   /** GET /dashboard/worker */

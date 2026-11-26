@@ -15,6 +15,8 @@ export default defineConfig({
       '@seed': fileURLToPath(new URL('../api/prisma/seed', import.meta.url)),
       // Lector de facturas PDF compartido con la API (modo demo y pruebas)
       '@expenses': fileURLToPath(new URL('../api/src/expenses', import.meta.url)),
+      // Catálogo de tablas de la API de reportes (Power BI), igual en demo y API
+      '@reporting': fileURLToPath(new URL('../api/src/reporting', import.meta.url)),
     },
   },
   server: {

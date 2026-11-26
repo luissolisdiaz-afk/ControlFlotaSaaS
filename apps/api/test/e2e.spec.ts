@@ -846,3 +846,105 @@ describe('mensajería: SMTP y WhatsApp configurados por el dueño', () => {
     await prisma.maintenanceAlert.updateMany({ where: { id: crit.body.id }, data: { status: 'DISMISSED', resolvedAt: new Date() } });
   });
 });
+
+describe('API de reportes para Power BI (OData)', () => {
+  const odata = async (path: string, auth: string, headers: Record<string, string> = {}) => {
+    const res = await fetch(`${BASE}/odata${path}`, { headers: { Authorization: auth, ...headers } });
+    const text = await res.text();
+    let body: any = text;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      /* XML o texto */
+    }
+    return { status: res.status, headers: res.headers, body };
+  };
+  const basic = (user: string, pass: string) => `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`;
+
+  it('el Admin crea una clave y Power BI lee solo los datos de su empresa', async () => {
+    const admin = (await login('admin@transportes-andinos.example')).accessToken;
+    const created = await api('POST', '/tenant/reporting/keys', { token: admin, body: { name: 'Power BI e2e' } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const auth = basic(created.body.key.keyId, created.body.secret);
+
+    // Sin credenciales: 401 con desafío Basic (Power BI pide usuario y contraseña).
+    const anon = await odata('', '');
+    assert.equal(anon.status, 401);
+    assert.match(anon.headers.get('www-authenticate') ?? '', /^Basic/);
+
+    const service = await odata('', auth);
+    assert.equal(service.status, 200);
+    assert.equal(service.headers.get('odata-version'), '4.0');
+    assert.ok(service.body.value.some((s: any) => s.name === 'Gastos'));
+
+    const metadata = await odata('/$metadata', auth);
+    assert.match(metadata.headers.get('content-type') ?? '', /xml/);
+    assert.match(metadata.body, /<EntitySet Name="Checklists"/);
+
+    // Solo vehículos de la propia empresa, aunque existan otras.
+    const vehicles = await odata('/Vehiculos?$select=Id,Patente', auth);
+    const expected = await prisma.vehicle.count({ where: { tenantId: SEED_IDS.tenant } });
+    assert.equal(vehicles.body.value.length, expected);
+    const foreign = await prisma.vehicle.count({ where: { id: { in: vehicles.body.value.map((v: any) => v.Id) }, NOT: { tenantId: SEED_IDS.tenant } } });
+    assert.equal(foreign, 0);
+    assert.deepEqual(Object.keys(vehicles.body.value[0]), ['Id', 'Patente']);
+
+    // Filtro de actualización incremental y paginación con nextLink.
+    const checklists = await prisma.checklistSubmission.count({ where: { tenantId: SEED_IDS.tenant, completedAt: { gte: new Date('2020-01-01T00:00:00Z') } } });
+    let url = `/Checklists?$filter=${encodeURIComponent('Completado ge 2020-01-01T00:00:00Z and Completado lt 2100-01-01T00:00:00Z')}`;
+    let rows = 0;
+    for (let i = 0; i < 50 && url; i++) {
+      const page = await odata(url, auth, { Prefer: 'odata.maxpagesize=2' });
+      assert.equal(page.status, 200, JSON.stringify(page.body));
+      rows += page.body.value.length;
+      const next: string | undefined = page.body['@odata.nextLink'];
+      url = next ? next.slice(next.indexOf('/odata') + '/odata'.length) : '';
+    }
+    assert.equal(rows, checklists);
+    const count = await odata('/Checklists/$count', auth);
+    assert.equal(Number(count.body), checklists);
+
+    // Filtros inválidos: 400 con mensaje, nunca datos sin filtrar.
+    assert.equal((await odata(`/Gastos?$filter=${encodeURIComponent("tenant_id eq 'x'")}`, auth)).status, 400);
+
+    // Bearer también sirve (scripts).
+    assert.equal((await odata('/Gastos?$top=1', `Bearer ${created.body.token}`)).status, 200);
+
+    // El JWT de un usuario no abre la API de reportes.
+    assert.equal((await odata('/Vehiculos', `Bearer ${admin}`)).status, 401);
+
+    // Revocada deja de funcionar al instante.
+    assert.equal((await api('DELETE', `/tenant/reporting/keys/${created.body.key.id}`, { token: admin })).status, 200);
+    assert.equal((await odata('/Vehiculos', auth)).status, 401);
+  });
+
+  it('una clave limitada solo ve sus tablas y el supervisor no gestiona claves', async () => {
+    const admin = (await login('admin@transportes-andinos.example')).accessToken;
+    const created = await api('POST', '/tenant/reporting/keys', { token: admin, body: { name: 'Solo gastos', datasets: ['Gastos'] } });
+    const auth = basic(created.body.key.keyId, created.body.secret);
+    assert.equal((await odata('/Gastos', auth)).status, 200);
+    assert.equal((await odata('/Personas', auth)).status, 403);
+    assert.deepEqual((await odata('', auth)).body.value.map((s: any) => s.name), ['Gastos']);
+    await api('DELETE', `/tenant/reporting/keys/${created.body.key.id}`, { token: admin });
+
+    const supervisor = (await login('supervisor@transportes-andinos.example')).accessToken;
+    assert.equal((await api('GET', '/tenant/reporting', { token: supervisor })).status, 403);
+  });
+
+  it('sin la función en el plan no se crean claves ni se leen datos', async () => {
+    const admin = (await login('admin@transportes-andinos.example')).accessToken;
+    const created = await api('POST', '/tenant/reporting/keys', { token: admin, body: { name: 'Antes del cambio de plan' } });
+    const auth = basic(created.body.key.keyId, created.body.secret);
+    await prisma.plan.update({ where: { code: 'professional' }, data: { features: [] } });
+    try {
+      assert.equal((await api('POST', '/tenant/reporting/keys', { token: admin, body: { name: 'Nueva' } })).status, 403);
+      const res = await odata('/Vehiculos', auth);
+      assert.equal(res.status, 403);
+      assert.equal(res.body.code, 'feature_not_in_plan');
+      assert.equal((await api('GET', '/tenant/reporting', { token: admin })).body.enabled, false);
+    } finally {
+      await prisma.plan.update({ where: { code: 'professional' }, data: { features: ['powerbi'] } });
+      await api('DELETE', `/tenant/reporting/keys/${created.body.key.id}`, { token: admin });
+    }
+  });
+});

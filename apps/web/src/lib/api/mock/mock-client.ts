@@ -21,6 +21,7 @@ import type {
   Vehicle,
 } from '../types';
 import { MockExpenses } from './expenses-mock';
+import { MockReporting } from './reporting-mock';
 import { CURRENT_LEGAL_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockUser } from './seed-data';
 
 const DB_KEY = 'cf_mock_db';
@@ -57,6 +58,8 @@ export class MockApiClient implements ApiClient {
     persist: () => this.persist(),
     visibleVehicleIds: (db, user) => this.visibleVehicleIds(db, user),
   });
+  /** Claves de la API de reportes (Power BI). */
+  private readonly reporting = new MockReporting({ me: (...roles) => this.me(...roles), persist: () => this.persist() });
 
   // --- Infraestructura -----------------------------------------------------------------
   private async load(): Promise<MockDb> {
@@ -1206,6 +1209,11 @@ export class MockApiClient implements ApiClient {
   updateExpense: ApiClient['updateExpense'] = (id, patch) => this.expenses.update(id, patch);
   deleteExpense: ApiClient['deleteExpense'] = (id) => this.expenses.remove(id);
   downloadExpensesZip: ApiClient['downloadExpensesZip'] = (month, uploadedById) => this.expenses.zip(month, uploadedById);
+
+  // --- Power BI / API de reportes ---------------------------------------------------------------
+  getReporting: ApiClient['getReporting'] = () => this.reporting.overview();
+  createApiKey: ApiClient['createApiKey'] = (input) => this.reporting.create(input);
+  revokeApiKey: ApiClient['revokeApiKey'] = (id) => this.reporting.revoke(id);
 
   // --- Archivos y geo ------------------------------------------------------------------------------
   uploadFile: ApiClient['uploadFile'] = async (file, kind) => {

@@ -174,6 +174,14 @@ reparaciones, neumáticos…) en `POST /expenses` (multipart `file` + `category`
   factura (RUT + tipo + folio) dos veces.
 - pdf.js es un módulo ES: se carga con `require()` de ESM, que necesita Node ≥ 22.13.
 
+## API de reportes (Power BI / Excel)
+
+Feed OData v4 de solo lectura en `/api/v1/odata` (servicio, `$metadata`, 9 tablas planas en
+español). Autenticación con claves por empresa (Básica `cfk_…:secreto` o Bearer), que el Admin
+gestiona en `GET/POST /tenant/reporting`, `POST /tenant/reporting/keys` y
+`DELETE /tenant/reporting/keys/:id`. Función premium por plan (`plans.features` incluye
+`powerbi`). Código en `src/reporting`; guía para clientes en `docs/integraciones/power-bi.md`.
+
 ## Variables de entorno
 
 Ver `.env.example`. En producción la API no arranca si algún secreto conserva el valor de

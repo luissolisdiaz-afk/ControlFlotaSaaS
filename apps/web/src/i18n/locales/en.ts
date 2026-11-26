@@ -1,10 +1,12 @@
 import type { Messages } from './es';
 import { expensesEn } from './expenses';
+import { reportingEn } from './reporting';
 import { extraEn } from './extra';
 
 const en: Messages = {
   ...extraEn,
   ...expensesEn,
+  ...reportingEn,
   common: {
     appName: 'ControlFlota',
     save: 'Save',

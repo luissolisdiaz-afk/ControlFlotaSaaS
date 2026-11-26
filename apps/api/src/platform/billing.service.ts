@@ -22,6 +22,7 @@ export interface PlanInput {
   taxRate: number;
   maxVehicles: number;
   maxUsers: number;
+  features?: string[];
   isActive?: boolean;
 }
 
@@ -42,6 +43,7 @@ export function serializePlan(p: Plan) {
     taxRate: Number(p.taxRate),
     maxVehicles: p.maxVehicles,
     maxUsers: p.maxUsers,
+    features: p.features,
     isActive: p.isActive,
   };
 }
