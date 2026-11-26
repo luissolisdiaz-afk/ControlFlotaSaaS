@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { adapterFor } from './adapters';
 import { GpsProviderError, type GpsAdapter, type GpsConnection, type GpsPosition } from './adapters/types';
 import { decryptSecret, encryptSecret, webhookToken } from './credentials';
+import { matchUnitToVehicle } from './plate-match';
 
 export interface IntegrationInput {
   provider: GpsProvider;
@@ -164,26 +165,76 @@ export class GpsService implements OnModuleInit, OnApplicationShutdown {
   /** Equipos de la plataforma con el vehículo vinculado (si lo hay). */
   async devices(tenantId: string, id: string) {
     const integration = await this.findOwn(tenantId, id);
-    const adapter = this.adapter(integration.provider);
-    let devices;
+    const devices = await this.fetchDevices(integration);
+    const vehicles = await this.prisma.vehicle.findMany({
+      where: { tenantId, archivedAt: null },
+      select: { id: true, identifier: true, externalGpsId: true, gpsIntegrationId: true, externalGpsProvider: true },
+    });
+    const provider = integration.provider.toLowerCase();
+    const linkedHere = (v: (typeof vehicles)[number]) => v.gpsIntegrationId === id || (v.gpsIntegrationId === null && v.externalGpsProvider === provider);
+    const byExternal = new Map(vehicles.filter((v) => v.externalGpsId && linkedHere(v)).map((v) => [v.externalGpsId!, v.id]));
+    // Sugerencia por patente solo entre vehículos que aún no tienen equipo GPS.
+    const unlinked = vehicles.filter((v) => !v.externalGpsId);
+    return devices.map((d) => {
+      const linkedVehicleId = byExternal.get(d.externalId) ?? null;
+      const suggestion = linkedVehicleId ? null : matchUnitToVehicle(d.name, unlinked);
+      return {
+        externalId: d.externalId,
+        name: d.name,
+        lastPositionAt: d.lastPositionAt?.toISOString() ?? null,
+        latitude: d.latitude,
+        longitude: d.longitude,
+        linkedVehicleId,
+        /** Vehículo cuya patente aparece en el nombre de la unidad (null si no hay o es ambiguo). */
+        suggestedVehicleId: suggestion?.match?.id ?? null,
+        suggestionAmbiguous: suggestion?.ambiguous ?? false,
+      };
+    });
+  }
+
+  /**
+   * Vincula automáticamente cada equipo cuyo nombre contiene la patente de exactamente un
+   * vehículo sin GPS. Los casos ambiguos o sin coincidencia quedan para vincular a mano.
+   * Igual para todos los proveedores: solo usa el nombre e ID que entrega el adaptador.
+   */
+  async autoLinkByPlate(tenantId: string, id: string) {
+    const integration = await this.findOwn(tenantId, id);
+    const devices = await this.devices(tenantId, id);
+    const linked: { vehicleId: string; externalId: string; name: string }[] = [];
+    const ambiguous: { externalId: string; name: string }[] = [];
+    const used = new Set<string>();
+    // Si dos equipos apuntan al mismo vehículo, ninguno se vincula.
+    const counts = new Map<string, number>();
+    for (const d of devices) if (d.suggestedVehicleId) counts.set(d.suggestedVehicleId, (counts.get(d.suggestedVehicleId) ?? 0) + 1);
+    for (const d of devices) {
+      if (d.linkedVehicleId) continue;
+      if (d.suggestionAmbiguous || (d.suggestedVehicleId && counts.get(d.suggestedVehicleId)! > 1)) {
+        ambiguous.push({ externalId: d.externalId, name: d.name });
+        continue;
+      }
+      if (!d.suggestedVehicleId || used.has(d.suggestedVehicleId)) continue;
+      const done = await this.prisma.vehicle.updateMany({
+        where: { id: d.suggestedVehicleId, tenantId, archivedAt: null, externalGpsId: null },
+        data: { gpsIntegrationId: integration.id, externalGpsId: d.externalId, externalGpsProvider: integration.provider.toLowerCase() },
+      }).catch((e: unknown) => {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return { count: 0 };
+        throw e;
+      });
+      if (done.count) {
+        used.add(d.suggestedVehicleId);
+        linked.push({ vehicleId: d.suggestedVehicleId, externalId: d.externalId, name: d.name });
+      }
+    }
+    const unmatched = devices.filter((d) => !d.linkedVehicleId && !d.suggestedVehicleId && !d.suggestionAmbiguous).length;
+    return { linked, ambiguous, unmatched };
+  }
+
+  private async fetchDevices(integration: GpsIntegration) {
     try {
-      devices = await adapter.listDevices(this.connection(integration));
+      return await this.adapter(integration.provider).listDevices(this.connection(integration));
     } catch (e) {
       throw new ApiError('gps_provider_error', 502, e instanceof GpsProviderError ? e.message : 'Error del proveedor GPS');
     }
-    const linked = await this.prisma.vehicle.findMany({
-      where: { tenantId, archivedAt: null, externalGpsId: { in: devices.map((d) => d.externalId) }, OR: [{ gpsIntegrationId: id }, { externalGpsProvider: integration.provider.toLowerCase() }] },
-      select: { id: true, externalGpsId: true },
-    });
-    const byExternal = new Map(linked.map((v) => [v.externalGpsId, v.id]));
-    return devices.map((d) => ({
-      externalId: d.externalId,
-      name: d.name,
-      lastPositionAt: d.lastPositionAt?.toISOString() ?? null,
-      latitude: d.latitude,
-      longitude: d.longitude,
-      linkedVehicleId: byExternal.get(d.externalId) ?? null,
-    }));
   }
 
   /** Vincula (o desvincula con null) un vehículo a un equipo de una integración. */

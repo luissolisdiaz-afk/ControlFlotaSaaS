@@ -1,10 +1,13 @@
-import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { ChecklistKind, ChecklistSubmissionStatus } from '@prisma/client';
 import { z } from 'zod';
 import { AlertsModule } from '../alerts/alerts.controller';
 import { RequirePermission, Roles, SkipLegalCheck, TenantUser } from '../common/decorators';
 import type { TenantPrincipal } from '../common/principal';
 import { geoFixSchema, isoDateTime, optionalText, parse } from '../common/zod';
+import { UploadsModule } from '../uploads/uploads.controller';
+import { SubmissionPhotosService } from './photos-zip.service';
 import { SubmissionsService } from './submissions.service';
 
 const answerSchema = z
@@ -46,7 +49,10 @@ const listSchema = z.object({
 
 @Controller('checklist-submissions')
 export class SubmissionsController {
-  constructor(private readonly submissions: SubmissionsService) {}
+  constructor(
+    private readonly submissions: SubmissionsService,
+    private readonly photos: SubmissionPhotosService,
+  ) {}
 
   /** Envía un checklist (idempotente por clientSubmissionId). SkipLegalCheck: sincroniza datos offline. */
   @Roles('WORKER')
@@ -62,6 +68,14 @@ export class SubmissionsController {
   @Get()
   list(@TenantUser() user: TenantPrincipal, @Query() query: unknown) {
     return this.submissions.list(user, parse(listSchema, query));
+  }
+
+  /** Todas las fotos (y la firma) del checklist en un ZIP, nombradas por sección y pregunta. */
+  @Roles('ADMIN', 'SUBADMIN', 'WORKER')
+  @RequirePermission('submissions.view')
+  @Get(':id/photos.zip')
+  async photosZip(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    await this.photos.streamZip(user, id, res);
   }
 
   @Roles('ADMIN', 'SUBADMIN', 'WORKER')
@@ -80,5 +94,5 @@ export class SubmissionsController {
   }
 }
 
-@Module({ imports: [AlertsModule], controllers: [SubmissionsController], providers: [SubmissionsService] })
+@Module({ imports: [AlertsModule, UploadsModule], controllers: [SubmissionsController], providers: [SubmissionsService, SubmissionPhotosService] })
 export class SubmissionsModule {}

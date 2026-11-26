@@ -18,6 +18,34 @@ import type {
  */
 export const DEFAULT_NOTIFICATIONS = { criticalEmail: true, recipients: [] as string[], documentExpiryDays: 30, dailyDigest: false };
 
+/**
+ * Reglas de cruce checklist ↔ GPS (0 desactiva cada una):
+ * - tripNoMovementMinutes: ruta iniciada y el GPS no detecta movimiento en ese plazo.
+ * - movementWithoutTripMinutes: el GPS detecta movimiento y nadie inicia ruta en ese plazo.
+ * - gpsSilentMinutes: al iniciar ruta el equipo lleva más de ese tiempo sin reportar.
+ * - phoneToVehicleMaxM: distancia máxima entre el teléfono del conductor y el GPS al iniciar.
+ * Qué cuenta como "se movió" (basta una condición):
+ * - movementDistanceM: se alejó más de esos metros del punto de referencia.
+ * - movementOdometerKm: el kilometraje del equipo subió al menos eso.
+ * - movementSpeedKph + movementConsecutiveReadings: N lecturas seguidas sobre esa velocidad.
+ */
+export const DEFAULT_GPS_RULES = {
+  tripNoMovementMinutes: 30,
+  movementWithoutTripMinutes: 15,
+  gpsSilentMinutes: 15,
+  phoneToVehicleMaxM: 500,
+  movementDistanceM: 300,
+  movementOdometerKm: 0.5,
+  movementSpeedKph: 10,
+  movementConsecutiveReadings: 2,
+};
+export type GpsRules = typeof DEFAULT_GPS_RULES;
+
+export function gpsRulesOf(settings: unknown): GpsRules {
+  const s = (settings ?? {}) as { gpsRules?: Partial<GpsRules> };
+  return { ...DEFAULT_GPS_RULES, ...(s.gpsRules ?? {}) };
+}
+
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 const day = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
 
@@ -45,7 +73,7 @@ export function serializeTenant(t: Tenant, billing?: TenantBilling) {
     distanceUnit: t.distanceUnit,
     volumeUnit: t.volumeUnit,
     vehicleIdentifierLabel: t.vehicleIdentifierLabel,
-    settings: { subadminPermissions: settings.subadminPermissions ?? [], notifications: settings.notifications ?? DEFAULT_NOTIFICATIONS },
+    settings: { subadminPermissions: settings.subadminPermissions ?? [], notifications: settings.notifications ?? DEFAULT_NOTIFICATIONS, gpsRules: gpsRulesOf(t.settings) },
     monthlyFee: billing?.monthlyFee ?? null,
     currency: billing?.currency ?? null,
     alertWebhookUrl: t.alertWebhookUrl, // el secreto HMAC nunca se devuelve

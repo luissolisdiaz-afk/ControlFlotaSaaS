@@ -12,6 +12,8 @@ import { createServer, type Server } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { PrismaClient } from '@prisma/client';
 import { SEED_IDS } from '../prisma/seed/ids';
+import { MovementMonitor } from '../src/gps/movement-monitor.service';
+import type { PrismaService } from '../src/prisma/prisma.service';
 
 const PORT = 3999;
 const BASE = `http://127.0.0.1:${PORT}/api/v1`;
@@ -149,6 +151,7 @@ describe('roles, permisos y aislamiento entre empresas', () => {
   before(async () => {
     const sa = await login('superadmin@controlflota.example');
     const email = `admin-${randomUUID().slice(0, 8)}@otra.example`;
+    const logStart = logs.length;
     const created = await api('POST', '/platform/tenants', {
       token: sa.accessToken,
       body: {
@@ -159,8 +162,12 @@ describe('roles, permisos y aislamiento entre empresas', () => {
     assert.equal(created.status, 201, JSON.stringify(created.body));
     assert.equal(created.body.status, 'TRIAL');
     // Invitación: el enlace aparece en el log (driver de correo `log`). Lo usamos para definir la clave.
-    await new Promise((r) => setTimeout(r, 200));
-    const token = decodeURIComponent(/reset-password\?token=([^&\s]+)&invite=1/.exec(logs.split(email.slice(0, 2)).pop() ?? '')?.[1] ?? '');
+    // Se busca solo en lo escrito después de crear la empresa y se espera a que llegue la línea.
+    let token = '';
+    for (let i = 0; i < 50 && !token; i++) {
+      token = decodeURIComponent(/reset-password\?token=([^&\s]+)&invite=1/.exec(logs.slice(logStart))?.[1] ?? '');
+      if (!token) await new Promise((r) => setTimeout(r, 100));
+    }
     assert.ok(token, 'no se encontró el enlace de invitación en el log');
     const reset = await api('POST', '/auth/password/reset', { body: { token, password: 'ClaveNueva123' } });
     assert.equal(reset.status, 204, JSON.stringify(reset.body));
@@ -224,8 +231,8 @@ describe('motor de checklists', () => {
     worker = (await login('conductor1@transportes-andinos.example')).accessToken;
     admin = (await login('admin@transportes-andinos.example')).accessToken;
     // Estado limpio de la Hilux para que la prueba sea repetible.
-    await prisma.trip.updateMany({ where: { vehicleId: SEED_IDS.vehicles.hilux, status: 'IN_PROGRESS' }, data: { status: 'CANCELLED' } });
-    await prisma.trip.updateMany({ where: { driverId: SEED_IDS.users.worker1, status: 'IN_PROGRESS' }, data: { status: 'CANCELLED' } });
+    await prisma.trip.updateMany({ where: { vehicleId: SEED_IDS.vehicles.hilux, status: 'IN_PROGRESS' }, data: { status: 'CANCELLED', endedAt: new Date() } });
+    await prisma.trip.updateMany({ where: { driverId: SEED_IDS.users.worker1, status: 'IN_PROGRESS' }, data: { status: 'CANCELLED', endedAt: new Date() } });
     await prisma.maintenanceAlert.updateMany({ where: { vehicleId: SEED_IDS.vehicles.hilux, status: { notIn: ['RESOLVED', 'DISMISSED'] } }, data: { status: 'DISMISSED' } });
     await prisma.vehicle.update({ where: { id: SEED_IDS.vehicles.hilux }, data: { status: 'OPERATIONAL' } });
   });
@@ -291,6 +298,25 @@ describe('motor de checklists', () => {
     const v = await prisma.vehicle.findUniqueOrThrow({ where: { id: SEED_IDS.vehicles.hilux } });
     assert.equal(v.status, 'OPERATIONAL');
     assert.equal(v.currentOdometerKm, odo + 120);
+  });
+
+  it('descarga todas las fotos de un checklist en un ZIP', async () => {
+    const att = await prisma.attachment.findFirstOrThrow({ where: { tenantId: SEED_IDS.tenant, submissionId: { not: null }, submission: { driverId: SEED_IDS.users.worker1 } }, orderBy: { createdAt: 'desc' } });
+    const expected = await prisma.attachment.count({ where: { submissionId: att.submissionId } });
+    const res = await fetch(`${BASE}/checklist-submissions/${att.submissionId}/photos.zip`, { headers: { Authorization: `Bearer ${admin}` } });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'application/zip');
+    assert.match(res.headers.get('content-disposition') ?? '', /attachment; filename=".*\.zip"/);
+    const zip = Buffer.from(await res.arrayBuffer());
+    assert.equal(zip.readUInt32LE(0), 0x04034b50);
+    const eocd = zip.subarray(zip.length - 22);
+    assert.equal(eocd.readUInt32LE(0), 0x06054b50);
+    assert.equal(eocd.readUInt16LE(10), expected);
+    assert.ok(zip.includes(Buffer.from('Firma del conductor.png')));
+    // Otro conductor no puede descargar el checklist ajeno.
+    const other = (await login('conductor2@transportes-andinos.example')).accessToken;
+    const denied = await fetch(`${BASE}/checklist-submissions/${att.submissionId}/photos.zip`, { headers: { Authorization: `Bearer ${other}` } });
+    assert.equal(denied.status, 404);
   });
 
   it('falla crítica bloquea el vehículo, crea la alerta y el Admin lo libera al resolver', async () => {
@@ -398,6 +424,8 @@ describe('integraciones GPS', () => {
   let traccar: Server;
   before(async () => {
     admin = (await login('admin@transportes-andinos.example')).accessToken;
+    await prisma.vehicle.updateMany({ where: { tenantId: SEED_IDS.tenant, id: { not: SEED_IDS.vehicles.volvo } }, data: { gpsIntegrationId: null, externalGpsId: null, externalGpsProvider: null } });
+    await prisma.vehicle.update({ where: { id: SEED_IDS.vehicles.volvo }, data: { gpsIntegrationId: null } });
     await prisma.gpsIntegration.deleteMany({ where: { tenantId: SEED_IDS.tenant } });
     // Servidor Traccar simulado.
     traccar = createServer((req, res) => {
@@ -406,7 +434,7 @@ describe('integraciones GPS', () => {
         return;
       }
       res.setHeader('Content-Type', 'application/json');
-      if (req.url === '/api/devices') res.end(JSON.stringify([{ id: 7, name: 'Camión Volvo', uniqueId: '357073291234567', positionId: 1 }]));
+      if (req.url === '/api/devices') res.end(JSON.stringify([{ id: 7, name: 'Camión Volvo', uniqueId: '357073291234567', positionId: 1 }, { id: 8, name: 'Hilux rk·tb 21 (Juan)', uniqueId: 'IMEI-HILUX', positionId: 2 }]));
       else if (req.url === '/api/positions')
         res.end(JSON.stringify([{ deviceId: 7, latitude: -33.45, longitude: -70.66, fixTime: new Date().toISOString(), speed: 10, course: 90, attributes: { totalDistance: 312_500_000 } }]));
       else res.writeHead(404).end();
@@ -423,11 +451,20 @@ describe('integraciones GPS', () => {
     assert.match(created.body.webhookUrl, /\/webhooks\/gps\//);
     const test = await api('POST', `/integrations/gps/${created.body.id}/test`, { token: admin });
     assert.equal(test.body.ok, true);
-    assert.equal(test.body.deviceCount, 1);
+    assert.equal(test.body.deviceCount, 2);
     const devices = await api('GET', `/integrations/gps/${created.body.id}/devices`, { token: admin });
     assert.equal(devices.body[0].externalId, '357073291234567');
     // El Volvo del seed tiene ese IMEI con proveedor "traccar".
     assert.equal(devices.body[0].linkedVehicleId, SEED_IDS.vehicles.volvo);
+    // La patente RKTB-21 de la Hilux aparece en el nombre de la unidad: se sugiere y se vincula sola.
+    assert.equal(devices.body[1].suggestedVehicleId, SEED_IDS.vehicles.hilux);
+    const auto = await api('POST', `/integrations/gps/${created.body.id}/auto-link`, { token: admin });
+    assert.equal(auto.status, 200, JSON.stringify(auto.body));
+    assert.deepEqual(auto.body.linked.map((l: any) => [l.vehicleId, l.externalId]), [[SEED_IDS.vehicles.hilux, 'IMEI-HILUX']]);
+    const again = await api('POST', `/integrations/gps/${created.body.id}/auto-link`, { token: admin });
+    assert.equal(again.body.linked.length, 0);
+    // Se deja como estaba para que la suite sea repetible.
+    assert.equal((await api('PUT', `/vehicles/${SEED_IDS.vehicles.hilux}/gps-link`, { token: admin, body: null })).status, 204);
   });
 
   it('webhook genérico: con token válido actualiza la ubicación; con token malo responde 404', async () => {
@@ -445,6 +482,84 @@ describe('integraciones GPS', () => {
     assert.equal(v.lastKnownLatitude, -33.4);
     const bad = await fetch(`${BASE}/webhooks/gps/${created.body.id}/token-malo`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     assert.equal(bad.status, 404);
+  });
+
+  it('alertas de ruta: sin movimiento (se cierra sola al moverse), conductor lejos y movimiento sin ruta', async () => {
+    const monitor = new MovementMonitor(prisma as unknown as PrismaService, { notify: () => undefined });
+    const worker = (await login('conductor1@transportes-andinos.example')).accessToken;
+    await prisma.maintenanceAlert.deleteMany({ where: { tenantId: SEED_IDS.tenant, dedupeKey: { startsWith: 'gps:' } } });
+    await prisma.trip.updateMany({ where: { driverId: SEED_IDS.users.worker1, status: 'IN_PROGRESS' }, data: { status: 'CANCELLED', endedAt: new Date() } });
+    await prisma.trip.updateMany({ where: { vehicleId: { in: [SEED_IDS.vehicles.navara, SEED_IDS.vehicles.volvo] }, status: 'IN_PROGRESS' }, data: { status: 'CANCELLED', endedAt: new Date() } });
+    await prisma.telemetryReading.deleteMany({ where: { vehicleId: { in: [SEED_IDS.vehicles.navara, SEED_IDS.vehicles.volvo] } } });
+    await prisma.maintenanceAlert.updateMany({ where: { vehicleId: SEED_IDS.vehicles.navara, status: { notIn: ['RESOLVED', 'DISMISSED'] } }, data: { status: 'DISMISSED', resolvedAt: new Date() } });
+    await prisma.vehicle.update({ where: { id: SEED_IDS.vehicles.navara }, data: { status: 'OPERATIONAL' } });
+    const reading = (vehicleId: string, at: number, latitude: number, speedKph = 0) =>
+      prisma.telemetryReading.create({ data: { tenantId: SEED_IDS.tenant, vehicleId, provider: 'webhook', latitude, longitude: -70.6, speedKph, recordedAt: new Date(at) } });
+
+    // La Navara (vinculada por webhook en la prueba anterior) reportó hace poco a ~8 km del conductor.
+    const navara = await prisma.vehicle.findUniqueOrThrow({ where: { id: SEED_IDS.vehicles.navara } });
+    await prisma.vehicle.update({ where: { id: navara.id }, data: { lastKnownAt: new Date(Date.now() - 12 * 60_000), lastKnownLatitude: -33.4, lastKnownLongitude: -70.6 } });
+    const odo = navara.currentOdometerKm + 10;
+    const res = await api('POST', '/checklist-submissions', {
+      token: worker,
+      body: {
+        clientSubmissionId: randomUUID(),
+        templateId: SEED_IDS.templates.tenantLightVehicle,
+        templateVersion: 1,
+        vehicleId: navara.id,
+        kind: 'PRE_TRIP',
+        answers: await passingAnswers(worker, odo),
+        start: geo(10),
+        end: geo(2),
+        capturedOffline: false,
+        deviceInfo: { platform: 'test', appVersion: '1.0.0' },
+      },
+    });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const trip = res.body.trip;
+    const start = Date.parse(trip.startedAt);
+    await reading(navara.id, start - 5 * 60_000, -33.4);
+    await reading(navara.id, start + 10 * 60_000, -33.4001, 40); // pico aislado: no es movimiento
+
+    // 40 minutos después del inicio sin moverse: alerta. También avisa que el teléfono estaba lejos.
+    const t1 = new Date(start + 40 * 60_000);
+    // (Puede sumar avisos de rutas de corridas anteriores de esta suite; se revisan las de esta ruta.)
+    await monitor.runOnce(t1, SEED_IDS.tenant);
+    const still = await prisma.maintenanceAlert.findFirstOrThrow({ where: { tenantId: SEED_IDS.tenant, dedupeKey: `gps:trip-still:${trip.id}` } });
+    assert.equal(still.source, 'TELEMETRY');
+    assert.match(still.title, /no se mueve/);
+    assert.ok(await prisma.maintenanceAlert.findFirst({ where: { tenantId: SEED_IDS.tenant, dedupeKey: `gps:far:${trip.id}` } }));
+    assert.equal((await monitor.runOnce(t1, SEED_IDS.tenant)).created, 0, 'idempotente');
+
+    // El camión arranca: la alerta se cierra sola.
+    await reading(navara.id, start + 45 * 60_000, -33.39);
+    const r2 = await monitor.runOnce(new Date(start + 46 * 60_000), SEED_IDS.tenant);
+    assert.equal(r2.resolved, 1);
+    assert.equal((await prisma.maintenanceAlert.findUniqueOrThrow({ where: { id: still.id } })).status, 'RESOLVED');
+    const ended = await api('POST', `/trips/${trip.id}/end`, { token: worker, body: { odometerKm: odo + 30, end: geo(0) } });
+    assert.equal(ended.status, 200, JSON.stringify(ended.body));
+
+    // El Volvo se mueve hace 30 minutos y nadie inició ruta: alerta alta.
+    const now = Date.now();
+    await prisma.vehicle.update({ where: { id: SEED_IDS.vehicles.volvo }, data: { lastKnownAt: new Date(now - 60_000) } });
+    await reading(SEED_IDS.vehicles.volvo, now - 40 * 60_000, -33.5);
+    await reading(SEED_IDS.vehicles.volvo, now - 30 * 60_000, -33.49, 35);
+    await reading(SEED_IDS.vehicles.volvo, now - 29 * 60_000, -33.48, 50);
+    await monitor.runOnce(new Date(now), SEED_IDS.tenant);
+    const moving = await prisma.maintenanceAlert.findFirstOrThrow({ where: { tenantId: SEED_IDS.tenant, vehicleId: SEED_IDS.vehicles.volvo, dedupeKey: { startsWith: 'gps:moving-no-trip:' } } });
+    assert.equal(moving.severity, 'HIGH');
+    assert.equal((await monitor.runOnce(new Date(now), SEED_IDS.tenant)).created, 0, 'un aviso por episodio');
+  });
+
+  it('cada empresa ajusta los umbrales del GPS', async () => {
+    const res = await api('PATCH', '/tenant', { token: admin, body: { gpsRules: { tripNoMovementMinutes: 45, movementSpeedKph: 15 } } });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.settings.gpsRules.tripNoMovementMinutes, 45);
+    assert.equal(res.body.settings.gpsRules.movementSpeedKph, 15);
+    assert.equal(res.body.settings.gpsRules.movementDistanceM, 300);
+    const bad = await api('PATCH', '/tenant', { token: admin, body: { gpsRules: { movementConsecutiveReadings: 0 } } });
+    assert.equal(bad.status, 422);
+    await api('PATCH', '/tenant', { token: admin, body: { gpsRules: { tripNoMovementMinutes: 30, movementSpeedKph: 10 } } });
   });
 
   it('GPSWOX aún no está disponible (501)', async () => {

@@ -19,7 +19,7 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
   // Todas las rutas versionadas bajo /api/v1 (consumidas por la web y las apps móviles).
   app.setGlobalPrefix('api/v1');
-  app.useBodyParser('json', { limit: '2mb' });
+  app.useBodyParser('json', { limit: '2mb', strict: false });
   app.useBodyParser('urlencoded', { extended: false, limit: '64kb' });
   app.set('trust proxy', config.TRUST_PROXY);
   app.disable('x-powered-by');

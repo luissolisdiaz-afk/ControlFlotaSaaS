@@ -61,7 +61,8 @@ Usuarios demo (clave en `SEED_DEFAULT_PASSWORD`): `superadmin@controlflota.examp
 envíos se validan contra la versión que vio el conductor.
 
 **Checklists y viajes**: `POST checklist-submissions` (idempotente por `clientSubmissionId`),
-`GET checklist-submissions`, `GET checklist-submissions/:id`, `POST checklist-submissions/:id/review`,
+`GET checklist-submissions`, `GET checklist-submissions/:id`, `GET checklist-submissions/:id/photos.zip`
+(todas las fotos y la firma en un ZIP, nombradas "03 - Sección - Pregunta.jpg"), `POST checklist-submissions/:id/review`,
 `GET trips`, `POST trips/:id/end`. Un FAIL crítico rechaza el checklist, crea una alerta
 bloqueante y deja el vehículo en `MAINTENANCE_REQUIRED`.
 
@@ -82,7 +83,8 @@ correo y al webhook de la empresa, firmado con `X-ControlFlota-Signature: sha256
 `POST platform/invoices/:id/issue|void|mark-paid|payments`.
 
 **GPS (ADMIN)**: `GET|POST integrations/gps`, `PATCH|DELETE integrations/gps/:id`,
-`POST integrations/gps/:id/test`, `GET integrations/gps/:id/devices`.
+`POST integrations/gps/:id/test`, `GET integrations/gps/:id/devices` (con `suggestedVehicleId` por patente),
+`POST integrations/gps/:id/auto-link`.
 Webhooks entrantes: `POST webhooks/gps/:id/:token` o `POST webhooks/gps/:id` con `Authorization: Bearer <token>`.
 
 **Salud**: `GET health`.
@@ -109,6 +111,31 @@ que registra el conductor.
 | Plaspy | Usuario y API key | Consulta periódica. Unidades de velocidad y kilometraje supuestas (km/h, km): verificar con una cuenta real. |
 | Webhook genérico | Nada | La plataforma hace POST JSON a `webhookUrl` con `{ deviceId \| imei, latitude, longitude, timestamp, speedKph?, headingDeg?, odometerKm?, ignition? }`. Sirve para WOX, Flespi, n8n, etc. |
 | GPSWOX | — | Pendiente hasta que un cliente lo use (responde 501 `provider_not_available`). |
+
+### Vinculación por patente
+
+Cada adaptador entrega el nombre de la unidad (Wialon `nm`, Traccar `name`, Plaspy `name`). La
+patente del vehículo se normaliza (mayúsculas, sin espacios, guiones ni puntos) y se busca dentro
+de ese nombre: "Camión 12 - BB·CL·45" coincide con `BBCL-45`. `GET devices` sugiere el vehículo y
+`POST auto-link` vincula solo las coincidencias únicas; las ambiguas se vinculan a mano. Ya
+vinculado se usa el ID del equipo, así que renombrar la unidad no rompe nada.
+
+### Alertas de ruta con GPS
+
+Un proceso revisa cada minuto la telemetría normalizada (igual para todos los proveedores) y crea
+alertas `TELEMETRY` sin bloquear al conductor:
+
+| Alerta | Cuándo | Se cierra sola |
+| --- | --- | --- |
+| Ruta iniciada y el vehículo no se mueve | Tras el checklist de inicio, el GPS no detecta movimiento en `tripNoMovementMinutes` | Sí, cuando el GPS detecta movimiento |
+| Vehículo en movimiento sin ruta iniciada (alta) | El GPS detecta movimiento y nadie inicia ruta en `movementWithoutTripMinutes` | Sí, cuando se inicia ruta |
+| GPS sin señal al iniciar ruta | Sin lecturas en los `gpsSilentMinutes` previos al inicio | No |
+| Conductor lejos del vehículo | Teléfono a más de `phoneToVehicleMaxM` del GPS al hacer el checklist | No |
+
+"Se movió" = se alejó más de `movementDistanceM` del punto de referencia, o el kilometraje del
+equipo subió `movementOdometerKm`, o `movementConsecutiveReadings` lecturas seguidas superaron
+`movementSpeedKph`. Todo se ajusta por empresa en `PATCH /tenant` → `gpsRules` (0 desactiva una
+alerta). Valores por defecto: 30 min, 15 min, 15 min, 500 m, 300 m, 0,5 km, 10 km/h y 2 lecturas.
 
 Las URLs de proveedores se validan para que no apunten a redes privadas (`ALLOW_PRIVATE_URLS=true`
 solo en desarrollo).

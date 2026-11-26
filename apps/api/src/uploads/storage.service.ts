@@ -58,6 +58,16 @@ export class StorageService {
     return `${env().API_PUBLIC_URL}/api/v1/files/${token}`;
   }
 
+  /** Lee un archivo completo (para empaquetar evidencias en un ZIP). */
+  async read(key: string): Promise<Buffer> {
+    if (env().STORAGE_DRIVER === 's3') {
+      const res = await this.client().send(new GetObjectCommand({ Bucket: env().S3_BUCKET, Key: key }));
+      if (!res.Body) throw new Error(`Archivo vacío: ${key}`);
+      return Buffer.from(await res.Body.transformToByteArray());
+    }
+    return readFile(this.localPath(key));
+  }
+
   /** Verifica un token de URL local y devuelve el archivo (o null si caducó / es inválido). */
   async readSigned(token: string): Promise<{ key: string; body: Buffer } | null> {
     const [k, expRaw, sig] = token.split('.');

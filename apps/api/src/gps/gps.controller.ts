@@ -7,7 +7,11 @@ import { Public, RequirePermission, Roles, TenantUser } from '../common/decorato
 import type { TenantPrincipal } from '../common/principal';
 import { optionalText, parse } from '../common/zod';
 import { verifyWebhookToken } from './credentials';
+import { AlertNotifier } from '../alerts/alert-notifier.service';
+import { AlertsModule } from '../alerts/alerts.controller';
+import { PrismaService } from '../prisma/prisma.service';
 import { GpsService } from './gps.service';
+import { MovementMonitor } from './movement-monitor.service';
 
 const createSchema = z.object({
   provider: z.nativeEnum(GpsProvider),
@@ -58,6 +62,13 @@ export class GpsController {
   devices(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string) {
     return this.gps.devices(user.tenantId, id);
   }
+
+  /** Vincula los equipos cuyo nombre contiene la patente de un único vehículo sin GPS. */
+  @Post(':id/auto-link')
+  @HttpCode(200)
+  autoLink(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string) {
+    return this.gps.autoLinkByPlate(user.tenantId, id);
+  }
 }
 
 @Controller('vehicles')
@@ -103,5 +114,10 @@ export class GpsWebhookController {
   }
 }
 
-@Module({ controllers: [GpsController, VehicleGpsLinkController, GpsWebhookController], providers: [GpsService], exports: [GpsService] })
+@Module({
+  imports: [AlertsModule],
+  controllers: [GpsController, VehicleGpsLinkController, GpsWebhookController],
+  providers: [GpsService, { provide: MovementMonitor, useFactory: (prisma: PrismaService, notifier: AlertNotifier) => new MovementMonitor(prisma, notifier), inject: [PrismaService, AlertNotifier] }],
+  exports: [GpsService],
+})
 export class GpsModule {}

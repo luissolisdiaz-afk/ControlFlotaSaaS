@@ -26,6 +26,20 @@ const settingsSchema = z
         dailyDigest: z.boolean(),
       })
       .strict(),
+    /** Cruce checklist ↔ GPS: plazos en minutos y distancia en metros (0 desactiva la regla). */
+    gpsRules: z
+      .object({
+        tripNoMovementMinutes: z.number().int().min(0).max(720),
+        movementWithoutTripMinutes: z.number().int().min(0).max(720),
+        gpsSilentMinutes: z.number().int().min(0).max(720),
+        phoneToVehicleMaxM: z.number().int().min(0).max(50_000),
+        movementDistanceM: z.number().int().min(20).max(50_000),
+        movementOdometerKm: z.number().min(0.1).max(100),
+        movementSpeedKph: z.number().min(1).max(200),
+        movementConsecutiveReadings: z.number().int().min(1).max(20),
+      })
+      .partial()
+      .strict(),
     /** Webhook de alertas (n8n, Zapier, endpoint propio) para Push / WhatsApp / correo. */
     alertWebhookUrl: z.string().url().startsWith('https://').max(500).nullable(),
   })

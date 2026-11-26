@@ -4,7 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { notFound } from '../common/api-error';
 import { assertPublicUrl } from '../common/safe-url';
 import type { Permission } from '../common/principal';
-import { serializeTenant } from '../common/serialize';
+import { gpsRulesOf, serializeTenant, type GpsRules } from '../common/serialize';
 import { MailService } from '../mail/mail.service';
 import { BillingService } from '../platform/billing.service';
 import { env } from '../config/env';
@@ -21,6 +21,7 @@ export interface TenantSettingsInput {
   vehicleIdentifierLabel?: string;
   subadminPermissions?: Permission[];
   notifications?: { criticalEmail: boolean; recipients: string[]; documentExpiryDays: number; dailyDigest: boolean };
+  gpsRules?: Partial<GpsRules>;
   alertWebhookUrl?: string | null;
 }
 
@@ -55,15 +56,16 @@ export class TenantService implements OnModuleInit, OnApplicationShutdown {
     return serializeTenant(tenant, { monthlyFee: Number(subtotal), currency });
   }
 
-  async update(tenantId: string, { subadminPermissions, notifications, ...input }: TenantSettingsInput) {
+  async update(tenantId: string, { subadminPermissions, notifications, gpsRules, ...input }: TenantSettingsInput) {
     const current = await this.prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { settings: true } });
     const data: Prisma.TenantUpdateInput = { ...input };
     if (input.alertWebhookUrl) await assertPublicUrl(input.alertWebhookUrl);
-    if (subadminPermissions || notifications) {
+    if (subadminPermissions || notifications || gpsRules) {
       data.settings = {
         ...((current.settings as object) ?? {}),
         ...(subadminPermissions ? { subadminPermissions: [...new Set(subadminPermissions)] } : {}),
         ...(notifications ? { notifications } : {}),
+        ...(gpsRules ? { gpsRules: { ...gpsRulesOf(current.settings), ...gpsRules } } : {}),
       };
     }
     await this.prisma.tenant.update({ where: { id: tenantId }, data });
