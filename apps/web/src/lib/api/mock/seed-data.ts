@@ -34,7 +34,7 @@ export interface MockUser extends User {
 }
 
 export interface MockDb {
-  version: 7;
+  version: 8;
   tenants: Tenant[];
   users: MockUser[];
   vehicles: Vehicle[];
@@ -49,6 +49,9 @@ export interface MockDb {
   /** Archivos subidos en modo mock (data URLs). */
   files: Record<string, string>;
   plans: Plan[];
+  /** Configuración de la plataforma; las claves quedan solo en el mock (la API nunca las devuelve). */
+  smtp: (Omit<import('../types').SmtpSettings, 'hasPassword'> & { password: string | null }) | null;
+  whatsapp: (Omit<import('../types').WhatsappSettings, 'hasApiKey'> & { apiKey: string | null }) | null;
   invoices: Invoice[];
   gpsIntegrations: (GpsIntegration & { tenantId: string })[];
   /** Equipos que "reporta" cada proveedor, por id de integración. */
@@ -921,7 +924,7 @@ export function createSeedDb(): MockDb {
   for (const u of users) emailPreferences[u.id] = { PRODUCT_UPDATES: true, MARKETING: false, ACTIVITY_DIGEST: true };
 
   return {
-    version: 7,
+    version: 8,
     tenants,
     users,
     vehicles,
@@ -935,6 +938,8 @@ export function createSeedDb(): MockDb {
     cookieConsents: [],
     files: {},
     plans,
+    smtp: { enabled: true, host: 'smtp.controlflota.example', port: 587, security: 'STARTTLS', username: 'notificaciones@controlflota.example', password: 'demo-secret', fromEmail: 'notificaciones@controlflota.example', fromName: 'Control Flota', replyTo: 'soporte@controlflota.example' },
+    whatsapp: null,
     invoices,
     gpsIntegrations,
     gpsDevices,

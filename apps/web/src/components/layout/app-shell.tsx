@@ -1,4 +1,4 @@
-import { AlertTriangle, Building2, ClipboardCheck, ClipboardList, FileSearch, Gauge, History, LogOut, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Truck, UserCog, Users, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Building2, ClipboardCheck, ClipboardList, FileSearch, Gauge, History, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Truck, UserCog, Users, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useLocation } from 'react-router';
@@ -26,6 +26,7 @@ const NAV: NavItem[] = [
   { to: '/platform/tenants', label: 'nav.tenants', icon: Building2, roles: ['SUPERADMIN'] },
   { to: '/platform/billing', label: 'nav.billing', icon: Receipt, roles: ['SUPERADMIN'] },
   { to: '/platform/templates', label: 'nav.globalTemplates', icon: ClipboardList, roles: ['SUPERADMIN'] },
+  { to: '/platform/settings', label: 'nav.messaging', icon: Mail, roles: ['SUPERADMIN'] },
   { to: '/company', label: 'nav.dashboard', icon: Gauge, roles: ['ADMIN', 'SUBADMIN'], end: true, permission: 'dashboard.view' },
   { to: '/company/alerts', label: 'nav.alerts', icon: AlertTriangle, roles: ['ADMIN', 'SUBADMIN'], permission: 'alerts.manage' },
   { to: '/company/fleet', label: 'nav.fleet', icon: Truck, roles: ['ADMIN', 'SUBADMIN'] },

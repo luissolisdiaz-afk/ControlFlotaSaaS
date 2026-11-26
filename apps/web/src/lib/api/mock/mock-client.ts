@@ -55,8 +55,8 @@ export class MockApiClient implements ApiClient {
   private async load(): Promise<MockDb> {
     if (!this.db) {
       const stored = await kv.get<MockDb>(DB_KEY);
-      this.db = stored?.version === 7 ? stored : createSeedDb();
-      if (!stored || stored.version !== 7) await this.persist();
+      this.db = stored?.version === 8 ? stored : createSeedDb();
+      if (!stored || stored.version !== 8) await this.persist();
     }
     return this.db;
   }
@@ -344,6 +344,52 @@ export class MockApiClient implements ApiClient {
     return this.usage(db, t);
   };
 
+  getSmtpSettings: ApiClient['getSmtpSettings'] = async () => {
+    const { db } = await this.me('SUPERADMIN');
+    if (!db.smtp) return null;
+    const { password, ...rest } = db.smtp;
+    return { ...clone(rest), hasPassword: !!password };
+  };
+  saveSmtpSettings: ApiClient['saveSmtpSettings'] = async ({ password, ...input }) => {
+    const { db } = await this.me('SUPERADMIN');
+    if (!input.host.trim() || !input.fromEmail.includes('@') || !(input.port > 0 && input.port < 65536)) throw new ApiError('validation_error', 400);
+    db.smtp = {
+      ...input,
+      host: input.host.trim(),
+      username: input.username?.trim() || null,
+      replyTo: input.replyTo?.trim() || null,
+      password: password === undefined ? (db.smtp?.password ?? null) : password,
+    };
+    await this.persist();
+    return (await this.getSmtpSettings())!;
+  };
+  testSmtp: ApiClient['testSmtp'] = async (to) => {
+    const { db } = await this.me('SUPERADMIN');
+    if (!db.smtp) throw new ApiError('smtp_not_configured', 409);
+    if (!to.includes('@')) throw new ApiError('validation_error', 400);
+    // Modo demo: no envía nada. Un host con "fail" simula el error del servidor
+    if (db.smtp.host.includes('fail')) throw new ApiError('smtp_error', 502, '535 5.7.8 Authentication failed');
+    return { ok: true };
+  };
+  getWhatsappSettings: ApiClient['getWhatsappSettings'] = async () => {
+    const { db } = await this.me('SUPERADMIN');
+    if (!db.whatsapp) return null;
+    const { apiKey, ...rest } = db.whatsapp;
+    return { ...clone(rest), hasApiKey: !!apiKey };
+  };
+  saveWhatsappSettings: ApiClient['saveWhatsappSettings'] = async ({ apiKey, ...input }) => {
+    const { db } = await this.me('SUPERADMIN');
+    if (!input.baseUrl.startsWith('https://') || !input.instance.trim()) throw new ApiError('validation_error', 400);
+    db.whatsapp = { ...input, instance: input.instance.trim(), apiKey: apiKey?.trim() || db.whatsapp?.apiKey || null };
+    await this.persist();
+    return (await this.getWhatsappSettings())!;
+  };
+  testWhatsapp: ApiClient['testWhatsapp'] = async () => {
+    const { db } = await this.me('SUPERADMIN');
+    if (!db.whatsapp?.apiKey) throw new ApiError('whatsapp_not_configured', 409);
+    return { ok: true, state: 'open' };
+  };
+
   listPlans: ApiClient['listPlans'] = async () => {
     const { db } = await this.me('SUPERADMIN');
     return clone(db.plans.filter((p) => p.isActive));
@@ -432,7 +478,11 @@ export class MockApiClient implements ApiClient {
     const t = this.tenantOf(db, user);
     Object.assign(t, input);
     if (subadminPermissions) t.settings = { ...t.settings, subadminPermissions };
-    if (notifications) t.settings = { ...t.settings, notifications };
+    if (notifications) {
+      const nums = notifications.whatsappNumbers ?? [];
+      if (nums.length > 10 || nums.some((n) => !/^\+[0-9]{8,15}$/.test(n))) throw new ApiError('validation_error', 400, undefined, { field: 'whatsappNumbers' });
+      t.settings = { ...t.settings, notifications: { ...t.settings.notifications, ...notifications } };
+    }
     if (gpsRules) {
       for (const [k, v] of Object.entries(gpsRules)) if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new ApiError('validation_error', 400, undefined, { field: k });
       t.settings = { ...t.settings, gpsRules: { ...DEFAULT_GPS_RULES, ...t.settings.gpsRules, ...gpsRules } };

@@ -165,6 +165,7 @@ const pt: Messages = {
     history: 'Meu histórico',
     preferences: 'Preferências',
     billing: 'Faturamento',
+    messaging: 'E-mail e WhatsApp',
     integrations: 'Integrações GPS',
   },
   auth: {

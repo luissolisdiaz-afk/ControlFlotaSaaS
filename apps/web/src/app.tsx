@@ -18,6 +18,7 @@ const named = <T extends Record<string, unknown>, K extends keyof T>(loader: () 
 const PlatformDashboardPage = named(() => import('@/pages/platform/platform-dashboard-page'), 'PlatformDashboardPage');
 const TenantsPage = named(() => import('@/pages/platform/tenants-page'), 'TenantsPage');
 const BillingPage = named(() => import('@/pages/platform/billing-page'), 'BillingPage');
+const PlatformSettingsPage = named(() => import('@/pages/platform/platform-settings-page'), 'PlatformSettingsPage');
 const TemplatesPage = lazy(async () => ({ default: (await import('@/pages/company/templates-page')).TemplatesPage }));
 const TemplateBuilderPage = lazy(async () => ({ default: (await import('@/pages/company/template-builder-page')).TemplateBuilderPage }));
 const CompanyDashboardPage = named(() => import('@/pages/company/company-dashboard-page'), 'CompanyDashboardPage');
@@ -67,6 +68,7 @@ export function App() {
                   <Route path="/platform" element={guard(['SUPERADMIN'], <PlatformDashboardPage />)} />
                   <Route path="/platform/tenants" element={guard(['SUPERADMIN'], <TenantsPage />)} />
                   <Route path="/platform/billing" element={guard(['SUPERADMIN'], <BillingPage />)} />
+                  <Route path="/platform/settings" element={guard(['SUPERADMIN'], <PlatformSettingsPage />)} />
                   <Route path="/platform/templates" element={guard(['SUPERADMIN'], <TemplatesPage scope="global" />)} />
                   <Route path="/platform/templates/:id" element={guard(['SUPERADMIN'], <TemplateBuilderPage scope="global" />)} />
                   <Route path="/company" element={guard(company, <CompanyDashboardPage />)} />

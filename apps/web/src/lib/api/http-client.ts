@@ -158,6 +158,12 @@ export class HttpApiClient implements ApiClient {
   getPlatformMetrics: ApiClient['getPlatformMetrics'] = () => this.get('/platform/metrics');
   listTenants: ApiClient['listTenants'] = () => this.get('/platform/tenants');
   listPlans: ApiClient['listPlans'] = () => this.get('/platform/plans');
+  getSmtpSettings: ApiClient['getSmtpSettings'] = () => this.get('/platform/settings/smtp');
+  saveSmtpSettings: ApiClient['saveSmtpSettings'] = (input) => this.put('/platform/settings/smtp', input);
+  testSmtp: ApiClient['testSmtp'] = (to) => this.post('/platform/settings/smtp/test', { to });
+  getWhatsappSettings: ApiClient['getWhatsappSettings'] = () => this.get('/platform/settings/whatsapp');
+  saveWhatsappSettings: ApiClient['saveWhatsappSettings'] = (input) => this.put('/platform/settings/whatsapp', input);
+  testWhatsapp: ApiClient['testWhatsapp'] = (to) => this.post('/platform/settings/whatsapp/test', to ? { to } : {});
   getBillingSummary: ApiClient['getBillingSummary'] = () => this.get('/platform/billing/summary');
   listInvoices: ApiClient['listInvoices'] = (filter = {}) => {
     const q = new URLSearchParams();
