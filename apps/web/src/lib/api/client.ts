@@ -46,6 +46,8 @@ import type {
   Page,
   PlatformMetrics,
   SubadminPermission,
+  Substitution,
+  AuditLogEntry,
   Tenant,
   TenantStatus,
   TenantWithUsage,
@@ -109,8 +111,19 @@ export interface UserInput {
   driverLicenseExpiresAt?: string | null;
   /** Solo SUBADMIN. null = permisos por defecto de la empresa. */
   permissions?: SubadminPermission[] | null;
-  /** Solo SUBADMIN. null = todos los vehículos. */
+  /** Solo SUBADMIN. null = todos los vehículos (incluidos los futuros). */
   vehicleScope?: UUID[] | null;
+  /** Solo SUBADMIN. null = todos los conductores (incluidos los futuros). */
+  driverScope?: UUID[] | null;
+}
+
+export interface SubstitutionInput {
+  absentId: UUID;
+  substituteId: UUID;
+  /** YYYY-MM-DD, inclusive, en la zona horaria de la empresa. */
+  startsOn: string;
+  endsOn: string;
+  reason?: string | null;
 }
 
 export interface GpsIntegrationInput {
@@ -287,10 +300,19 @@ export interface ApiClient {
 
   /** GET /users */
   listUsers(): Promise<User[]>;
-  /** POST /users */
+  /** POST /users (solo ADMIN) */
   createUser(input: UserInput): Promise<User>;
   /** PATCH /users/:id */
   updateUser(id: UUID, patch: Partial<UserInput> & { isActive?: boolean }): Promise<User>;
+
+  /** GET /substitutions (solo ADMIN): modo vacaciones */
+  listSubstitutions(): Promise<Substitution[]>;
+  /** POST /substitutions (solo ADMIN) */
+  createSubstitution(input: SubstitutionInput): Promise<Substitution>;
+  /** POST /substitutions/:id/cancel (solo ADMIN): cancela uno programado o termina antes uno en curso */
+  cancelSubstitution(id: UUID): Promise<Substitution>;
+  /** GET /audit-logs (solo ADMIN) */
+  listAuditLogs(filter?: { entityType?: string; entityId?: UUID; limit?: number }): Promise<AuditLogEntry[]>;
 
   /** GET /vehicles */
   listVehicles(): Promise<Vehicle[]>;

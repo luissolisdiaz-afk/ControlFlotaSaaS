@@ -65,7 +65,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (permission: SubadminPermission) => {
       if (!session) return false;
       if (session.user.role === 'ADMIN') return true;
-      if (session.user.role === 'SUBADMIN') return (session.user.permissions ?? session.tenant?.settings.subadminPermissions ?? []).includes(permission);
+      if (session.user.role === 'SUBADMIN') {
+        // Efectivos según la API (incluye lo heredado en modo vacaciones).
+        const effective = session.access?.permissions ?? session.user.permissions ?? session.tenant?.settings.subadminPermissions ?? [];
+        return effective.includes(permission);
+      }
       return false;
     },
     [session],

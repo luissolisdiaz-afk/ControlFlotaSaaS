@@ -169,7 +169,8 @@ export function FleetPage() {
         title={t('fleet.title')}
         subtitle={t('fleet.subtitle')}
         actions={
-          canWrite ? (
+          // Dar de alta vehículos es exclusivo del Admin de la empresa.
+          isAdmin ? (
             <Button onClick={() => open('new')}>
               <Plus aria-hidden="true" />
               {t('fleet.newVehicle')}

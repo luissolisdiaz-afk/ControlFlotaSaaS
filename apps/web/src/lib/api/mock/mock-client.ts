@@ -3,9 +3,13 @@ import { evaluateSubmission, validateAnswers } from '@/lib/checklist/rules';
 import { kv } from '@/lib/storage';
 import { createZip } from '@/lib/zip';
 import { ApiError, NetworkError, type ApiClient } from '../client';
-import { DEFAULT_GPS_RULES } from '../types';
+import { DEFAULT_GPS_RULES, SUBADMIN_PERMISSIONS } from '../types';
 import type {
+  AuditLogEntry,
   AuthSession,
+  EffectiveAccess,
+  Substitution,
+  SubstitutionStatus,
   ChecklistTemplate,
   EmailCategory,
   GpsAutoLinkResult,
@@ -21,7 +25,7 @@ import type {
   Vehicle,
 } from '../types';
 import { MockExpenses } from './expenses-mock';
-import { CURRENT_LEGAL_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockUser } from './seed-data';
+import { CURRENT_LEGAL_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockSubstitution, type MockUser } from './seed-data';
 
 const DB_KEY = 'cf_mock_db';
 const SESSION_KEY = 'cf_mock_session';
@@ -107,6 +111,69 @@ export class MockApiClient implements ApiClient {
       user: publicUser(user),
       tenant: user.tenantId ? clone(this.tenantOf(db, user)) : null,
       pendingLegal: this.pendingLegal(db, user.id),
+      access: this.accessOf(db, user),
+    };
+  }
+  /** Fecha local de hoy (YYYY-MM-DD) en la zona horaria de la empresa. */
+  private todayOf(db: MockDb, tenantId: string): string {
+    const tz = db.tenants.find((t) => t.id === tenantId)?.timezone ?? 'UTC';
+    return new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+  }
+  private substitutionStatus(s: MockSubstitution, today: string): SubstitutionStatus {
+    if (s.cancelledAt) return 'CANCELLED';
+    if (s.startsOn > today) return 'SCHEDULED';
+    if (s.endsOn < today) return 'FINISHED';
+    return 'ACTIVE';
+  }
+  /**
+   * Permisos y alcance efectivos, igual que la API: el supervisor suma lo del titular al que
+   * reemplaza hoy (modo vacaciones). Al terminar el periodo deja de aplicar solo.
+   */
+  private accessOf(db: MockDb, user: MockUser): EffectiveAccess {
+    if (user.role !== 'SUBADMIN' || !user.tenantId) {
+      return { permissions: user.role === 'ADMIN' ? [...SUBADMIN_PERMISSIONS] : [], vehicleScope: null, driverScope: null, coveringFor: [] };
+    }
+    const defaults = this.tenantOf(db, user).settings.subadminPermissions ?? [];
+    const today = this.todayOf(db, user.tenantId);
+    const covering = db.substitutions
+      .filter((s) => s.tenantId === user.tenantId && s.substituteId === user.id && this.substitutionStatus(s, today) === 'ACTIVE')
+      .map((s) => ({ s, absent: db.users.find((u) => u.id === s.absentId && u.isActive && u.role === 'SUBADMIN') }))
+      .filter((x): x is { s: MockSubstitution; absent: MockUser } => !!x.absent);
+    const owners = [user, ...covering.map((c) => c.absent)];
+    const merge = (scopes: (string[] | null)[]) => (scopes.some((x) => x === null) ? null : [...new Set(scopes.flat() as string[])]);
+    return {
+      permissions: [...new Set(owners.flatMap((o) => o.permissions ?? defaults))],
+      vehicleScope: merge(owners.map((o) => o.vehicleScope)),
+      driverScope: merge(owners.map((o) => o.driverScope ?? null)),
+      coveringFor: covering.map(({ s, absent }) => ({ substitutionId: s.id, userId: absent.id, name: `${absent.firstName} ${absent.lastName}`, endsOn: s.endsOn })),
+    };
+  }
+  private canSeeDriver(db: MockDb, user: MockUser, driverId: string): boolean {
+    const scope = this.accessOf(db, user).driverScope;
+    return !scope || scope.includes(driverId);
+  }
+  private audit(db: MockDb, user: MockUser, entry: Pick<AuditLogEntry, 'action' | 'entityType' | 'entityId' | 'data'>): void {
+    db.auditLogs.unshift({ ...entry, id: uuid(), tenantId: user.tenantId!, actorId: user.id, actorName: `${user.firstName} ${user.lastName}`, createdAt: now() });
+  }
+  private publicSubstitution(db: MockDb, s: MockSubstitution): Substitution {
+    const nameOf = (id: string | null) => {
+      const u = id ? db.users.find((x) => x.id === id) : undefined;
+      return u ? `${u.firstName} ${u.lastName}` : null;
+    };
+    return {
+      id: s.id,
+      absentId: s.absentId,
+      absentName: nameOf(s.absentId) ?? '—',
+      substituteId: s.substituteId,
+      substituteName: nameOf(s.substituteId) ?? '—',
+      startsOn: s.startsOn,
+      endsOn: s.endsOn,
+      reason: s.reason,
+      status: this.substitutionStatus(s, this.todayOf(db, s.tenantId)),
+      createdByName: nameOf(s.createdById),
+      createdAt: s.createdAt,
+      cancelledAt: s.cancelledAt,
+      cancelledByName: nameOf(s.cancelledById),
     };
   }
   private usage(db: MockDb, t: Tenant): TenantWithUsage {
@@ -128,14 +195,11 @@ export class MockApiClient implements ApiClient {
   }
   /** Vehículos que el usuario puede ver: los de su empresa y, si es supervisor con alcance, solo esos. */
   private visibleVehicleIds(db: MockDb, user: MockUser): Set<string> {
-    return new Set(
-      db.vehicles
-        .filter((v) => v.tenantId === user.tenantId && (user.role !== 'SUBADMIN' || !user.vehicleScope || user.vehicleScope.includes(v.id)))
-        .map((v) => v.id),
-    );
+    const scope = this.accessOf(db, user).vehicleScope;
+    return new Set(db.vehicles.filter((v) => v.tenantId === user.tenantId && (!scope || scope.includes(v.id))).map((v) => v.id));
   }
   private permissionsOf(db: MockDb, user: MockUser): SubadminPermission[] {
-    return user.permissions ?? this.tenantOf(db, user).settings.subadminPermissions ?? [];
+    return this.accessOf(db, user).permissions;
   }
   /** Los Admin pueden todo; los supervisores solo lo que les dieron. */
   private requirePermission(db: MockDb, user: MockUser, p: SubadminPermission): void {
@@ -328,6 +392,7 @@ export class MockApiClient implements ApiClient {
       password: MOCK_PASSWORD,
       permissions: null,
       vehicleScope: null,
+      driverScope: null,
     });
     await this.persist();
     return this.usage(db, tenant);
@@ -518,12 +583,12 @@ export class MockApiClient implements ApiClient {
 
   listUsers: ApiClient['listUsers'] = async () => {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN');
-    return db.users.filter((u) => u.tenantId === user.tenantId).map(publicUser);
+    // El supervisor ve al equipo de gestión y solo los conductores de su alcance.
+    return db.users.filter((u) => u.tenantId === user.tenantId && (u.role !== 'WORKER' || this.canSeeDriver(db, user, u.id))).map(publicUser);
   };
   createUser: ApiClient['createUser'] = async (input) => {
-    const { db, user } = await this.me('ADMIN', 'SUBADMIN');
-    this.requirePermission(db, user, 'users.write');
-    if (user.role === 'SUBADMIN' && input.role !== 'WORKER') throw new ApiError('forbidden', 403);
+    // Altas de usuarios: exclusivas del Admin de la empresa.
+    const { db, user } = await this.me('ADMIN');
     const tenant = this.tenantOf(db, user);
     const email = input.email.trim().toLowerCase();
     if (db.users.some((u) => u.email === email)) throw new ApiError('email_taken', 409);
@@ -546,9 +611,11 @@ export class MockApiClient implements ApiClient {
       createdAt: now(),
       password: MOCK_PASSWORD,
       permissions: input.role === 'SUBADMIN' ? (input.permissions ?? null) : null,
-      vehicleScope: input.role === 'SUBADMIN' ? (input.vehicleScope?.length ? input.vehicleScope : null) : null,
+      vehicleScope: input.role === 'SUBADMIN' ? (input.vehicleScope ?? null) : null,
+      driverScope: input.role === 'SUBADMIN' ? (input.driverScope ?? null) : null,
     };
     db.users.push(created);
+    this.audit(db, user, { action: 'user.created', entityType: 'user', entityId: created.id, data: { name: `${created.firstName} ${created.lastName}`, role: created.role } });
     db.emailPreferences[created.id] = { PRODUCT_UPDATES: true, MARKETING: false, ACTIVITY_DIGEST: true };
     await this.persist();
     return publicUser(created);
@@ -557,14 +624,107 @@ export class MockApiClient implements ApiClient {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN');
     const target = db.users.find((u) => u.id === id && u.tenantId === user.tenantId);
     if (!target) throw new ApiError('not_found', 404);
-    if (target.role === 'ADMIN' || (user.role === 'SUBADMIN' && target.role !== 'WORKER')) throw new ApiError('forbidden', 403);
+    if (target.role === 'ADMIN') throw new ApiError('forbidden', 403);
+    if (user.role === 'SUBADMIN') {
+      // El supervisor solo edita datos de sus conductores: no cambia roles, alcance ni activa/desactiva.
+      this.requirePermission(db, user, 'users.write');
+      if (target.role !== 'WORKER' || !this.canSeeDriver(db, user, target.id)) throw new ApiError('not_found', 404);
+      if ((patch.role && patch.role !== 'WORKER') || patch.isActive !== undefined) throw new ApiError('forbidden', 403);
+      if (patch.permissions !== undefined || patch.vehicleScope !== undefined || patch.driverScope !== undefined) throw new ApiError('forbidden', 403);
+    }
+    const before = { permissions: target.permissions, vehicleScope: target.vehicleScope, driverScope: target.driverScope };
     Object.assign(target, patch, patch.email ? { email: patch.email.trim().toLowerCase() } : {});
     if (target.role !== 'SUBADMIN') {
       target.permissions = null;
       target.vehicleScope = null;
-    } else if (patch.vehicleScope && !patch.vehicleScope.length) target.vehicleScope = null;
+      target.driverScope = null;
+    } else {
+      const changedBefore: Record<string, unknown> = {};
+      const changedAfter: Record<string, unknown> = {};
+      for (const k of ['permissions', 'vehicleScope', 'driverScope'] as const) {
+        if (patch[k] === undefined || JSON.stringify(before[k] ?? null) === JSON.stringify(patch[k] ?? null)) continue;
+        changedBefore[k] = before[k] ?? null;
+        changedAfter[k] = patch[k] ?? null;
+      }
+      if (Object.keys(changedAfter).length) {
+        this.audit(db, user, { action: 'user.scope_changed', entityType: 'user', entityId: target.id, data: { name: `${target.firstName} ${target.lastName}`, before: changedBefore, after: changedAfter } });
+      }
+    }
     await this.persist();
     return publicUser(target);
+  };
+
+  // --- Modo vacaciones y auditoría (solo Admin) ----------------------------------------------
+  listSubstitutions: ApiClient['listSubstitutions'] = async () => {
+    const { db, user } = await this.me('ADMIN');
+    return db.substitutions
+      .filter((s) => s.tenantId === user.tenantId)
+      .sort((a, b) => b.startsOn.localeCompare(a.startsOn) || b.createdAt.localeCompare(a.createdAt))
+      .map((s) => this.publicSubstitution(db, s));
+  };
+  createSubstitution: ApiClient['createSubstitution'] = async (input) => {
+    const { db, user } = await this.me('ADMIN');
+    if (input.absentId === input.substituteId) throw new ApiError('substitute_same_as_absent', 422);
+    if (input.endsOn < input.startsOn) throw new ApiError('substitution_invalid_dates', 422);
+    if ((Date.parse(input.endsOn) - Date.parse(input.startsOn)) / 86_400_000 > 366) throw new ApiError('substitution_too_long', 422);
+    const today = this.todayOf(db, user.tenantId!);
+    if (input.endsOn < today) throw new ApiError('substitution_in_past', 422);
+    const pair = [input.absentId, input.substituteId].map((id) => db.users.find((u) => u.id === id && u.tenantId === user.tenantId));
+    if (pair.some((u) => !u)) throw new ApiError('not_found', 404);
+    if (pair.some((u) => u!.role !== 'SUBADMIN' || !u!.isActive)) throw new ApiError('substitution_requires_supervisors', 422);
+    const overlaps = (absentId: string) =>
+      db.substitutions.some((s) => s.tenantId === user.tenantId && s.absentId === absentId && !s.cancelledAt && s.startsOn <= input.endsOn && s.endsOn >= input.startsOn);
+    if (overlaps(input.absentId)) throw new ApiError('substitution_overlap', 409);
+    if (overlaps(input.substituteId)) throw new ApiError('substitute_on_vacation', 409);
+    const s: MockSubstitution = {
+      id: uuid(),
+      tenantId: user.tenantId!,
+      absentId: input.absentId,
+      substituteId: input.substituteId,
+      startsOn: input.startsOn,
+      endsOn: input.endsOn,
+      reason: input.reason?.trim() || null,
+      createdById: user.id,
+      createdAt: now(),
+      cancelledAt: null,
+      cancelledById: null,
+    };
+    db.substitutions.push(s);
+    const out = this.publicSubstitution(db, s);
+    this.audit(db, user, {
+      action: 'substitution.created',
+      entityType: 'substitution',
+      entityId: s.id,
+      data: { absentName: out.absentName, substituteName: out.substituteName, startsOn: s.startsOn, endsOn: s.endsOn, reason: s.reason },
+    });
+    await this.persist();
+    return out;
+  };
+  cancelSubstitution: ApiClient['cancelSubstitution'] = async (id) => {
+    const { db, user } = await this.me('ADMIN');
+    const s = db.substitutions.find((x) => x.id === id && x.tenantId === user.tenantId);
+    if (!s) throw new ApiError('not_found', 404);
+    const status = this.substitutionStatus(s, this.todayOf(db, s.tenantId));
+    if (status === 'CANCELLED' || status === 'FINISHED') throw new ApiError('substitution_closed', 409);
+    s.cancelledAt = now();
+    s.cancelledById = user.id;
+    const out = this.publicSubstitution(db, s);
+    this.audit(db, user, {
+      action: status === 'ACTIVE' ? 'substitution.ended_early' : 'substitution.cancelled',
+      entityType: 'substitution',
+      entityId: s.id,
+      data: { absentName: out.absentName, substituteName: out.substituteName, startsOn: s.startsOn, endsOn: s.endsOn },
+    });
+    await this.persist();
+    return out;
+  };
+  listAuditLogs: ApiClient['listAuditLogs'] = async (filter = {}) => {
+    const { db, user } = await this.me('ADMIN');
+    return clone(
+      db.auditLogs
+        .filter((l) => l.tenantId === user.tenantId && (!filter.entityType || l.entityType === filter.entityType) && (!filter.entityId || l.entityId === filter.entityId))
+        .slice(0, filter.limit ?? 100),
+    ).map(({ tenantId: _t, ...rest }) => rest);
   };
 
   listVehicles: ApiClient['listVehicles'] = async () => {
@@ -573,8 +733,8 @@ export class MockApiClient implements ApiClient {
     return clone(db.vehicles.filter((v) => ids.has(v.id) && !v.archivedAt));
   };
   createVehicle: ApiClient['createVehicle'] = async ({ documents = [], ...input }) => {
-    const { db, user } = await this.me('ADMIN', 'SUBADMIN');
-    this.requirePermission(db, user, 'vehicles.write');
+    // Altas de vehículos: exclusivas del Admin de la empresa.
+    const { db, user } = await this.me('ADMIN');
     const tenant = this.tenantOf(db, user);
     const identifier = input.identifier.trim().toUpperCase();
     if (db.vehicles.some((v) => v.tenantId === tenant.id && v.identifier === identifier && !v.archivedAt)) throw new ApiError('identifier_taken', 409);
@@ -812,7 +972,7 @@ export class MockApiClient implements ApiClient {
     this.requirePermission(db, user, 'assignments.write');
     this.vehicleOf(db, user, vehicleId);
     const driver = db.users.find((u) => u.id === driverId && u.tenantId === user.tenantId && u.role === 'WORKER');
-    if (!driver) throw new ApiError('not_found', 404);
+    if (!driver || !this.canSeeDriver(db, user, driver.id)) throw new ApiError('not_found', 404);
     if (db.assignments.some((a) => a.vehicleId === vehicleId && a.driverId === driverId && !a.unassignedAt)) throw new ApiError('already_assigned', 409);
     const a = { id: uuid(), vehicleId, driverId, shiftLabel: shiftLabel?.trim() || null, notes: null, assignedAt: now(), unassignedAt: null };
     db.assignments.push(a);
@@ -951,7 +1111,7 @@ export class MockApiClient implements ApiClient {
         .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt)),
       expiringLicenses: db.users
         .filter((u) => u.tenantId === tenant.id && u.role === 'WORKER' && u.driverLicenseExpiresAt && Date.parse(u.driverLicenseExpiresAt) <= in30)
-        .filter((u) => user.role !== 'SUBADMIN' || !user.vehicleScope || db.assignments.some((a) => a.driverId === u.id && !a.unassignedAt && ids.has(a.vehicleId)))
+        .filter((u) => this.canSeeDriver(db, user, u.id))
         .map((u) => ({ driverId: u.id, name: `${u.firstName} ${u.lastName}`, expiresAt: u.driverLicenseExpiresAt! })),
       tripStartsToday: db.trips
         .filter((t) => ids.has(t.vehicleId) && isToday(t.startedAt))

@@ -9,7 +9,8 @@ import {
   SKIP_LEGAL,
   type RequestWithPrincipal,
 } from '../common/decorators';
-import { permissionsFor, vehicleScopeFor, type Permission, type Principal } from '../common/principal';
+import type { Permission, Principal } from '../common/principal';
+import { ScopeService } from '../supervisors/scope.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { LegalService } from '../legal/legal.service';
 import { TokenService } from './token.service';
@@ -35,6 +36,7 @@ export class AuthGuard implements CanActivate {
     private readonly tokens: TokenService,
     private readonly prisma: PrismaService,
     private readonly legal: LegalService,
+    private readonly scope: ScopeService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -81,7 +83,16 @@ export class AuthGuard implements CanActivate {
     const claims = await this.tokens.verifyAccess(token);
     const user = await this.prisma.user.findUnique({
       where: { id: claims.sub },
-      select: { id: true, role: true, tenantId: true, isActive: true, permissions: true, vehicleScope: true, tenant: { select: { status: true, settings: true } } },
+      select: {
+        id: true,
+        role: true,
+        tenantId: true,
+        isActive: true,
+        permissions: true,
+        vehicleScope: true,
+        driverScope: true,
+        tenant: { select: { status: true, settings: true, timezone: true } },
+      },
     });
     if (!user || !user.isActive) throw new ApiError('unauthorized', 401);
     return {
@@ -89,8 +100,7 @@ export class AuthGuard implements CanActivate {
       role: user.role,
       tenantId: user.tenantId,
       tenantStatus: user.tenant?.status ?? null,
-      permissions: permissionsFor(user.role, user.tenant?.settings, user.permissions),
-      vehicleScope: vehicleScopeFor(user.role, user.vehicleScope),
+      ...(await this.scope.resolve(user)),
     };
   }
 }

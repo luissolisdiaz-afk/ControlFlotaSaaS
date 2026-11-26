@@ -64,22 +64,26 @@ export function CompanyDashboardPage() {
       attention.push({ key: `l-${l.driverId}`, tone: 'warn', text: t('attention.license', { name: l.name, count: daysUntil(l.expiresAt) }), to: '/company/users', action: t('attention.update') });
     }
   }
-  const myPerms = session.user.permissions ?? session.tenant?.settings.subadminPermissions ?? [];
+  // Efectivos (incluye lo heredado si hoy reemplaza a otro supervisor).
+  const myPerms = session.access?.permissions ?? session.user.permissions ?? session.tenant?.settings.subadminPermissions ?? [];
+  const myVehicles = session.access ? session.access.vehicleScope : session.user.vehicleScope;
+  const myDrivers = session.access ? session.access.driverScope : session.user.driverScope;
 
   return (
     <>
       <PageHeader title={t('company.dashboardTitle')} subtitle={t('company.dashboardSubtitle', { date: formatDate(new Date().toISOString(), lng, tz) })} />
       {kpis.error ? <Callout tone="danger" role="alert">{errorMessage(kpis.error)}</Callout> : null}
       {isSupervisor ? (
-        <Callout tone="info" className="mb-6" title={session.user.vehicleScope ? t('scope.bannerSome', { count: session.user.vehicleScope.length }) : t('scope.bannerAll')}>
-          {session.user.vehicleScope && vehicles.data ? (
+        <Callout tone="info" className="mb-6" title={myVehicles ? t('scope.bannerSome', { count: myVehicles.length }) : t('scope.bannerAll')}>
+          {myVehicles && vehicles.data ? (
             <span className="mt-1 flex flex-wrap gap-2">
               {vehicles.data.map((v) => (
                 <Plate key={v.id} size="sm">{v.identifier}</Plate>
               ))}
             </span>
           ) : null}
-          <span className="mt-2 block text-sm">
+          <span className="mt-2 block text-sm">{myDrivers ? t('scope.bannerDriversSome', { count: myDrivers.length }) : t('scope.bannerDriversAll')}</span>
+          <span className="mt-1 block text-sm">
             {t('scope.bannerPerms', { list: SUBADMIN_PERMISSIONS.filter((p) => myPerms.includes(p)).map((p) => t(`enums.permission.${p}`).toLowerCase()).join(', ') })}
           </span>
         </Callout>
