@@ -11,7 +11,7 @@ import { useMoney } from './expense-ui';
 /** Tarjeta del panel: gasto del mes (total, neto, IVA) del supervisor o de toda la empresa. */
 export function SpendCard({ isAdmin }: { isAdmin: boolean }) {
   const { t, i18n } = useTranslation();
-  const summary = useResource(() => api.getExpenseSummary({ months: 6 }), []);
+  const summary = useResource(() => api.getExpenseSummary({ months: 12 }), []);
   const s = summary.data;
   const money = useMoney(s?.currency ?? 'CLP');
   if (!s) return null;
@@ -56,7 +56,7 @@ export function SpendCard({ isAdmin }: { isAdmin: boolean }) {
             <p className="mt-2 text-sm font-semibold text-warn">{t('expenses.pendingTitle', { count: s.pendingReview.count })}</p>
           ) : null}
         </div>
-        <ul aria-label={t('expenses.chartTitle')} className="flex h-28 items-end gap-2">
+        <ul aria-label={t('expenses.chartTitle')} className="flex h-28 items-end gap-1 sm:gap-1.5">
           {s.months.map((x) => (
             <li key={x.month} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
               <span className="sr-only">
