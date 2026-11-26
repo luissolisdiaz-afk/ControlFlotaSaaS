@@ -220,6 +220,30 @@ export class HttpApiClient implements ApiClient {
     return this.get(`/checklist-submissions${q ? `?${q}` : ''}`);
   };
 
+  // --- Facturas de gastos -------------------------------------------------------------------------
+  uploadExpense: ApiClient['uploadExpense'] = (file, input) => {
+    const form = new FormData();
+    form.append('category', input.category);
+    if (input.vehicleId) form.append('vehicleId', input.vehicleId);
+    if (input.notes) form.append('notes', input.notes);
+    form.append('file', file, file.name || 'factura.pdf');
+    return this.request('POST', '/expenses', form);
+  };
+  listExpenses: ApiClient['listExpenses'] = (filter = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(filter)) if (v) q.set(k, String(v));
+    return this.get(`/expenses${q.size ? `?${q}` : ''}`);
+  };
+  getExpenseSummary: ApiClient['getExpenseSummary'] = (opts = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts)) if (v) q.set(k, String(v));
+    return this.get(`/expenses/summary${q.size ? `?${q}` : ''}`);
+  };
+  updateExpense: ApiClient['updateExpense'] = (id, patch) => this.patch(`/expenses/${id}`, patch);
+  deleteExpense: ApiClient['deleteExpense'] = (id) => this.del(`/expenses/${id}`);
+  downloadExpensesZip: ApiClient['downloadExpensesZip'] = (month, uploadedById) =>
+    this.request<Blob>('GET', `/expenses/export.zip?month=${month}${uploadedById ? `&uploadedById=${uploadedById}` : ''}`, undefined, { blob: true });
+
   // --- Trabajador -------------------------------------------------------------------------------
   getWorkerHome: ApiClient['getWorkerHome'] = () => this.get('/dashboard/worker');
   submitChecklist: ApiClient['submitChecklist'] = (input) => this.post('/checklist-submissions', input);

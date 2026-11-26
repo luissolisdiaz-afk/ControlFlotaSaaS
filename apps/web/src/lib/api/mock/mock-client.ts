@@ -20,6 +20,7 @@ import type {
   UserRole,
   Vehicle,
 } from '../types';
+import { MockExpenses } from './expenses-mock';
 import { CURRENT_LEGAL_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockUser } from './seed-data';
 
 const DB_KEY = 'cf_mock_db';
@@ -50,6 +51,12 @@ export class MockApiClient implements ApiClient {
   readonly mode = 'mock' as const;
   private db: MockDb | null = null;
   private sessionUserId: string | null = null;
+  /** Facturas de gastos (archivo aparte para no mezclar con el resto del mock). */
+  private readonly expenses = new MockExpenses({
+    me: (...roles) => this.me(...roles),
+    persist: () => this.persist(),
+    visibleVehicleIds: (db, user) => this.visibleVehicleIds(db, user),
+  });
 
   // --- Infraestructura -----------------------------------------------------------------
   private async load(): Promise<MockDb> {
@@ -1141,6 +1148,14 @@ export class MockApiClient implements ApiClient {
     await this.persist();
     return clone(alert);
   };
+
+  // --- Facturas de gastos ---------------------------------------------------------------------------
+  uploadExpense: ApiClient['uploadExpense'] = (file, input) => this.expenses.upload(file, input);
+  listExpenses: ApiClient['listExpenses'] = (filter) => this.expenses.list(filter);
+  getExpenseSummary: ApiClient['getExpenseSummary'] = (opts) => this.expenses.summary(opts);
+  updateExpense: ApiClient['updateExpense'] = (id, patch) => this.expenses.update(id, patch);
+  deleteExpense: ApiClient['deleteExpense'] = (id) => this.expenses.remove(id);
+  downloadExpensesZip: ApiClient['downloadExpensesZip'] = (month, uploadedById) => this.expenses.zip(month, uploadedById);
 
   // --- Archivos y geo ------------------------------------------------------------------------------
   uploadFile: ApiClient['uploadFile'] = async (file, kind) => {

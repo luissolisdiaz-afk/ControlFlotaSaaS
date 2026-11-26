@@ -13,6 +13,8 @@ export default defineConfig({
       // Contrato compartido con la API: el mismo esquema zod valida plantillas en web y backend
       '@contract': fileURLToPath(new URL('../api/src/checklists', import.meta.url)),
       '@seed': fileURLToPath(new URL('../api/prisma/seed', import.meta.url)),
+      // Lector de facturas PDF compartido con la API (modo demo y pruebas)
+      '@expenses': fileURLToPath(new URL('../api/src/expenses', import.meta.url)),
     },
   },
   server: {

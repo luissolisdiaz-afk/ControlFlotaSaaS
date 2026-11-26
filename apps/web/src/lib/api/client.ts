@@ -10,6 +10,7 @@
  * Al lado de cada método se indica el endpoint REST que debe exponer el Paso 3.
  */
 import type { AnswerMap } from '@/lib/checklist/types';
+import type { ExpenseFilter, ExpenseInvoice, ExpensePatch, ExpenseSummary, ExpenseUploadInput } from './expense-types';
 import type {
   AlertSeverity,
   AlertStatus,
@@ -332,6 +333,20 @@ export interface ApiClient {
   updateAlert(id: UUID, input: AlertUpdateInput): Promise<MaintenanceAlert>;
   /** GET /checklist-submissions */
   listSubmissions(filter?: SubmissionFilter): Promise<Page<ChecklistSubmission>>;
+
+  // Facturas de gastos (Admin y Supervisor; el supervisor solo ve las suyas) -------------------
+  /** POST /expenses (multipart: file PDF + category + vehicleId?) → factura leída, por revisar */
+  uploadExpense(file: File, input: ExpenseUploadInput): Promise<ExpenseInvoice>;
+  /** GET /expenses?month=&vehicleId=&uploadedById=&status= */
+  listExpenses(filter?: ExpenseFilter): Promise<ExpenseInvoice[]>;
+  /** GET /expenses/summary?month=&months=&uploadedById= */
+  getExpenseSummary(opts?: { month?: string; months?: number; uploadedById?: string }): Promise<ExpenseSummary>;
+  /** PATCH /expenses/:id — corrige y/o confirma (`confirm: true`) */
+  updateExpense(id: UUID, patch: ExpensePatch): Promise<ExpenseInvoice>;
+  /** DELETE /expenses/:id */
+  deleteExpense(id: UUID): Promise<void>;
+  /** GET /expenses/export.zip?month= — PDFs del mes + resumen.csv */
+  downloadExpensesZip(month: string, uploadedById?: string): Promise<Blob>;
 
   // Trabajador ------------------------------------------------------------------------------
   /** GET /dashboard/worker */

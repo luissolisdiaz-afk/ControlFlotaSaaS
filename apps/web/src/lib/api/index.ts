@@ -4,6 +4,7 @@ import { MockApiClient } from './mock/mock-client';
 
 export * from './client';
 export * from './types';
+export * from './expense-types';
 
 /**
  * Cliente único de la app. VITE_DATA_SOURCE=http usa la API real (VITE_API_URL);
