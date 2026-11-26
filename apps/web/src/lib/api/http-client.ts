@@ -193,6 +193,7 @@ export class HttpApiClient implements ApiClient {
   listSubstitutions: ApiClient['listSubstitutions'] = () => this.get('/substitutions');
   createSubstitution: ApiClient['createSubstitution'] = (input) => this.post('/substitutions', input);
   cancelSubstitution: ApiClient['cancelSubstitution'] = (id) => this.post(`/substitutions/${id}/cancel`);
+  updateSubstitution: ApiClient['updateSubstitution'] = (id, input) => this.patch(`/substitutions/${id}`, input);
   listAuditLogs: ApiClient['listAuditLogs'] = (filter = {}) => {
     const q = new URLSearchParams();
     if (filter.entityType) q.set('entityType', filter.entityType);

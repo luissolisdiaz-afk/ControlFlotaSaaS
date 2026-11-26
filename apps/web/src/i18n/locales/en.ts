@@ -177,7 +177,7 @@ const en: Messages = {
     preferences: 'Preferences',
     billing: 'Billing',
     integrations: 'GPS integrations',
-    vacations: 'Vacation cover',
+    vacations: 'Vacation & leave',
   },
   auth: {
     title: 'Sign in',

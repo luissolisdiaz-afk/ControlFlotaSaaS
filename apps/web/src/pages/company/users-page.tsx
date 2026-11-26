@@ -182,7 +182,7 @@ export function UsersPage() {
                     ) : null}
                     {activeSubs.filter((x) => x.absentId === u.id).map((x) => (
                       <Badge key={x.id} tone="signal" className="mt-1 normal-case">
-                        {t('vacations.onVacationBadge', { name: x.substituteName, date: formatDate(x.endsOn, i18n.language) })}
+                        {t(x.kind === 'MEDICAL_LEAVE' ? 'vacations.onLeaveBadge' : 'vacations.onVacationBadge', { name: x.substituteName, date: formatDate(x.endsOn, i18n.language) })}
                       </Badge>
                     ))}
                     {activeSubs.filter((x) => x.substituteId === u.id).map((x) => (

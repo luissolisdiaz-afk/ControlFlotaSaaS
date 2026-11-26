@@ -173,7 +173,7 @@ export function AppShell() {
               <p>
                 {session.access.coveringFor.map((c) => (
                   <span key={c.substitutionId} className="block">
-                    {t('vacations.coveringBanner', { name: c.name, date: formatDate(c.endsOn, i18n.language) })}
+                    {t(c.kind === 'MEDICAL_LEAVE' ? 'vacations.coveringBannerMedical' : 'vacations.coveringBanner', { name: c.name, date: formatDate(c.endsOn, i18n.language) })}
                   </span>
                 ))}
               </p>

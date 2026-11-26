@@ -177,7 +177,7 @@ const pt: Messages = {
     preferences: 'Preferências',
     billing: 'Faturamento',
     integrations: 'Integrações GPS',
-    vacations: 'Modo férias',
+    vacations: 'Férias e licenças',
   },
   auth: {
     title: 'Entrar',

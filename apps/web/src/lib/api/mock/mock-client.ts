@@ -59,8 +59,8 @@ export class MockApiClient implements ApiClient {
   private async load(): Promise<MockDb> {
     if (!this.db) {
       const stored = await kv.get<MockDb>(DB_KEY);
-      this.db = stored?.version === 8 ? stored : createSeedDb();
-      if (!stored || stored.version !== 8) await this.persist();
+      this.db = stored?.version === 9 ? stored : createSeedDb();
+      if (!stored || stored.version !== 9) await this.persist();
     }
     return this.db;
   }
@@ -138,7 +138,7 @@ export class MockApiClient implements ApiClient {
       permissions: [...new Set(owners.flatMap((o) => o.permissions ?? defaults))],
       vehicleScope: merge(owners.map((o) => o.vehicleScope)),
       driverScope: merge(owners.map((o) => o.driverScope ?? null)),
-      coveringFor: covering.map(({ s, absent }) => ({ substitutionId: s.id, userId: absent.id, name: `${absent.firstName} ${absent.lastName}`, endsOn: s.endsOn })),
+      coveringFor: covering.map(({ s, absent }) => ({ substitutionId: s.id, kind: s.kind, userId: absent.id, name: `${absent.firstName} ${absent.lastName}`, endsOn: s.endsOn })),
     };
   }
   private canSeeDriver(db: MockDb, user: MockUser, driverId: string): boolean {
@@ -155,6 +155,7 @@ export class MockApiClient implements ApiClient {
     };
     return {
       id: s.id,
+      kind: s.kind,
       absentId: s.absentId,
       absentName: nameOf(s.absentId) ?? '—',
       substituteId: s.substituteId,
@@ -621,6 +622,7 @@ export class MockApiClient implements ApiClient {
     if (overlaps(input.substituteId)) throw new ApiError('substitute_on_vacation', 409);
     const s: MockSubstitution = {
       id: uuid(),
+      kind: input.kind,
       tenantId: user.tenantId!,
       absentId: input.absentId,
       substituteId: input.substituteId,
@@ -638,7 +640,7 @@ export class MockApiClient implements ApiClient {
       action: 'substitution.created',
       entityType: 'substitution',
       entityId: s.id,
-      data: { absentName: out.absentName, substituteName: out.substituteName, startsOn: s.startsOn, endsOn: s.endsOn, reason: s.reason },
+      data: { kind: s.kind, absentName: out.absentName, substituteName: out.substituteName, startsOn: s.startsOn, endsOn: s.endsOn, reason: s.reason },
     });
     await this.persist();
     return out;
@@ -656,7 +658,33 @@ export class MockApiClient implements ApiClient {
       action: status === 'ACTIVE' ? 'substitution.ended_early' : 'substitution.cancelled',
       entityType: 'substitution',
       entityId: s.id,
-      data: { absentName: out.absentName, substituteName: out.substituteName, startsOn: s.startsOn, endsOn: s.endsOn },
+      data: { kind: s.kind, absentName: out.absentName, substituteName: out.substituteName, startsOn: s.startsOn, endsOn: s.endsOn },
+    });
+    await this.persist();
+    return out;
+  };
+  updateSubstitution: ApiClient['updateSubstitution'] = async (id, { endsOn }) => {
+    const { db, user } = await this.me('ADMIN');
+    const s = db.substitutions.find((x) => x.id === id && x.tenantId === user.tenantId);
+    if (!s) throw new ApiError('not_found', 404);
+    const today = this.todayOf(db, s.tenantId);
+    const status = this.substitutionStatus(s, today);
+    if (status === 'CANCELLED' || status === 'FINISHED') throw new ApiError('substitution_closed', 409);
+    if (endsOn < s.startsOn) throw new ApiError('substitution_invalid_dates', 422);
+    if (endsOn < today) throw new ApiError('substitution_in_past', 422);
+    if ((Date.parse(endsOn) - Date.parse(s.startsOn)) / 86_400_000 > 366) throw new ApiError('substitution_too_long', 422);
+    const overlaps = (absentId: string) =>
+      db.substitutions.some((o) => o.id !== s.id && o.tenantId === s.tenantId && o.absentId === absentId && !o.cancelledAt && o.startsOn <= endsOn && o.endsOn >= s.startsOn);
+    if (overlaps(s.absentId)) throw new ApiError('substitution_overlap', 409);
+    if (overlaps(s.substituteId)) throw new ApiError('substitute_on_vacation', 409);
+    const previousEndsOn = s.endsOn;
+    s.endsOn = endsOn;
+    const out = this.publicSubstitution(db, s);
+    this.audit(db, user, {
+      action: 'substitution.end_changed',
+      entityType: 'substitution',
+      entityId: s.id,
+      data: { kind: s.kind, absentName: out.absentName, substituteName: out.substituteName, previousEndsOn, endsOn },
     });
     await this.persist();
     return out;

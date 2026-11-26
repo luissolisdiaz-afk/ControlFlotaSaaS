@@ -200,7 +200,7 @@ const es = {
     preferences: 'Preferencias',
     billing: 'Facturación',
     integrations: 'Integraciones GPS',
-    vacations: 'Modo vacaciones',
+    vacations: 'Vacaciones y licencias',
   },
   auth: {
     title: 'Iniciar sesión',

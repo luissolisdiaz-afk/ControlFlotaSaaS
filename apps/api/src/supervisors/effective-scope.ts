@@ -30,6 +30,7 @@ interface ScopeOwner {
 
 export interface CoveredSupervisor extends Omit<ScopeOwner, 'role'> {
   substitutionId: string;
+  kind: 'VACATION' | 'MEDICAL_LEAVE';
   userId: string;
   firstName: string;
   lastName: string;
@@ -56,6 +57,7 @@ export function effectiveScope(user: ScopeOwner, tenantSettings: unknown, coveri
     driverScope: mergeScopes([own.driverScope, ...covering.map((c) => scopeFor('SUBADMIN', c.driverScope))]),
     coveringFor: covering.map((c) => ({
       substitutionId: c.substitutionId,
+      kind: c.kind,
       userId: c.userId,
       name: `${c.firstName} ${c.lastName}`,
       endsOn: c.endsOn.toISOString().slice(0, 10),
