@@ -1,6 +1,10 @@
 import type { TenantStatus, UserRole } from '@prisma/client';
 
-/** Permisos que el Admin puede delegar al Subadmin (tenant.settings.subadminPermissions). */
+/**
+ * Permisos que el Admin puede delegar al Subadmin (tenant.settings.subadminPermissions).
+ * Crear vehículos y conductores NO es delegable: es exclusivo del Admin. `vehicles.write`
+ * y `users.write` solo permiten editar los vehículos y conductores del alcance del supervisor.
+ */
 export const SUBADMIN_PERMISSIONS = [
   'dashboard.view',
   'trips.view',
@@ -26,6 +30,17 @@ export interface Principal {
   permissions: ReadonlySet<Permission>;
   /** Solo SUBADMIN: vehículos que puede ver. NULL = todos los de la empresa. */
   vehicleScope: readonly string[] | null;
+  /** Solo SUBADMIN: conductores que maneja. NULL = todos los de la empresa. */
+  driverScope: readonly string[] | null;
+  /** Solo SUBADMIN: titulares a los que reemplaza hoy (modo vacaciones). */
+  coveringFor: readonly CoveringFor[];
+}
+
+export interface CoveringFor {
+  substitutionId: string;
+  userId: string;
+  name: string;
+  endsOn: string;
 }
 
 /** Principal de un usuario de empresa (tenantId garantizado). */
@@ -49,9 +64,24 @@ export function permissionsFor(role: UserRole, settings: unknown, userPermission
   return new Set();
 }
 
-export function vehicleScopeFor(role: UserRole, scope: unknown): string[] | null {
+/** Lee un alcance guardado (JSON) del supervisor. NULL = todos. Sirve para vehículos y conductores. */
+export function scopeFor(role: UserRole, scope: unknown): string[] | null {
   if (role !== 'SUBADMIN' || !Array.isArray(scope)) return null;
   return scope.filter((v): v is string => typeof v === 'string');
+}
+/** Une alcances: si alguno es "todos" (NULL) el resultado es "todos". */
+export function mergeScopes(scopes: readonly (readonly string[] | null)[]): string[] | null {
+  if (scopes.some((s) => s === null)) return null;
+  return [...new Set(scopes.flatMap((s) => s as string[]))];
+}
+
+/** Filtro Prisma por conductor según el alcance del supervisor (`undefined` = sin filtro). */
+export function driverFilter(p: Pick<Principal, 'driverScope'>): { in: string[] } | undefined {
+  return p.driverScope ? { in: [...p.driverScope] } : undefined;
+}
+
+export function canSeeDriver(p: Pick<Principal, 'driverScope'>, driverId: string): boolean {
+  return !p.driverScope || p.driverScope.includes(driverId);
 }
 
 /**

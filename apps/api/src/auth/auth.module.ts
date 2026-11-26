@@ -5,6 +5,7 @@ import { env } from '../config/env';
 import { AuthController } from './auth.controller';
 import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
+import { ScopeService } from '../supervisors/scope.service';
 import { TokenService } from './token.service';
 
 @Global()
@@ -15,7 +16,7 @@ import { TokenService } from './token.service';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, TokenService, { provide: APP_GUARD, useClass: AuthGuard }],
-  exports: [AuthService, TokenService],
+  providers: [AuthService, TokenService, ScopeService, { provide: APP_GUARD, useClass: AuthGuard }],
+  exports: [AuthService, TokenService, ScopeService],
 })
 export class AuthModule {}

@@ -18,8 +18,10 @@ const userSchema = z.object({
   driverLicenseExpiresAt: dateOnly.nullish().transform((v) => v ?? null),
   /** Solo SUBADMIN. NULL = usa los permisos por defecto de la empresa. */
   permissions: z.array(z.enum(SUBADMIN_PERMISSIONS)).max(SUBADMIN_PERMISSIONS.length).nullish().transform((v) => v ?? null),
-  /** Solo SUBADMIN. NULL = ve todos los vehículos. */
+  /** Solo SUBADMIN. NULL = ve todos los vehículos, incluidos los que se creen después. */
   vehicleScope: z.array(z.string().uuid()).max(5000).nullish().transform((v) => v ?? null),
+  /** Solo SUBADMIN. NULL = maneja todos los conductores, incluidos los que se creen después. */
+  driverScope: z.array(z.string().uuid()).max(5000).nullish().transform((v) => v ?? null),
 });
 
 const patchSchema = userSchema.partial().extend({ isActive: z.boolean().optional() }).strict();
@@ -31,10 +33,11 @@ export class UsersController {
 
   @Get()
   list(@TenantUser() user: TenantPrincipal) {
-    return this.users.list(user.tenantId);
+    return this.users.list(user);
   }
 
-  @RequirePermission('users.write')
+  /** Solo el Admin da de alta usuarios (supervisores y conductores). */
+  @Roles('ADMIN')
   @Post()
   create(@TenantUser() user: TenantPrincipal, @Body() body: unknown) {
     return this.users.create(user, parse(userSchema, body));

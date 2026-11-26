@@ -38,8 +38,15 @@ Usuarios demo (clave en `SEED_DEFAULT_PASSWORD`): `superadmin@controlflota.examp
 - Si hay términos o privacidad sin aceptar: 403 `legal_acceptance_required`, salvo las rutas que
   la app móvil necesita para no perder datos offline (envío de checklists, cierre de viajes,
   incidentes, subidas).
-- Roles: SUPERADMIN (dueño de la plataforma), ADMIN, SUBADMIN (permisos propios o los de la
-  empresa, y `vehicleScope` opcional) y WORKER.
+- Roles: SUPERADMIN (dueño de la plataforma), ADMIN, SUBADMIN y WORKER.
+- Supervisor (SUBADMIN): el Admin define sus permisos (propios o los de la empresa) y su alcance:
+  `vehicleScope` y `driverScope` (lista de ids, o `null` = todos, incluidos los que se creen después).
+  **Crear vehículos y usuarios es exclusivo del Admin**; con `vehicles.write` / `users.write` el
+  supervisor solo edita los vehículos y conductores de su alcance (no activa ni desactiva cuentas).
+- Modo vacaciones: el Admin crea un reemplazo (`substitutions`) con fechas de inicio y fin
+  (inclusive, zona horaria de la empresa). Durante ese periodo el reemplazante suma el alcance y los
+  permisos del titular; se calcula en cada petición, así que al terminar vuelve solo a lo suyo.
+  `GET auth/me` devuelve `access` con permisos y alcance efectivos y `coveringFor`.
 - Límites de peticiones por IP (300/min general, 10/min en login).
 
 ## Endpoints
@@ -51,9 +58,12 @@ Usuarios demo (clave en `SEED_DEFAULT_PASSWORD`): `superadmin@controlflota.examp
 `settings.notifications`), `POST tenant/alert-webhook/secret`, `POST tenant/subscription/cancel|resume`,
 `GET tenant/invoices`, `GET tenant/invoices/:id`.
 
-**Usuarios**: `GET|POST users`, `PATCH users/:id`, `POST users/:id/invitation`.
+**Usuarios**: `GET|POST users` (alta solo ADMIN), `PATCH users/:id`, `POST users/:id/invitation`.
 
-**Vehículos y asignaciones**: `GET|POST vehicles`, `GET|PATCH|DELETE vehicles/:id`,
+**Modo vacaciones y auditoría (ADMIN)**: `GET|POST substitutions`, `POST substitutions/:id/cancel`
+(cancela uno programado o termina antes uno en curso), `GET audit-logs?entityType=&entityId=&limit=`.
+
+**Vehículos y asignaciones**: `GET|POST vehicles` (alta solo ADMIN), `GET|PATCH|DELETE vehicles/:id`,
 `PUT vehicles/:id/gps-link`, `GET|POST assignments`, `DELETE assignments/:id`.
 
 **Plantillas**: `GET|POST checklist-templates`, `GET|PATCH checklist-templates/:id`,

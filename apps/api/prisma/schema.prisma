@@ -324,8 +324,10 @@ model Tenant {
   gpsIntegrations      GpsIntegration[]
   invoices             Invoice[]
   payments             Payment[]
-  planRef              Plan                  @relation(fields: [plan], references: [code], onDelete: Restrict, onUpdate: Cascade)
-  cancelRequestedBy    User?                 @relation("TenantCancelRequestedBy", fields: [cancelRequestedById], references: [id], onDelete: SetNull)
+  substitutions        SupervisorSubstitution[]
+  auditLogs            AuditLog[]
+  planRef              Plan                     @relation(fields: [plan], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  cancelRequestedBy    User?                    @relation("TenantCancelRequestedBy", fields: [cancelRequestedById], references: [id], onDelete: SetNull)
 
   @@index([status])
   @@map("tenants")
@@ -354,10 +356,12 @@ model User {
   driverLicenseClass     String?   @map("driver_license_class") @db.VarChar(20)
   driverLicenseExpiresAt DateTime? @map("driver_license_expires_at") @db.Date
 
-  // Solo SUBADMIN: permisos propios (NULL = los de la empresa) y vehículos que puede ver
-  // (NULL = todos). Arreglos JSON de strings / UUIDs.
+  // Solo SUBADMIN: permisos propios (NULL = los de la empresa), vehículos y conductores que
+  // maneja (NULL = todos, incluidos los que se creen después). Arreglos JSON de strings / UUIDs.
+  // Los define únicamente el Admin de la empresa.
   permissions  Json? @db.JsonB
   vehicleScope Json? @map("vehicle_scope") @db.JsonB
+  driverScope  Json? @map("driver_scope") @db.JsonB
 
   isActive    Boolean   @default(true) @map("is_active")
   lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(3)
@@ -385,6 +389,11 @@ model User {
   templateVersionsPublished    ChecklistTemplateVersion[]
   invoicesCreated              Invoice[]
   paymentsRecorded             Payment[]
+  substitutionsAsAbsent        SupervisorSubstitution[]   @relation("SubstitutionAbsent")
+  substitutionsAsSubstitute    SupervisorSubstitution[]   @relation("SubstitutionSubstitute")
+  substitutionsCreated         SupervisorSubstitution[]   @relation("SubstitutionCreatedBy")
+  substitutionsCancelled       SupervisorSubstitution[]   @relation("SubstitutionCancelledBy")
+  auditLogs                    AuditLog[]
 
   // Destino de las FK compuestas (id, tenant_id) desde tablas del tenant.
   @@unique([id, tenantId])
@@ -1024,4 +1033,57 @@ model Payment {
   @@index([invoiceId])
   @@index([paidAt(sort: Desc)]) // Ingresos por mes
   @@map("payments")
+}
+
+// -----------------------------------------------------------------------------
+// Modo vacaciones del supervisor y registro de auditoría
+// -----------------------------------------------------------------------------
+
+// El Admin designa a un supervisor reemplazante mientras el titular está de vacaciones.
+// Entre starts_on y ends_on (ambos inclusive, en la zona horaria de la empresa) el
+// reemplazante suma a lo suyo el alcance (vehículos y conductores) y los permisos del
+// titular. No hay proceso que "revierta": el alcance se calcula en cada petición, así
+// que al pasar ends_on deja de aplicar solo. Cancelar = cancelled_at (nunca se borra).
+model SupervisorSubstitution {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  absentId      String    @map("absent_id") @db.Uuid // Supervisor titular (de vacaciones)
+  substituteId  String    @map("substitute_id") @db.Uuid // Supervisor que lo reemplaza
+  startsOn      DateTime  @map("starts_on") @db.Date
+  endsOn        DateTime  @map("ends_on") @db.Date
+  reason        String?   @db.VarChar(200)
+  createdById   String?   @map("created_by_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  cancelledAt   DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  cancelledById String?   @map("cancelled_by_id") @db.Uuid
+
+  tenant      Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  absent      User   @relation("SubstitutionAbsent", fields: [absentId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  substitute  User   @relation("SubstitutionSubstitute", fields: [substituteId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  createdBy   User?  @relation("SubstitutionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  cancelledBy User?  @relation("SubstitutionCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, substituteId, endsOn]) // Alcance efectivo del reemplazante (cada petición)
+  @@index([tenantId, absentId, endsOn])
+  @@map("supervisor_substitutions")
+}
+
+// Quién hizo qué sobre la configuración de la empresa (alcances, reemplazos, altas).
+// Solo se inserta; nunca se actualiza ni se borra desde la aplicación.
+model AuditLog {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  action     String   @db.VarChar(60) // p. ej. "substitution.created", "user.scope_changed"
+  entityType String   @map("entity_type") @db.VarChar(40)
+  entityId   String?  @map("entity_id") @db.Uuid
+  data       Json     @default("{}") @db.JsonB
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actor  User?  @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@index([tenantId, entityType, entityId])
+  @@map("audit_logs")
 }

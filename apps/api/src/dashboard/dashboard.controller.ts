@@ -1,7 +1,7 @@
 import { Controller, Get, Injectable, Module } from '@nestjs/common';
 import { RequirePermission, Roles, TenantUser } from '../common/decorators';
 import { startOfLocalDay } from '../common/geo';
-import { vehicleFilter, type TenantPrincipal } from '../common/principal';
+import { driverFilter, vehicleFilter, type TenantPrincipal } from '../common/principal';
 import { DEFAULT_NOTIFICATIONS, serializeTrip, serializeVehicle } from '../common/serialize';
 import { PrismaService } from '../prisma/prisma.service';
 import { TemplatesModule } from '../templates/templates.controller';
@@ -46,7 +46,7 @@ export class DashboardService {
         take: 100,
       }),
       this.prisma.user.findMany({
-        where: { tenantId: user.tenantId, role: 'WORKER', isActive: true, driverLicenseExpiresAt: { lte: horizon } },
+        where: { tenantId: user.tenantId, id: driverFilter(user), role: 'WORKER', isActive: true, driverLicenseExpiresAt: { lte: horizon } },
         select: { id: true, firstName: true, lastName: true, driverLicenseExpiresAt: true },
         orderBy: { driverLicenseExpiresAt: 'asc' },
         take: 100,

@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { conflict, notFound } from '../common/api-error';
 import { RequirePermission, Roles, TenantUser } from '../common/decorators';
-import { canSeeVehicle, vehicleFilter, type TenantPrincipal } from '../common/principal';
+import { canSeeDriver, canSeeVehicle, vehicleFilter, type TenantPrincipal } from '../common/principal';
 import { serializeAssignment } from '../common/serialize';
 import { optionalText, parse } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
@@ -29,7 +29,8 @@ export class AssignmentsService {
   }
 
   async assign(actor: TenantPrincipal, input: z.infer<typeof assignSchema>) {
-    if (!canSeeVehicle(actor, input.vehicleId)) throw notFound();
+    // El supervisor solo asigna vehículos y conductores de su alcance.
+    if (!canSeeVehicle(actor, input.vehicleId) || !canSeeDriver(actor, input.driverId)) throw notFound();
     const [vehicle, driver] = await Promise.all([
       this.prisma.vehicle.findFirst({ where: { id: input.vehicleId, tenantId: actor.tenantId, archivedAt: null }, select: { id: true } }),
       this.prisma.user.findFirst({ where: { id: input.driverId, tenantId: actor.tenantId, role: 'WORKER', isActive: true }, select: { id: true } }),
