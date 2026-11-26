@@ -230,8 +230,8 @@ export function TemplateBuilderPage({ scope }: { scope: 'global' | 'tenant' }) {
         <fieldset disabled={readOnly} className="contents">
           {/* Datos generales */}
           <div className="grid gap-4 rounded-lg border border-line bg-surface p-5 md:grid-cols-2">
-            <Field label={t('builder.name')} required error={errorFor('name')}>
-              {(p) => <Input {...p} id={domId('name')} value={draft.name} onChange={(e) => update((d) => ({ ...d, name: e.target.value }))} />}
+            <Field label={t('builder.name')} required error={errorFor('name')} id={domId('name')}>
+              {(p) => <Input {...p} value={draft.name} onChange={(e) => update((d) => ({ ...d, name: e.target.value }))} />}
             </Field>
             <Field label={t('builder.kind')}>
               {(p) => (

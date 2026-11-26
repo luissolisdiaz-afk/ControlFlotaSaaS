@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
  */
 export function Table({ label, caption, children, className }: { label: string; caption?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <div role="region" aria-label={label} tabIndex={0} className={cn('overflow-x-auto', className)}>
+    <div role="region" aria-label={label} tabIndex={0} className={cn('relative overflow-x-auto', className)}>
       <table className="w-full border-collapse text-left text-sm">
         {caption ? <caption className="sr-only">{caption}</caption> : null}
         {children}

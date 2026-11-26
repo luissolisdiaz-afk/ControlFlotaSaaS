@@ -34,7 +34,7 @@ export interface MockUser extends User {
 }
 
 export interface MockDb {
-  version: 6;
+  version: 7;
   tenants: Tenant[];
   users: MockUser[];
   vehicles: Vehicle[];
@@ -844,18 +844,21 @@ export function createSeedDb(): MockDb {
   // --- Integraciones GPS de la empresa demo ---
   const gpsIntegrations: MockDb['gpsIntegrations'] = [
     { id: DEMO_IDS.gpsTraccar, tenantId, provider: 'TRACCAR', status: 'CONNECTED', baseUrl: 'https://gps.transportes-andinos.example', username: 'api@transportes-andinos.example', hasSecret: true, lastSyncAt: iso(now - 2 * 60_000), lastError: null, deviceCount: 3, webhookUrl: `https://api.controlflota.app/api/v1/webhooks/gps/${DEMO_IDS.gpsTraccar}/9f3c2a7d41e84b0c8a55d1e6b2f07c93`, createdAt: iso(now - 50 * DAY) },
-    { id: DEMO_IDS.gpsWialon, tenantId, provider: 'WIALON', status: 'CONNECTED', baseUrl: 'https://hst-api.wialon.com', username: null, hasSecret: true, lastSyncAt: iso(now - 4 * 60_000), lastError: null, deviceCount: 2, webhookUrl: null, createdAt: iso(now - 20 * DAY) },
+    { id: DEMO_IDS.gpsWialon, tenantId, provider: 'WIALON', status: 'CONNECTED', baseUrl: 'https://hst-api.wialon.com', username: null, hasSecret: true, lastSyncAt: iso(now - 4 * 60_000), lastError: null, deviceCount: 4, webhookUrl: null, createdAt: iso(now - 20 * DAY) },
     { id: DEMO_IDS.gpsPlaspy, tenantId, provider: 'PLASPY', status: 'ERROR', baseUrl: null, username: null, hasSecret: true, lastSyncAt: iso(now - 26 * 60 * 60_000), lastError: 'API key rechazada por Plaspy (401). Genera una nueva en tu cuenta Plaspy y vuelve a conectarla.', deviceCount: 1, webhookUrl: null, createdAt: iso(now - 90 * DAY) },
   ];
   const gpsDevices: MockDb['gpsDevices'] = {
     [DEMO_IDS.gpsTraccar]: [
       { externalId: '357073291234567', name: 'Volvo FH PZLW-90', lastPositionAt: iso(now - 2 * 60_000), latitude: -33.3951, longitude: -70.7942 },
       { externalId: '357073291299881', name: 'Hino LMNP-45', lastPositionAt: iso(now - 9 * 60 * 60_000), latitude: -33.5228, longitude: -70.7116 },
-      { externalId: '357073291277004', name: 'Equipo sin asignar #3', lastPositionAt: iso(now - 3 * DAY), latitude: -33.45, longitude: -70.66 },
+      { externalId: '357073291277004', name: 'Unidad 0473 bodega', lastPositionAt: iso(now - 3 * DAY), latitude: -33.45, longitude: -70.66 },
     ],
     [DEMO_IDS.gpsWialon]: [
       { externalId: '28473911', name: 'SPRINTER-JKLP34', lastPositionAt: iso(now - 4 * 60_000), latitude: -33.4489, longitude: -70.6693 },
       { externalId: '28473955', name: 'RANGER-BBXK12', lastPositionAt: iso(now - 15 * 60_000), latitude: -33.4372, longitude: -70.6506 },
+      // Nombres sin patente: la empresa elige a mano a qué vehículo corresponden
+      { externalId: '28474102', name: 'Camioneta Juan (turno día)', lastPositionAt: iso(now - 6 * 60_000), latitude: -33.4569, longitude: -70.6483 },
+      { externalId: '28474388', name: 'Furgón reparto 2', lastPositionAt: iso(now - 2 * DAY), latitude: -33.5012, longitude: -70.7561 },
     ],
     [DEMO_IDS.gpsPlaspy]: [{ externalId: 'PLY-55120', name: 'Scania R450', lastPositionAt: iso(now - 26 * 60 * 60_000), latitude: -33.6117, longitude: -70.5758 }],
   };
@@ -918,7 +921,7 @@ export function createSeedDb(): MockDb {
   for (const u of users) emailPreferences[u.id] = { PRODUCT_UPDATES: true, MARKETING: false, ACTIVITY_DIGEST: true };
 
   return {
-    version: 6,
+    version: 7,
     tenants,
     users,
     vehicles,

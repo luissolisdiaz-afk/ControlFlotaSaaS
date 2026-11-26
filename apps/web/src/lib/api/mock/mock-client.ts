@@ -55,8 +55,8 @@ export class MockApiClient implements ApiClient {
   private async load(): Promise<MockDb> {
     if (!this.db) {
       const stored = await kv.get<MockDb>(DB_KEY);
-      this.db = stored?.version === 6 ? stored : createSeedDb();
-      if (!stored || stored.version !== 6) await this.persist();
+      this.db = stored?.version === 7 ? stored : createSeedDb();
+      if (!stored || stored.version !== 7) await this.persist();
     }
     return this.db;
   }

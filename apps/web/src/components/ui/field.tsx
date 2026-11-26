@@ -15,6 +15,8 @@ interface FieldProps {
   error?: string | null;
   required?: boolean;
   className?: string;
+  /** id fijo del control (p. ej. para enlazar desde un resumen de errores); por defecto se genera */
+  id?: string;
   children: (props: FieldControlProps) => ReactNode;
 }
 
@@ -22,9 +24,10 @@ interface FieldProps {
  * Campo de formulario accesible: etiqueta visible asociada, ayuda y error enlazados con
  * aria-describedby, aria-invalid y el error anunciado (role="alert" solo al aparecer).
  */
-export function Field({ label, hint, error, required, className, children }: FieldProps) {
+export function Field({ label, hint, error, required, className, id: fixedId, children }: FieldProps) {
   const { t } = useTranslation();
-  const id = useId();
+  const generatedId = useId();
+  const id = fixedId ?? generatedId;
   const hintId = hint ? `${id}-hint` : undefined;
   const errorId = error ? `${id}-error` : undefined;
   const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;

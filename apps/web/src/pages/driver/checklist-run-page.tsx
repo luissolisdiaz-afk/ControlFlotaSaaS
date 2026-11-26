@@ -196,9 +196,11 @@ export function ChecklistRunPage() {
           {tone === 'danger' ? <div aria-hidden="true" className="hazard-stripes h-3" /> : null}
           <div className="px-6 py-10">
             <Icon aria-hidden="true" className={cn('mx-auto size-16', tone === 'danger' ? 'text-danger' : tone === 'warn' ? 'text-warn' : 'text-ok')} />
-            <h1 ref={stepHeading} tabIndex={-1} role="status" className="mx-auto mt-4 max-w-lg font-sans text-xl font-bold normal-case tracking-normal outline-none">
-              {message}
-            </h1>
+            <div role="status">
+              <h1 ref={stepHeading} tabIndex={-1} className="mx-auto mt-4 max-w-lg font-sans text-xl font-bold normal-case tracking-normal outline-none">
+                {message}
+              </h1>
+            </div>
             <Link to="/driver" className={cn(buttonVariants({ size: 'lg' }), 'mt-8')}>
               {t('checklist.backHome')}
             </Link>

@@ -14,6 +14,7 @@ interface LegalDoc {
 }
 const DOCS = legalDocs as Record<string, LegalDoc>;
 const KNOWN = ['terminos', 'privacidad', 'cookies', 'sla'];
+const TITLE_KEY = { terminos: 'layout.terms', privacidad: 'layout.privacy', cookies: 'layout.cookies', sla: 'layout.sla' } as const;
 
 /**
  * /legal/:doc y /legal/:doc/:version. El texto viene de docs/legal (repositorio, contenido
@@ -29,6 +30,9 @@ export function LegalPage() {
   if (!KNOWN.includes(doc)) return <NotFoundPage />;
   return (
     <PublicLayout>
+      {!entry || (version && entry.version && version !== entry.version) ? (
+        <h1 className="mb-4 font-display text-3xl font-bold uppercase">{t(TITLE_KEY[doc as keyof typeof TITLE_KEY])}</h1>
+      ) : null}
       {!entry ? (
         <Callout tone="warn">{t('legal.missing')}</Callout>
       ) : version && entry.version && version !== entry.version ? (

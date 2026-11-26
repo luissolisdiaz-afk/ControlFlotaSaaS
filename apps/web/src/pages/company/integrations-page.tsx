@@ -52,6 +52,12 @@ export function IntegrationsPage() {
   const byProvider = useMemo(() => new Map((integrations.data ?? []).map((g) => [g.provider, g])), [integrations.data]);
   const current = integrations.data?.find((g) => g.id === selected) ?? integrations.data?.find((g) => g.status === 'CONNECTED') ?? null;
   const devices = useResource(() => (current ? api.listGpsDevices(current.id) : Promise.resolve([])), [current?.id]);
+  // Unidades de todos los proveedores conectados, para elegir la unidad desde cada vehículo
+  const connected = useMemo(() => (integrations.data ?? []).filter((g) => g.status !== 'ERROR' || g.deviceCount > 0), [integrations.data]);
+  const allDevices = useResource(
+    async () => Object.fromEntries(await Promise.all(connected.map(async (g) => [g.id, await api.listGpsDevices(g.id).catch(() => [])] as const))),
+    [connected.map((g) => g.id).join(',')],
+  );
 
   const openConnect = (provider: GpsProvider) => {
     const existing = byProvider.get(provider);
@@ -114,6 +120,28 @@ export function IntegrationsPage() {
       toast(t('common.saved'));
       void devices.reload();
       void vehicles.reload();
+      void allDevices.reload();
+    } catch (err) {
+      toast(errorMessage(err), 'danger');
+    }
+  };
+
+  /** Vincula la unidad elegida al vehículo; si estaba en otro vehículo, primero la libera. */
+  const linkVehicle = async (vehicleId: string, value: string) => {
+    try {
+      if (!value) {
+        await api.linkVehicleGps(vehicleId, null);
+      } else {
+        const [integrationId, externalId] = value.split('|') as [string, string];
+        const g = connected.find((x) => x.id === integrationId);
+        const owner = vehicles.data?.find((o) => o.id !== vehicleId && o.externalGpsId === externalId && o.externalGpsProvider === g?.provider.toLowerCase());
+        if (owner) await api.linkVehicleGps(owner.id, null);
+        await api.linkVehicleGps(vehicleId, { integrationId, externalId });
+      }
+      toast(t('common.saved'));
+      void vehicles.reload();
+      void devices.reload();
+      void allDevices.reload();
     } catch (err) {
       toast(errorMessage(err), 'danger');
     }
@@ -329,19 +357,67 @@ export function IntegrationsPage() {
       {vehicles.data ? (
         <Card className="mt-6">
           <CardHeader>
-            <CardTitle>{t('integrations.coverageTitle')}</CardTitle>
+            <CardTitle>{t('integrations.byVehicleTitle')}</CardTitle>
+            <p className="mt-1 text-sm text-ink-muted">{t('integrations.byVehicleHelp')}</p>
           </CardHeader>
           <CardBody>
-            <ul className="flex flex-wrap gap-3">
-              {vehicles.data.map((v) => (
-                <li key={v.id} className={cn('flex items-center gap-2 rounded-md border px-3 py-2', v.externalGpsId ? 'border-line' : 'border-dashed border-line-strong')}>
-                  <Plate size="sm">{v.identifier}</Plate>
-                  <span className={cn('text-sm', v.externalGpsId ? 'font-semibold' : 'text-ink-muted')}>
-                    {v.externalGpsProvider ? t(`integrations.provider.${v.externalGpsProvider.toUpperCase() as GpsProvider}.name`) : t('integrations.noGps')}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            {!connected.length ? (
+              <p className="text-ink-muted">{t('integrations.byVehicleNone')}</p>
+            ) : (
+              <Table label={t('integrations.byVehicleTitle')}>
+                <thead>
+                  <tr>
+                    <Th>{t('integrations.vehicle')}</Th>
+                    <Th>{t('integrations.gpsUnit')}</Th>
+                    <Th>{t('integrations.lastPosition')}</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {vehicles.data.map((v) => {
+                    const g = v.externalGpsProvider ? connected.find((x) => x.provider.toLowerCase() === v.externalGpsProvider) : undefined;
+                    const unit = g ? allDevices.data?.[g.id]?.find((d) => d.externalId === v.externalGpsId) : undefined;
+                    const value = g && v.externalGpsId ? `${g.id}|${v.externalGpsId}` : '';
+                    return (
+                      <Tr key={v.id}>
+                        <Td>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Plate size="sm">{v.identifier}</Plate>
+                            <span className="text-sm">{v.brand} {v.model}</span>
+                          </div>
+                        </Td>
+                        <Td>
+                          <div className="flex items-center gap-2">
+                            {value ? <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-ok" /> : null}
+                            <Select
+                              aria-label={t('integrations.unitFor', { plate: v.identifier })}
+                              className="max-w-80"
+                              value={value}
+                              onChange={(e) => void linkVehicle(v.id, e.target.value)}
+                            >
+                              <option value="">{t('integrations.noGps')}</option>
+                              {connected.map((ci) => (
+                                <optgroup key={ci.id} label={t(`integrations.provider.${ci.provider}.name`)}>
+                                  {(allDevices.data?.[ci.id] ?? []).map((d) => {
+                                    const owner = vehicles.data?.find((o) => o.id !== v.id && o.externalGpsId === d.externalId && o.externalGpsProvider === ci.provider.toLowerCase());
+                                    return (
+                                      <option key={d.externalId} value={`${ci.id}|${d.externalId}`}>
+                                        {d.name} · {d.externalId}
+                                        {owner ? ` (${t('integrations.inUseBy', { plate: owner.identifier })})` : ''}
+                                      </option>
+                                    );
+                                  })}
+                                </optgroup>
+                              ))}
+                            </Select>
+                          </div>
+                        </Td>
+                        <Td className="text-sm text-ink-muted">{unit?.lastPositionAt ? formatRelative(unit.lastPositionAt, lng) : '—'}</Td>
+                      </Tr>
+                    );
+                  })}
+                </tbody>
+              </Table>
+            )}
           </CardBody>
         </Card>
       ) : null}
