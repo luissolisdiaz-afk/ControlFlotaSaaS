@@ -106,6 +106,27 @@ enum VehicleDocumentType {
   @@map("vehicle_document_type")
 }
 
+// Periodicidad de la revisión técnica / de gases (DS 156/1990 MTT, art. 7).
+// Ver src/documents/prt-rules.ts.
+enum InspectionRegime {
+  ANNUAL_BY_PLATE // Anual, mes según último dígito de la patente
+  SEMIANNUAL // Cada 6 meses (carga > 1.750 kg, buses, taxis, escolares, gases RM…)
+  EVERY_4_MONTHS // Cada 4 meses (escolar ≥ 15 años, bus urbano ≥ 20 años)
+  NOT_REQUIRED // No circula por vías públicas (maquinaria)
+
+  @@map("inspection_regime")
+}
+
+// Renovación de un documento que sube el conductor y aprueba el supervisor.
+enum DocumentRenewalStatus {
+  PENDING // Esperando revisión del supervisor
+  APPROVED // Aprobada: se actualizó el vencimiento del vehículo
+  REJECTED // Rechazada con motivo: el conductor debe subirla de nuevo
+  CANCELLED // El conductor la retiró antes de la revisión
+
+  @@map("document_renewal_status")
+}
+
 enum ChecklistTemplateStatus {
   DRAFT
   PUBLISHED
@@ -364,6 +385,7 @@ model Tenant {
   invoices             Invoice[]
   payments             Payment[]
   expenseInvoices      ExpenseInvoice[]
+  documentRenewals     VehicleDocumentRenewal[]
   substitutions        SupervisorSubstitution[]
   auditLogs            AuditLog[]
   planRef              Plan                     @relation(fields: [plan], references: [code], onDelete: Restrict, onUpdate: Cascade)
@@ -431,6 +453,8 @@ model User {
   paymentsRecorded             Payment[]
   expenseInvoicesUploaded      ExpenseInvoice[]           @relation("ExpenseUploader")
   expenseInvoicesReviewed      ExpenseInvoice[]           @relation("ExpenseReviewer")
+  renewalsSubmitted            VehicleDocumentRenewal[]   @relation("RenewalSubmitter")
+  renewalsReviewed             VehicleDocumentRenewal[]   @relation("RenewalReviewer")
   substitutionsAsAbsent        SupervisorSubstitution[]   @relation("SubstitutionAbsent")
   substitutionsAsSubstitute    SupervisorSubstitution[]   @relation("SubstitutionSubstitute")
   substitutionsCreated         SupervisorSubstitution[]   @relation("SubstitutionCreatedBy")
@@ -491,6 +515,10 @@ model Vehicle {
   lastKnownLongitude  Float?    @map("last_known_longitude")
   lastKnownAt         DateTime? @map("last_known_at") @db.Timestamptz(3)
 
+  // Excepción a la periodicidad de la empresa para este vehículo (NULL = según su tipo).
+  inspectionRegime InspectionRegime? @map("inspection_regime")
+  emissionsRegime  InspectionRegime? @map("emissions_regime") // NULL = según tipo / igual que la técnica
+
   // Plantilla de checklist que se usa por defecto para este vehículo.
   defaultTemplateId String? @map("default_template_id") @db.Uuid
 
@@ -510,6 +538,7 @@ model Vehicle {
   maintenanceAlerts MaintenanceAlert[]
   telemetryReadings TelemetryReading[]
   expenseInvoices   ExpenseInvoice[]
+  documentRenewals  VehicleDocumentRenewal[]
 
   @@unique([id, tenantId])
   @@unique([tenantId, identifier])
@@ -829,11 +858,12 @@ model Attachment {
   capturedAt   DateTime?      @map("captured_at") @db.Timestamptz(3)
   createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  tenant         Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  submission     ChecklistSubmission? @relation(fields: [submissionId, tenantId], references: [id, tenantId], onDelete: Restrict)
-  alert          MaintenanceAlert?    @relation(fields: [alertId], references: [id], onDelete: SetNull)
-  uploadedBy     User?                @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  tenant         Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  submission     ChecklistSubmission?        @relation(fields: [submissionId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  alert          MaintenanceAlert?           @relation(fields: [alertId], references: [id], onDelete: SetNull)
+  uploadedBy     User?                       @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
   expenseInvoice ExpenseInvoice?
+  renewalFile    VehicleDocumentRenewalFile?
 
   @@unique([id, tenantId])
   @@index([tenantId, submissionId])
@@ -1202,4 +1232,63 @@ model AuditLog {
   @@index([tenantId, createdAt(sort: Desc)])
   @@index([tenantId, entityType, entityId])
   @@map("audit_logs")
+}
+
+// -----------------------------------------------------------------------------
+// Renovación de documentos del vehículo (revisión técnica, gases, SOAP…)
+// -----------------------------------------------------------------------------
+
+// El conductor asignado sube el certificado renovado (PDF o foto de alta resolución) con la
+// nueva fecha de vencimiento. Queda PENDING hasta que un supervisor con el vehículo en su
+// alcance (o el Admin) revisa el archivo y la aprueba o la rechaza. Solo al aprobar se
+// actualiza el vencimiento en vehicle_documents. Nunca se borra: es el historial.
+model VehicleDocumentRenewal {
+  id            String              @id @default(uuid(7)) @db.Uuid
+  tenantId      String              @map("tenant_id") @db.Uuid
+  vehicleId     String              @map("vehicle_id") @db.Uuid
+  type          VehicleDocumentType
+  submittedById String              @map("submitted_by_id") @db.Uuid
+
+  number             String?   @db.VarChar(80) // Folio del certificado
+  issuedAt           DateTime  @map("issued_at") @db.Date // Fecha de la revisión / emisión
+  expiresAt          DateTime  @map("expires_at") @db.Date // Vencimiento que declara el conductor
+  suggestedExpiresAt DateTime? @map("suggested_expires_at") @db.Date // Calculado por patente y periodicidad
+  previousExpiresAt  DateTime? @map("previous_expires_at") @db.Date // Vencimiento vigente al subirla
+
+  status            DocumentRenewalStatus @default(PENDING)
+  reviewedById      String?               @map("reviewed_by_id") @db.Uuid
+  reviewedAt        DateTime?             @map("reviewed_at") @db.Timestamptz(3)
+  approvedExpiresAt DateTime?             @map("approved_expires_at") @db.Date // Lo que quedó en el vehículo (el supervisor puede corregir)
+  reviewNote        String?               @map("review_note") @db.VarChar(500) // Motivo del rechazo u observación
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant      Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vehicle     Vehicle                      @relation(fields: [vehicleId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  submittedBy User                         @relation("RenewalSubmitter", fields: [submittedById, tenantId], references: [id, tenantId], onDelete: NoAction)
+  reviewedBy  User?                        @relation("RenewalReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  files       VehicleDocumentRenewalFile[]
+
+  // Además, en la migración: CHECKs de coherencia por estado y un único PENDING por
+  // vehículo y tipo de documento (índice único parcial).
+  @@unique([id, tenantId])
+  @@index([tenantId, status, createdAt(sort: Desc)])
+  @@index([vehicleId, type])
+  @@map("vehicle_document_renewals")
+}
+
+// Archivos de una renovación (certificado, reverso, oblea…). Un archivo sirve a una sola renovación.
+model VehicleDocumentRenewalFile {
+  renewalId    String @map("renewal_id") @db.Uuid
+  tenantId     String @map("tenant_id") @db.Uuid
+  attachmentId String @map("attachment_id") @db.Uuid
+  position     Int    @db.SmallInt
+
+  renewal    VehicleDocumentRenewal @relation(fields: [renewalId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  attachment Attachment             @relation(fields: [attachmentId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@id([renewalId, position])
+  @@unique([attachmentId, tenantId]) // Un archivo = una renovación
+  @@map("vehicle_document_renewal_files")
 }

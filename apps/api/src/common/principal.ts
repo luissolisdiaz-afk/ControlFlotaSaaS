@@ -16,6 +16,8 @@ export const SUBADMIN_PERMISSIONS = [
   'vehicles.write',
   'users.write',
   'templates.write',
+  /** Revisar y aprobar las renovaciones de documentos que suben los conductores. */
+  'documents.review',
 ] as const;
 export type Permission = (typeof SUBADMIN_PERMISSIONS)[number];
 

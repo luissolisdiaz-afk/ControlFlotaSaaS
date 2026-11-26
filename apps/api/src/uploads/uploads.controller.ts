@@ -10,7 +10,8 @@ import type { TenantPrincipal } from '../common/principal';
 import { isoDateTime, parse } from '../common/zod';
 import { env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
-import { ALLOWED_BY_KIND, sniffMime } from './file-type';
+import { MIN_DOCUMENT_IMAGE } from '../documents/prt-rules';
+import { ALLOWED_BY_KIND, imageSize, sniffMime } from './file-type';
 import { StorageService } from './storage.service';
 
 const fieldsSchema = z.object({
@@ -41,6 +42,15 @@ export class UploadsController {
     if (!file) throw new ApiError('file_required', 422);
     const sniffed = sniffMime(file.buffer);
     if (!sniffed || !ALLOWED_BY_KIND[fields.kind].includes(sniffed.mime)) throw new ApiError('unsupported_file_type', 415);
+    if (fields.kind === 'DOCUMENT' && sniffed.mime.startsWith('image/')) {
+      // Un certificado (revisión técnica, SOAP…) debe poder leerse: se rechazan fotos chicas.
+      const size = imageSize(file.buffer);
+      const long = size ? Math.max(size.width, size.height) : 0;
+      const short = size ? Math.min(size.width, size.height) : 0;
+      if (long < MIN_DOCUMENT_IMAGE.longSide || short < MIN_DOCUMENT_IMAGE.shortSide) {
+        throw new ApiError('document_image_too_small', 422, undefined, { width: size?.width ?? null, height: size?.height ?? null, min: MIN_DOCUMENT_IMAGE });
+      }
+    }
 
     const month = new Date().toISOString().slice(0, 7);
     const key = `tenants/${user.tenantId}/${fields.kind.toLowerCase()}/${month}/${randomUUID()}.${sniffed.ext}`;

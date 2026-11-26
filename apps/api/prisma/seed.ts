@@ -209,6 +209,7 @@ async function main(): Promise<void> {
             'maintenance.close',
             'assignments.write',
             'vehicles.write',
+            'documents.review',
           ],
         },
         suspendedAt: null,
@@ -371,10 +372,13 @@ async function main(): Promise<void> {
       const documents = [
         { id: SEED_IDS.documents.hiluxInsurance, vehicleId: SEED_IDS.vehicles.hilux, type: VehicleDocumentType.INSURANCE, number: 'SOAP-2026-118822', expiresIn: 180 },
         { id: SEED_IDS.documents.hiluxInspection, vehicleId: SEED_IDS.vehicles.hilux, type: VehicleDocumentType.TECHNICAL_INSPECTION, number: 'RT-55821', expiresIn: 12 },
+        // La revisión de gases es un certificado aparte (en la RM las camionetas de empresas la hacen cada 6 meses).
+        { id: SEED_IDS.documents.hiluxEmissions, vehicleId: SEED_IDS.vehicles.hilux, type: VehicleDocumentType.EMISSIONS, number: 'EG-55821', expiresIn: 12 },
         { id: SEED_IDS.documents.navaraInsurance, vehicleId: SEED_IDS.vehicles.navara, type: VehicleDocumentType.INSURANCE, number: 'SOAP-2026-118823', expiresIn: 180 },
         { id: SEED_IDS.documents.navaraRegistration, vehicleId: SEED_IDS.vehicles.navara, type: VehicleDocumentType.REGISTRATION, number: 'PC-2026-77310', expiresIn: 150 },
         { id: SEED_IDS.documents.volvoInsurance, vehicleId: SEED_IDS.vehicles.volvo, type: VehicleDocumentType.INSURANCE, number: 'SOAP-2026-118824', expiresIn: 180 },
         { id: SEED_IDS.documents.volvoInspection, vehicleId: SEED_IDS.vehicles.volvo, type: VehicleDocumentType.TECHNICAL_INSPECTION, number: 'RT-90412', expiresIn: 75 },
+        { id: SEED_IDS.documents.volvoEmissions, vehicleId: SEED_IDS.vehicles.volvo, type: VehicleDocumentType.EMISSIONS, number: 'EG-90412', expiresIn: 75 },
         { id: SEED_IDS.documents.volvoPermit, vehicleId: SEED_IDS.vehicles.volvo, type: VehicleDocumentType.OPERATING_PERMIT, number: 'MTT-CARGA-4471', expiresIn: 300 },
       ];
 

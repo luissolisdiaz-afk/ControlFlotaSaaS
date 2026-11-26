@@ -134,7 +134,7 @@ export class PlatformService {
           distanceUnit: input.distanceUnit,
           volumeUnit: input.volumeUnit,
           vehicleIdentifierLabel: input.vehicleIdentifierLabel,
-          settings: { subadminPermissions: ['dashboard.view', 'trips.view', 'submissions.view', 'alerts.manage', 'assignments.write'] },
+          settings: { subadminPermissions: ['dashboard.view', 'trips.view', 'submissions.view', 'alerts.manage', 'assignments.write', 'documents.review'] },
           trialEndsAt,
           currentPeriodEndsAt: trialEndsAt,
         },

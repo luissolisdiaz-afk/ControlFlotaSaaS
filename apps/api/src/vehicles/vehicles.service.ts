@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, type VehicleDocumentType, type VehicleStatus, type VehicleType } from '@prisma/client';
+import { Prisma, type InspectionRegime, type VehicleDocumentType, type VehicleStatus, type VehicleType } from '@prisma/client';
 import { ApiError, conflict, notFound, unprocessable } from '../common/api-error';
 import { canSeeVehicle, vehicleFilter, type TenantPrincipal } from '../common/principal';
 import { serializeVehicle } from '../common/serialize';
@@ -27,6 +27,8 @@ export interface VehicleInput {
   externalGpsId: string | null;
   gpsIntegrationId: string | null;
   defaultTemplateId: string | null;
+  inspectionRegime: InspectionRegime | null;
+  emissionsRegime: InspectionRegime | null;
   notes: string | null;
   documents?: VehicleDocumentInput[];
 }

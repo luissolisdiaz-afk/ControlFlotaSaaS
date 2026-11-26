@@ -4,6 +4,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AlertsModule } from './alerts/alerts.controller';
 import { AuditModule } from './audit/audit.service';
+import { RenewalsModule } from './documents/renewals.controller';
 import { AssignmentsModule } from './assignments/assignments.controller';
 import { AuthModule } from './auth/auth.module';
 import { env } from './config/env';
@@ -56,6 +57,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     GpsModule,
     ExpensesModule,
     SubstitutionsModule,
+    RenewalsModule,
   ],
   // El throttler va antes del guard de autenticación (registrado en AuthModule).
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { VehicleDocumentType, VehicleStatus, VehicleType } from '@prisma/client';
+import { InspectionRegime, VehicleDocumentType, VehicleStatus, VehicleType } from '@prisma/client';
 import { z } from 'zod';
 import { RequirePermission, Roles, TenantUser } from '../common/decorators';
 import type { TenantPrincipal } from '../common/principal';
@@ -28,6 +28,9 @@ const vehicleSchema = z.object({
   externalGpsId: optionalText(80),
   gpsIntegrationId: z.string().uuid().nullish().transform((v) => v ?? null),
   defaultTemplateId: z.string().uuid().nullish().transform((v) => v ?? null),
+  /** Excepción a la periodicidad de revisión técnica / gases de la empresa (null = según el tipo). */
+  inspectionRegime: z.nativeEnum(InspectionRegime).nullish().transform((v) => v ?? null),
+  emissionsRegime: z.nativeEnum(InspectionRegime).nullish().transform((v) => v ?? null),
   notes: optionalText(2000),
   documents: z.array(documentSchema).max(30).optional(),
 });

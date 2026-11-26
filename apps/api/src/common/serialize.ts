@@ -10,6 +10,7 @@ import type {
   VehicleAssignment,
   VehicleDocument,
 } from '@prisma/client';
+import { documentRulesOf } from '../documents/prt-rules';
 
 /**
  * Conversión de filas Prisma a la forma JSON del contrato (apps/web/src/lib/api/types.ts):
@@ -82,7 +83,7 @@ export function serializeTenant(t: Tenant, billing?: TenantBilling) {
     distanceUnit: t.distanceUnit,
     volumeUnit: t.volumeUnit,
     vehicleIdentifierLabel: t.vehicleIdentifierLabel,
-    settings: { subadminPermissions: settings.subadminPermissions ?? [], notifications: { ...DEFAULT_NOTIFICATIONS, ...((settings.notifications as object) ?? {}) }, gpsRules: gpsRulesOf(t.settings) },
+    settings: { subadminPermissions: settings.subadminPermissions ?? [], notifications: { ...DEFAULT_NOTIFICATIONS, ...((settings.notifications as object) ?? {}) }, gpsRules: gpsRulesOf(t.settings), documentRules: documentRulesOf(t.settings) },
     monthlyFee: billing?.monthlyFee ?? null,
     currency: billing?.currency ?? null,
     alertWebhookUrl: t.alertWebhookUrl, // el secreto HMAC nunca se devuelve
@@ -154,6 +155,8 @@ export function serializeVehicle(v: Vehicle & { documents?: VehicleDocument[] })
     lastKnownLongitude: v.lastKnownLongitude,
     lastKnownAt: iso(v.lastKnownAt),
     defaultTemplateId: v.defaultTemplateId,
+    inspectionRegime: v.inspectionRegime,
+    emissionsRegime: v.emissionsRegime,
     notes: v.notes,
     archivedAt: iso(v.archivedAt),
     documents: (v.documents ?? []).map(serializeDocument),

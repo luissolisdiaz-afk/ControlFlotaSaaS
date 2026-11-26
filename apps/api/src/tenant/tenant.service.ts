@@ -5,6 +5,7 @@ import { notFound } from '../common/api-error';
 import { assertPublicUrl } from '../common/safe-url';
 import type { Permission } from '../common/principal';
 import { gpsRulesOf, serializeTenant, type GpsRules } from '../common/serialize';
+import { documentRulesOf, type DocumentRules } from '../documents/prt-rules';
 import { MailService } from '../mail/mail.service';
 import { BillingService } from '../platform/billing.service';
 import { env } from '../config/env';
@@ -22,6 +23,7 @@ export interface TenantSettingsInput {
   subadminPermissions?: Permission[];
   notifications?: { criticalEmail: boolean; recipients: string[]; documentExpiryDays: number; dailyDigest: boolean; whatsappCritical: boolean; whatsappNumbers: string[] };
   gpsRules?: Partial<GpsRules>;
+  documentRules?: { renewalWindowDays?: number; technicalByType?: Partial<DocumentRules['technicalByType']>; emissionsByType?: Partial<DocumentRules['emissionsByType']> };
   alertWebhookUrl?: string | null;
 }
 
@@ -56,16 +58,24 @@ export class TenantService implements OnModuleInit, OnApplicationShutdown {
     return serializeTenant(tenant, { monthlyFee: Number(subtotal), currency });
   }
 
-  async update(tenantId: string, { subadminPermissions, notifications, gpsRules, ...input }: TenantSettingsInput) {
+  async update(tenantId: string, { subadminPermissions, notifications, gpsRules, documentRules, ...input }: TenantSettingsInput) {
     const current = await this.prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { settings: true } });
     const data: Prisma.TenantUpdateInput = { ...input };
     if (input.alertWebhookUrl) await assertPublicUrl(input.alertWebhookUrl);
-    if (subadminPermissions || notifications || gpsRules) {
+    if (subadminPermissions || notifications || gpsRules || documentRules) {
       data.settings = {
         ...((current.settings as object) ?? {}),
         ...(subadminPermissions ? { subadminPermissions: [...new Set(subadminPermissions)] } : {}),
         ...(notifications ? { notifications } : {}),
         ...(gpsRules ? { gpsRules: { ...gpsRulesOf(current.settings), ...gpsRules } } : {}),
+        ...(documentRules ? { documentRules: (() => {
+          const cur = documentRulesOf(current.settings);
+          return {
+            renewalWindowDays: documentRules.renewalWindowDays ?? cur.renewalWindowDays,
+            technicalByType: { ...cur.technicalByType, ...(documentRules.technicalByType ?? {}) },
+            emissionsByType: { ...cur.emissionsByType, ...(documentRules.emissionsByType ?? {}) },
+          };
+        })() } : {}),
       };
     }
     await this.prisma.tenant.update({ where: { id: tenantId }, data });

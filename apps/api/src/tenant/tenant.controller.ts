@@ -4,6 +4,7 @@ import { WHATSAPP_NUMBER } from '../messaging/whatsapp.service';
 import { Roles, TenantUser } from '../common/decorators';
 import { SUBADMIN_PERMISSIONS, type TenantPrincipal } from '../common/principal';
 import { optionalText, parse, timeZone } from '../common/zod';
+import { INSPECTION_REGIMES, VEHICLE_TYPES } from '../documents/prt-rules';
 import { BillingService } from '../platform/billing.service';
 import { TenantService } from './tenant.service';
 
@@ -40,6 +41,18 @@ const settingsSchema = z
         movementOdometerKm: z.number().min(0.1).max(100),
         movementSpeedKph: z.number().min(1).max(200),
         movementConsecutiveReadings: z.number().int().min(1).max(20),
+      })
+      .partial()
+      .strict(),
+    /**
+     * Revisión técnica y de gases: desde cuántos días antes del vencimiento el conductor puede
+     * subir la renovación y la periodicidad por tipo de vehículo (DS 156/1990 MTT, art. 7).
+     */
+    documentRules: z
+      .object({
+        renewalWindowDays: z.number().int().min(1).max(120),
+        technicalByType: z.partialRecord(z.enum(VEHICLE_TYPES), z.enum(INSPECTION_REGIMES)),
+        emissionsByType: z.partialRecord(z.enum(VEHICLE_TYPES), z.enum([...INSPECTION_REGIMES, 'SAME_AS_TECHNICAL'])),
       })
       .partial()
       .strict(),

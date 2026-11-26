@@ -10,10 +10,12 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
+import { deflateSync } from 'node:zlib';
 import { after, before, describe, it } from 'node:test';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { SEED_IDS } from '../prisma/seed/ids';
 import { buildDemoInvoicePdf, buildSimplePdf } from '../src/expenses/simple-pdf';
+import { documentRulesOf, regimeFor, suggestDueDate } from '../src/documents/prt-rules';
 import { MovementMonitor } from '../src/gps/movement-monitor.service';
 import type { PrismaService } from '../src/prisma/prisma.service';
 
@@ -108,6 +110,7 @@ before(async () => {
 });
 
 after(async () => {
+  if (process.env.E2E_LOGS) console.log(logs.slice(-6000));
   server?.kill();
   await prisma.$disconnect();
 });
@@ -961,5 +964,180 @@ describe('mensajería: SMTP y WhatsApp configurados por el dueño', () => {
     assert.equal(crit.status, 201);
     await waitFor(() => evolution.some((e) => e.body?.number === '56911112222' && /Alerta crítica/.test(e.body.text) && /Choque en ruta/.test(e.body.text)), 'WhatsApp de la alerta crítica');
     await prisma.maintenanceAlert.updateMany({ where: { id: crit.body.id }, data: { status: 'DISMISSED', resolvedAt: new Date() } });
+  });
+});
+
+/** PNG gris válido del tamaño pedido (para probar el mínimo de resolución de documentos). */
+function pngOf(width: number, height: number): Buffer {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (b: Buffer) => {
+    let c = 0xffffffff;
+    for (const x of b) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bits
+  ihdr[9] = 0; // escala de grises
+  const raw = Buffer.alloc((width + 1) * height, 0x80);
+  for (let y = 0; y < height; y++) raw[y * (width + 1)] = 0; // filtro "none"
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+describe('renovación de documentos: el conductor sube y el supervisor aprueba', () => {
+  const todayCl = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+  const uploadDoc = async (token: string, file: Buffer, type: string, name: string) => {
+    const form = new FormData();
+    form.append('kind', 'DOCUMENT');
+    form.append('file', new Blob([new Uint8Array(file)], { type }), name);
+    return api('POST', '/uploads', { token, form });
+  };
+
+  before(async () => {
+    await prisma.vehicleDocumentRenewal.deleteMany({ where: { tenantId: SEED_IDS.tenant } });
+    // Revisión técnica y de gases de la Hilux por vencer (dentro de la ventana de 45 días).
+    const soon = new Date(Date.now() + 10 * 86_400_000);
+    await prisma.vehicleDocument.updateMany({ where: { vehicleId: SEED_IDS.vehicles.hilux, type: { in: ['TECHNICAL_INSPECTION', 'EMISSIONS'] } }, data: { expiresAt: soon } });
+  });
+
+  it('exige fotos legibles, valida asignación, ventana y fechas, y solo cambia el vencimiento al aprobar', async () => {
+    const worker = (await login('conductor1@transportes-andinos.example')).accessToken;
+    const supervisor = await login('supervisor@transportes-andinos.example');
+    const today = todayCl();
+
+    // Una foto chica no sirve para leer un certificado.
+    const small = await uploadDoc(worker, PNG, 'image/png', 'rt.png');
+    assert.equal(small.status, 422);
+    assert.equal(small.body.code, 'document_image_too_small');
+    const photo = await uploadDoc(worker, pngOf(2000, 1400), 'image/png', 'rt.png');
+    assert.equal(photo.status, 201, JSON.stringify(photo.body));
+    const pdf = await uploadDoc(worker, Buffer.from(buildSimplePdf([{ text: 'CERTIFICADO DE REVISION TECNICA', x: 50, y: 780 }, { text: 'RKTB-21', x: 50, y: 760 }])), 'application/pdf', 'rt.pdf');
+    assert.equal(pdf.status, 201, JSON.stringify(pdf.body));
+
+    // Patente RKTB-21 termina en 1 → abril; la sugerencia sale del calendario.
+    const rules = documentRulesOf(null);
+    const expected = suggestDueDate({ regime: regimeFor({ identifier: 'RKTB-21', type: 'PICKUP', inspectionRegime: null, emissionsRegime: null }, 'TECHNICAL_INSPECTION', rules), identifier: 'RKTB-21', inspectedOn: today }).dueOn!;
+    assert.match(expected, /-04-30$/);
+
+    const body = { vehicleId: SEED_IDS.vehicles.hilux, type: 'TECHNICAL_INSPECTION', fileKeys: [pdf.body.key, photo.body.key], issuedAt: today, expiresAt: expected, number: 'RT-777' };
+    // Vehículo no asignado a este conductor
+    const notMine = await api('POST', '/document-renewals', { token: worker, body: { ...body, vehicleId: SEED_IDS.vehicles.volvo } });
+    assert.equal(notMine.status, 403);
+    // Fechas imposibles
+    const past = await api('POST', '/document-renewals', { token: worker, body: { ...body, expiresAt: today } });
+    assert.equal(past.status, 422);
+    assert.equal(past.body.code, 'renewal_already_expired');
+    // SOAP vigente por 180 días: aún no se puede renovar
+    const early = await api('POST', '/document-renewals', { token: worker, body: { ...body, type: 'INSURANCE' } });
+    assert.equal(early.status, 409);
+    assert.equal(early.body.code, 'renewal_window_closed');
+
+    const created = await api('POST', '/document-renewals', { token: worker, body });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.status, 'PENDING');
+    assert.equal(created.body.suggestedExpiresAt, expected);
+    assert.equal(created.body.dateMismatch, false);
+    assert.equal(created.body.files.length, 2);
+    assert.equal(created.body.files[0].mimeType, 'application/pdf');
+
+    // Una sola pendiente por documento, y un archivo no se reutiliza.
+    const dup = await api('POST', '/document-renewals', { token: worker, body });
+    assert.equal(dup.status, 409);
+    // El otro conductor de la Hilux la ve "en revisión" en su inicio.
+    const w2 = (await login('conductor2@transportes-andinos.example')).accessToken;
+    const home = await api('GET', '/dashboard/worker', { token: w2 });
+    const hilux = home.body.vehicles.find((v: any) => v.id === SEED_IDS.vehicles.hilux);
+    assert.equal(hilux.renewals.find((r: any) => r.type === 'TECHNICAL_INSPECTION')?.status, 'PENDING');
+
+    // Mientras está pendiente, el vencimiento del vehículo no cambia.
+    const before = await prisma.vehicleDocument.findFirstOrThrow({ where: { vehicleId: SEED_IDS.vehicles.hilux, type: 'TECHNICAL_INSPECTION' } });
+    assert.notEqual(before.expiresAt.toISOString().slice(0, 10), expected);
+
+    // Un supervisor sin la Hilux en su alcance no la ve ni la aprueba.
+    await prisma.user.update({ where: { id: SEED_IDS.users.subadmin }, data: { vehicleScope: [SEED_IDS.vehicles.volvo] } });
+    try {
+      const hidden = await api('POST', `/document-renewals/${created.body.id}/approve`, { token: supervisor.accessToken, body: {} });
+      assert.equal(hidden.status, 404);
+      const list = await api('GET', '/document-renewals?status=PENDING', { token: supervisor.accessToken });
+      assert.equal(list.body.length, 0);
+    } finally {
+      await prisma.user.update({ where: { id: SEED_IDS.users.subadmin }, data: { vehicleScope: Prisma.DbNull } });
+    }
+
+    const kpis = await api('GET', '/dashboard/company', { token: supervisor.accessToken });
+    assert.equal(kpis.body.pendingRenewals, 1);
+    const detail = await api('GET', `/document-renewals/${created.body.id}`, { token: supervisor.accessToken });
+    assert.equal(detail.status, 200);
+    assert.equal(detail.body.currentDocument.expiresAt, before.expiresAt.toISOString().slice(0, 10));
+
+    // El supervisor puede ver el archivo que subió el conductor.
+    const url = await api('GET', `/uploads/${encodeURIComponent(created.body.files[0].key)}/url`, { token: supervisor.accessToken });
+    assert.equal(url.status, 200);
+
+    // Aprueba corrigiendo el folio: recién ahí se actualiza el vehículo.
+    const ok = await api('POST', `/document-renewals/${created.body.id}/approve`, { token: supervisor.accessToken, body: { number: 'RT-778' } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.status, 'APPROVED');
+    assert.equal(ok.body.approvedExpiresAt, expected);
+    const after = await prisma.vehicleDocument.findFirstOrThrow({ where: { vehicleId: SEED_IDS.vehicles.hilux, type: 'TECHNICAL_INSPECTION' } });
+    assert.equal(after.expiresAt.toISOString().slice(0, 10), expected);
+    assert.equal(after.number, 'RT-778');
+    assert.equal(after.fileKey, pdf.body.key);
+    const again = await api('POST', `/document-renewals/${created.body.id}/approve`, { token: supervisor.accessToken, body: {} });
+    assert.equal(again.status, 409);
+    const audit = await prisma.auditLog.findFirst({ where: { action: 'document_renewal.approved', entityId: SEED_IDS.vehicles.hilux } });
+    assert.ok(audit);
+  });
+
+  it('gases va por separado; el rechazo exige motivo y el conductor lo ve', async () => {
+    const worker = (await login('conductor1@transportes-andinos.example')).accessToken;
+    const admin = (await login('admin@transportes-andinos.example')).accessToken;
+    const today = todayCl();
+    const photo = await uploadDoc(worker, pngOf(1800, 1200), 'image/png', 'gases.png');
+    const nextYear = `${Number(today.slice(0, 4)) + 1}${today.slice(4, 8)}28`;
+    const created = await api('POST', '/document-renewals', {
+      token: worker,
+      body: { vehicleId: SEED_IDS.vehicles.hilux, type: 'EMISSIONS', fileKeys: [photo.body.key], issuedAt: today, expiresAt: nextYear },
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+
+    // Solo el revisor decide; el conductor no puede aprobar.
+    assert.equal((await api('POST', `/document-renewals/${created.body.id}/approve`, { token: worker, body: {} })).status, 403);
+    assert.equal((await api('POST', `/document-renewals/${created.body.id}/reject`, { token: admin, body: { reason: '' } })).status, 422);
+    const rejected = await api('POST', `/document-renewals/${created.body.id}/reject`, { token: admin, body: { reason: 'La foto está cortada: no se ve la fecha de vencimiento' } });
+    assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+    assert.equal(rejected.body.status, 'REJECTED');
+    const mine = await api('GET', '/document-renewals', { token: worker });
+    assert.equal(mine.body.find((r: any) => r.id === created.body.id)?.reviewNote, 'La foto está cortada: no se ve la fecha de vencimiento');
+    assert.equal((await api('POST', `/document-renewals/${created.body.id}/cancel`, { token: worker })).status, 409);
+
+    // La empresa puede separar la periodicidad de gases (RM, persona jurídica: cada 6 meses).
+    const patched = await api('PATCH', '/tenant', { token: admin, body: { documentRules: { renewalWindowDays: 60, emissionsByType: { PICKUP: 'SEMIANNUAL' } } } });
+    assert.equal(patched.status, 200, JSON.stringify(patched.body));
+    assert.equal(patched.body.settings.documentRules.emissionsByType.PICKUP, 'SEMIANNUAL');
+    assert.equal(patched.body.settings.documentRules.technicalByType.PICKUP, 'ANNUAL_BY_PLATE');
+    const photo2 = await uploadDoc(worker, pngOf(1800, 1200), 'image/png', 'gases2.png');
+    const second = await api('POST', '/document-renewals', {
+      token: worker,
+      body: { vehicleId: SEED_IDS.vehicles.hilux, type: 'EMISSIONS', fileKeys: [photo2.body.key], issuedAt: today, expiresAt: nextYear },
+    });
+    assert.equal(second.status, 201, JSON.stringify(second.body));
+    // Semestral con dígito 1 → abril / octubre: la fecha a un año no calza y se marca.
+    assert.equal(second.body.dateMismatch, true);
+    assert.equal((await api('POST', `/document-renewals/${second.body.id}/cancel`, { token: worker })).status, 200);
+    await api('PATCH', '/tenant', { token: admin, body: { documentRules: { renewalWindowDays: 45, emissionsByType: { PICKUP: 'SAME_AS_TECHNICAL' } } } });
   });
 });
