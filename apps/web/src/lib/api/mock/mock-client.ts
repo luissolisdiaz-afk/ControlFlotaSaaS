@@ -716,16 +716,19 @@ export class MockApiClient implements ApiClient {
     const clean = (x: string) => x.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
     const wanted: { key: string; base: string }[] = [];
     let n = 0;
+    let signature: string | null = null;
     for (const { section, question } of tpl ? iterateQuestions(tpl.schema) : []) {
       const a = s.answers[question.id];
       const keys = [...(a?.photoKeys ?? [])];
-      if (question.type === 'signature' && typeof a?.value === 'string' && !a.value.startsWith('typed:')) keys.push(a.value);
+      // Igual que la API: la firma va al final como "Firma del conductor"
+      if (question.type === 'signature' && typeof a?.value === 'string' && !a.value.startsWith('typed:')) signature = a.value;
       keys.forEach((key, i) => {
         n++;
         const base = `${String(n).padStart(2, '0')} - ${clean(section.title.es ?? section.id)} - ${clean(question.label.es ?? question.id)}${keys.length > 1 ? ` (${i + 1})` : ''}`;
         wanted.push({ key, base });
       });
     }
+    if (signature) wanted.push({ key: signature, base: 'Firma del conductor' });
     const files: { name: string; data: Uint8Array }[] = [];
     for (const w of wanted) {
       const src = w.key.startsWith('demo/') ? `/${w.key}` : db.files[w.key];
