@@ -47,6 +47,10 @@ export function SettingsPage() {
   const [form, setForm] = useState<TenantSettingsInput>({});
   const [busy, setBusy] = useState(false);
   const [recipients, setRecipients] = useState('');
+  const [waNumbers, setWaNumbers] = useState('');
+  const waList = waNumbers.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+  const waInvalid = waList.filter((n) => !/^\+[0-9]{8,15}$/.test(n));
+  const waError = waInvalid.length ? t('notifications.waInvalid', { numbers: waInvalid.join(', ') }) : waList.length > 10 ? t('notifications.waMax') : null;
   const notif = form.notifications ?? DEFAULT_NOTIFICATIONS;
   const rules: GpsRules = { ...DEFAULT_GPS_RULES, ...form.gpsRules };
   const setRule = (k: keyof GpsRules, v: number) => setForm((f) => ({ ...f, gpsRules: { ...DEFAULT_GPS_RULES, ...f.gpsRules, [k]: v } }));
@@ -93,6 +97,7 @@ export function SettingsPage() {
       gpsRules: { ...DEFAULT_GPS_RULES, ...tenant.settings.gpsRules },
     });
     setRecipients((tenant.settings.notifications?.recipients ?? []).join(', '));
+    setWaNumbers((tenant.settings.notifications?.whatsappNumbers ?? []).join(', '));
   }, [tenant]);
 
   const set = <K extends keyof TenantSettingsInput>(k: K, v: TenantSettingsInput[K]) => setForm((f) => ({ ...f, [k]: v }));
@@ -213,7 +218,14 @@ export function SettingsPage() {
 
         <TabsContent value="notifications">
           <form
-            onSubmit={(e) => void save(e, { notifications: { ...notif, recipients: recipients.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean) } })}
+            onSubmit={(e) => {
+              if (notif.whatsappCritical && waError) {
+                e.preventDefault();
+                document.getElementById('wa-numbers')?.focus();
+                return;
+              }
+              void save(e, { notifications: { ...notif, recipients: recipients.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean), whatsappNumbers: waList } });
+            }}
             className="grid max-w-3xl gap-4"
           >
             <p className="text-ink-muted">{t('notifications.intro')}</p>
@@ -243,6 +255,21 @@ export function SettingsPage() {
             <Field label={t('notifications.recipients')} hint={t('notifications.recipientsHelp')}>
               {(p) => <Textarea {...p} rows={2} value={recipients} onChange={(e) => setRecipients(e.target.value)} />}
             </Field>
+            <fieldset className="grid gap-3 rounded-lg border border-line bg-surface p-4">
+              <legend className="px-1 font-display text-lg font-semibold uppercase tracking-wider">{t('notifications.waTitle')}</legend>
+              <label className="flex min-h-11 items-start gap-3">
+                <Checkbox className="mt-0.5" checked={!!notif.whatsappCritical} onChange={(e) => setNotif({ whatsappCritical: e.target.checked })} />
+                <span>
+                  <span className="block font-semibold">{t('notifications.waCritical')}</span>
+                  <span className="text-sm text-ink-muted">{t('notifications.waCriticalHelp')}</span>
+                </span>
+              </label>
+              {notif.whatsappCritical ? (
+                <Field label={t('notifications.waNumbers')} hint={t('notifications.waNumbersHelp')} error={waError} id="wa-numbers">
+                  {(p) => <Textarea {...p} rows={2} inputMode="tel" placeholder="+56912345678, +56987654321" value={waNumbers} onChange={(e) => setWaNumbers(e.target.value)} />}
+                </Field>
+              ) : null}
+            </fieldset>
             {saveBar}
           </form>
         </TabsContent>

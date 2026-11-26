@@ -86,6 +86,44 @@ export interface NotificationSettings {
   documentExpiryDays: number;
   /** Resumen diario por correo a las 07:00 hora de la empresa. */
   dailyDigest: boolean;
+  /** Enviar por WhatsApp las alertas críticas (CRITICAL o que bloquean el vehículo). */
+  whatsappCritical?: boolean;
+  /** Números que reciben esas alertas, formato +56912345678 (máximo 10). */
+  whatsappNumbers?: string[];
+}
+
+// --- Configuración de la plataforma (solo SUPERADMIN) ----------------------------------
+export type SmtpSecurity = 'TLS' | 'STARTTLS' | 'NONE';
+export interface SmtpSettings {
+  enabled: boolean;
+  host: string;
+  port: number;
+  security: SmtpSecurity;
+  username: string | null;
+  fromEmail: string;
+  fromName: string;
+  replyTo: string | null;
+  /** La clave nunca vuelve: solo se indica si existe. */
+  hasPassword: boolean;
+}
+export interface SmtpInput extends Omit<SmtpSettings, 'hasPassword' | 'username' | 'replyTo'> {
+  username?: string | null;
+  /** Omitida conserva la actual; null la borra. */
+  password?: string | null;
+  replyTo?: string | null;
+}
+/** WhatsApp central "Control Flota" mediante Evolution API. */
+export interface WhatsappSettings {
+  enabled: boolean;
+  baseUrl: string;
+  instance: string;
+  hasApiKey: boolean;
+}
+export interface WhatsappInput {
+  enabled: boolean;
+  baseUrl: string;
+  instance: string;
+  apiKey?: string;
 }
 
 export interface TenantSettings {

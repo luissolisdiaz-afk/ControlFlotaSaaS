@@ -190,6 +190,7 @@ const es = {
     history: 'Mi historial',
     preferences: 'Preferencias',
     billing: 'Facturación',
+    messaging: 'Correo y WhatsApp',
     integrations: 'Integraciones GPS',
   },
   auth: {

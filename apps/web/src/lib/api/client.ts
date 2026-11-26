@@ -25,6 +25,10 @@ import type {
   EmailPreferences,
   GeoFix,
   GpsAutoLinkResult,
+  SmtpInput,
+  SmtpSettings,
+  WhatsappInput,
+  WhatsappSettings,
   GpsDevice,
   GpsRules,
   GpsIntegration,
@@ -250,6 +254,18 @@ export interface ApiClient {
   updateTenant(id: UUID, patch: Partial<Pick<Tenant, 'plan' | 'maxVehicles' | 'maxUsers' | 'name'>>): Promise<TenantWithUsage>;
   /** GET /platform/plans */
   listPlans(): Promise<Plan[]>;
+  /** GET /platform/settings/smtp (null si nunca se configuró) */
+  getSmtpSettings(): Promise<SmtpSettings | null>;
+  /** PUT /platform/settings/smtp */
+  saveSmtpSettings(input: SmtpInput): Promise<SmtpSettings>;
+  /** POST /platform/settings/smtp/test: 502 smtp_error, 409 smtp_not_configured */
+  testSmtp(to: string): Promise<{ ok: true }>;
+  /** GET /platform/settings/whatsapp (null si nunca se configuró) */
+  getWhatsappSettings(): Promise<WhatsappSettings | null>;
+  /** PUT /platform/settings/whatsapp */
+  saveWhatsappSettings(input: WhatsappInput): Promise<WhatsappSettings>;
+  /** POST /platform/settings/whatsapp/test: con `to` envía un mensaje de prueba */
+  testWhatsapp(to?: string): Promise<{ ok: boolean; state: string }>;
   /** GET /platform/billing/summary */
   getBillingSummary(): Promise<BillingSummary>;
   /** GET /platform/invoices?status=&overdue=&tenantId=&limit=&offset= */
