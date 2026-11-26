@@ -1,3 +1,4 @@
+import './lib/polyfills';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 // Fuentes autohospedadas (SIL OFL 1.1): no se hace ninguna petición a Google Fonts.

@@ -1,0 +1,98 @@
+# ControlFlota: instalación completa con Docker Compose (Raspberry Pi 4 o VPS).
+# Uso:  cd deploy && ./preparar.sh && docker compose up -d --build
+# Guía: docs/instalacion/raspberry-pi.md
+#
+# Límites de memoria pensados para una Raspberry Pi 4 de 4 GB (~1,2 GB en total en
+# funcionamiento). En un servidor con más RAM se pueden subir en deploy/.env.
+name: controlflota
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: controlflota
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD, ejecuta ./preparar.sh}"
+      POSTGRES_DB: controlflota
+    # Ajustes para poca RAM y tarjeta SD/SSD lento.
+    command: >
+      postgres
+      -c shared_buffers=128MB
+      -c effective_cache_size=384MB
+      -c work_mem=4MB
+      -c maintenance_work_mem=64MB
+      -c max_connections=40
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U controlflota -d controlflota"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    deploy:
+      resources:
+        limits:
+          memory: ${POSTGRES_MEMORY:-512M}
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/docker/api.Dockerfile
+    image: controlflota/api:local
+    restart: unless-stopped
+    init: true # reenvía señales: `docker compose stop` cierra la API limpiamente
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://controlflota:${POSTGRES_PASSWORD}@postgres:5432/controlflota?schema=public
+      API_PUBLIC_URL: https://${PUBLIC_HOST}
+      APP_PUBLIC_URL: https://${PUBLIC_HOST}
+      CORS_ORIGINS: https://${PUBLIC_HOST}
+      TRUST_PROXY: "1"
+      NODE_OPTIONS: --max-old-space-size=${API_HEAP_MB:-384}
+    volumes:
+      - uploads:/data/uploads
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 120s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: ${API_MEMORY:-640M}
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/docker/web.Dockerfile
+      args:
+        VITE_MAP_TILES_URL: ${VITE_MAP_TILES_URL:-}
+    image: controlflota/web:local
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      PUBLIC_HOST: "${PUBLIC_HOST:?Falta PUBLIC_HOST, ejecuta ./preparar.sh}"
+      TLS_MODE: ${TLS_MODE:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    volumes:
+      # Certificados y la autoridad local de Caddy: se conservan entre reinicios.
+      - caddy_data:/data
+      - caddy_config:/config
+    deploy:
+      resources:
+        limits:
+          memory: ${WEB_MEMORY:-128M}
+
+volumes:
+  pgdata:
+  uploads:
+  caddy_data:
+  caddy_config:
