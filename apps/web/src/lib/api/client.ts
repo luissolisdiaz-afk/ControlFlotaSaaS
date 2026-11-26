@@ -23,7 +23,9 @@ import type {
   EmailCategory,
   EmailPreferences,
   GeoFix,
+  GpsAutoLinkResult,
   GpsDevice,
+  GpsRules,
   GpsIntegration,
   GpsProvider,
   BillingSummary,
@@ -87,7 +89,7 @@ export type TenantSettingsInput = Partial<
     Tenant,
     'name' | 'legalName' | 'taxId' | 'defaultLocale' | 'timezone' | 'distanceUnit' | 'volumeUnit' | 'vehicleIdentifierLabel'
   >
-> & { subadminPermissions?: SubadminPermission[]; notifications?: NotificationSettings };
+> & { subadminPermissions?: SubadminPermission[]; notifications?: NotificationSettings; gpsRules?: Partial<GpsRules> };
 
 export interface UserInput {
   role: Extract<UserRole, 'SUBADMIN' | 'WORKER'>;
@@ -295,6 +297,10 @@ export interface ApiClient {
   disconnectGpsIntegration(id: UUID): Promise<void>;
   /** GET /integrations/gps/:id/devices */
   listGpsDevices(id: UUID): Promise<GpsDevice[]>;
+  /** POST /integrations/gps/:id/auto-link: vincula cada equipo con la patente que aparece en su nombre */
+  autoLinkGps(id: UUID): Promise<GpsAutoLinkResult>;
+  /** GET /checklist-submissions/:id/photos.zip: fotos y firma de un checklist (404 no_attachments si no hay) */
+  downloadSubmissionPhotos(id: UUID): Promise<Blob>;
 
   /** GET /assignments?active=true */
   listAssignments(): Promise<VehicleAssignment[]>;

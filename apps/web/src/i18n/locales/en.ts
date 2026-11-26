@@ -480,6 +480,10 @@ const en: Messages = {
     photoAlt: 'Photo evidence: {{label}}',
     signatureAlt: "Driver's signature",
     typedSignature: 'Signed with keyboard as "{{name}}"',
+    downloadZip_one: 'Download photos as ZIP ({{count}} file)',
+    downloadZip_other: 'Download photos as ZIP ({{count}} files)',
+    preparingZip: 'Preparing the ZIP…',
+    noAttachments: 'This checklist has no photos.',
     timezone: 'Device time zone: {{tz}}',
   },
   settings: {

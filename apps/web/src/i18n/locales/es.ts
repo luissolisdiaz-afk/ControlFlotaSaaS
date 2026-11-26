@@ -503,6 +503,10 @@ const es = {
     photoAlt: 'Evidencia fotográfica: {{label}}',
     signatureAlt: 'Firma del conductor',
     typedSignature: 'Firmado con teclado como "{{name}}"',
+    downloadZip_one: 'Descargar fotos en ZIP ({{count}} archivo)',
+    downloadZip_other: 'Descargar fotos en ZIP ({{count}} archivos)',
+    preparingZip: 'Preparando el ZIP…',
+    noAttachments: 'Este checklist no tiene fotos.',
     timezone: 'Zona horaria del dispositivo: {{tz}}',
   },
   settings: {

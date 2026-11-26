@@ -480,6 +480,10 @@ const pt: Messages = {
     photoAlt: 'Evidência fotográfica: {{label}}',
     signatureAlt: 'Assinatura do motorista',
     typedSignature: 'Assinado pelo teclado como "{{name}}"',
+    downloadZip_one: 'Baixar fotos em ZIP ({{count}} arquivo)',
+    downloadZip_other: 'Baixar fotos em ZIP ({{count}} arquivos)',
+    preparingZip: 'Preparando o ZIP…',
+    noAttachments: 'Este checklist não tem fotos.',
     timezone: 'Fuso horário do dispositivo: {{tz}}',
   },
   settings: {

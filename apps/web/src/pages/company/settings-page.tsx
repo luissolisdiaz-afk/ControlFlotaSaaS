@@ -15,10 +15,25 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
 import { LOCALE_NAMES, SUPPORTED_LOCALES } from '@/i18n';
-import { api, SUBADMIN_PERMISSIONS, type NotificationSettings, type SubadminPermission, type Tenant, type TenantSettingsInput } from '@/lib/api';
+import { api, DEFAULT_GPS_RULES, SUBADMIN_PERMISSIONS, type GpsRules, type NotificationSettings, type SubadminPermission, type Tenant, type TenantSettingsInput } from '@/lib/api';
+
+import { formatDate } from '@/lib/format';
 
 const DEFAULT_NOTIFICATIONS: NotificationSettings = { criticalEmail: true, recipients: [], documentExpiryDays: 30, dailyDigest: false };
-import { formatDate } from '@/lib/format';
+
+/** Reglas de telemetría: unidad y paso de cada campo, en el orden en que se muestran. */
+const GPS_ALERT_RULES: { key: keyof GpsRules; unit: 'min' | 'm' }[] = [
+  { key: 'tripNoMovementMinutes', unit: 'min' },
+  { key: 'movementWithoutTripMinutes', unit: 'min' },
+  { key: 'gpsSilentMinutes', unit: 'min' },
+  { key: 'phoneToVehicleMaxM', unit: 'm' },
+];
+const GPS_MOVEMENT_RULES: { key: keyof GpsRules; unit: 'm' | 'km' | 'kph' | 'readings'; step?: number }[] = [
+  { key: 'movementDistanceM', unit: 'm' },
+  { key: 'movementOdometerKm', unit: 'km', step: 0.1 },
+  { key: 'movementSpeedKph', unit: 'kph' },
+  { key: 'movementConsecutiveReadings', unit: 'readings' },
+];
 
 const TIMEZONES = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['UTC'];
 
@@ -33,6 +48,27 @@ export function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [recipients, setRecipients] = useState('');
   const notif = form.notifications ?? DEFAULT_NOTIFICATIONS;
+  const rules: GpsRules = { ...DEFAULT_GPS_RULES, ...form.gpsRules };
+  const setRule = (k: keyof GpsRules, v: number) => setForm((f) => ({ ...f, gpsRules: { ...DEFAULT_GPS_RULES, ...f.gpsRules, [k]: v } }));
+  const ruleField = ({ key, unit, step }: { key: keyof GpsRules; unit: string; step?: number }) => (
+    <Field key={key} label={t(`gpsRules.${key}`)} hint={t(`gpsRules.${key}Help`)}>
+      {(p) => (
+        <div className="flex items-center gap-2">
+          <Input
+            {...p}
+            type="number"
+            inputMode="decimal"
+            min={0}
+            step={step ?? 1}
+            className="max-w-32 tabular"
+            value={rules[key]}
+            onChange={(e) => setRule(key, e.target.value === '' ? 0 : Number(e.target.value))}
+          />
+          <span className="text-sm text-ink-muted">{t(`gpsRules.unit.${unit}`)}</span>
+        </div>
+      )}
+    </Field>
+  );
   const setNotif = (patch: Partial<NotificationSettings>) => setForm((f) => ({ ...f, notifications: { ...(f.notifications ?? DEFAULT_NOTIFICATIONS), ...patch } }));
 
   useEffect(() => {
@@ -54,6 +90,7 @@ export function SettingsPage() {
       vehicleIdentifierLabel: tenant.vehicleIdentifierLabel,
       subadminPermissions: tenant.settings.subadminPermissions ?? [],
       notifications: tenant.settings.notifications ?? DEFAULT_NOTIFICATIONS,
+      gpsRules: { ...DEFAULT_GPS_RULES, ...tenant.settings.gpsRules },
     });
     setRecipients((tenant.settings.notifications?.recipients ?? []).join(', '));
   }, [tenant]);
@@ -92,6 +129,7 @@ export function SettingsPage() {
           <TabsTrigger value="regional">{t('settings.regional')}</TabsTrigger>
           <TabsTrigger value="permissions">{t('settings.permissions')}</TabsTrigger>
           <TabsTrigger value="notifications">{t('notifications.tab')}</TabsTrigger>
+          <TabsTrigger value="gps">{t('gpsRules.tab')}</TabsTrigger>
           <TabsTrigger value="integrations">{t('nav.integrations')}</TabsTrigger>
           <TabsTrigger value="plan">{t('settings.plan')}</TabsTrigger>
         </TabsList>
@@ -206,6 +244,25 @@ export function SettingsPage() {
               {(p) => <Textarea {...p} rows={2} value={recipients} onChange={(e) => setRecipients(e.target.value)} />}
             </Field>
             {saveBar}
+          </form>
+        </TabsContent>
+
+        <TabsContent value="gps">
+          <form onSubmit={(e) => void save(e, { gpsRules: rules })} className="grid max-w-4xl gap-6">
+            <p className="text-ink-muted">{t('gpsRules.intro')}</p>
+            <fieldset className="grid gap-4 sm:grid-cols-2">
+              <legend className="mb-2 font-display text-lg font-semibold uppercase tracking-wider">{t('gpsRules.alertsTitle')}</legend>
+              {GPS_ALERT_RULES.map(ruleField)}
+            </fieldset>
+            <fieldset className="grid gap-4 sm:grid-cols-2">
+              <legend className="mb-1 font-display text-lg font-semibold uppercase tracking-wider">{t('gpsRules.movementTitle')}</legend>
+              <p className="text-sm text-ink-muted sm:col-span-2">{t('gpsRules.movementIntro')}</p>
+              {GPS_MOVEMENT_RULES.map(ruleField)}
+            </fieldset>
+            <div className="flex flex-wrap gap-3">
+              <Button type="submit" disabled={busy}>{busy ? t('common.saving') : t('common.save')}</Button>
+              <Button type="button" variant="outline" onClick={() => setForm((f) => ({ ...f, gpsRules: DEFAULT_GPS_RULES }))}>{t('gpsRules.reset')}</Button>
+            </div>
           </form>
         </TabsContent>
 

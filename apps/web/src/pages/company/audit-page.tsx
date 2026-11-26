@@ -1,4 +1,4 @@
-import { CloudOff, MapPin } from 'lucide-react';
+import { CloudOff, Download, MapPin } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '@/auth/auth-context';
@@ -12,8 +12,10 @@ import { Field } from '@/components/ui/field';
 import { Select } from '@/components/ui/input';
 import { EmptyState, PageHeader, Spinner } from '@/components/ui/misc';
 import { Table, Td, Th, Tr } from '@/components/ui/table';
+import { useToast } from '@/components/ui/toast';
+import { useErrorMessage } from '@/hooks/use-error-message';
 import { useResource } from '@/hooks/use-resource';
-import { api, type ChecklistSubmission, type GeoFix, type User, type Vehicle } from '@/lib/api';
+import { api, ApiError, DEFAULT_GPS_RULES, type ChecklistSubmission, type GeoFix, type User, type Vehicle } from '@/lib/api';
 import { DEFAULT_REGIONAL, formatDateTime, formatDistance, fullName, localized } from '@/lib/format';
 
 /** Tabla de auditoría (Admin/Subadmin) e historial personal (Trabajador, `mine`). */
@@ -136,6 +138,42 @@ function SubmissionDetail({ submission, onClose, plate }: { submission: Checklis
   const template = useResource(() => (submission ? api.getTemplate(submission.templateId).catch(() => null) : Promise.resolve(null)), [submission?.templateId]);
   const sections = useMemo(() => template.data?.schema.sections ?? [], [template.data]);
   const lng = i18n.language;
+  const session = useSession();
+  const toast = useToast();
+  const errorMessage = useErrorMessage();
+  const [downloading, setDownloading] = useState(false);
+  const maxDistance = session.tenant?.settings.gpsRules?.phoneToVehicleMaxM ?? DEFAULT_GPS_RULES.phoneToVehicleMaxM;
+  // Fotos de todas las respuestas más la firma dibujada (la firma escrita no es un archivo)
+  const photoCount = submission
+    ? sections
+        .flatMap((sec) => sec.questions)
+        .reduce((n, q) => {
+          const a = submission.answers[q.id];
+          const signed = q.type === 'signature' && typeof a?.value === 'string' && !a.value.startsWith('typed:');
+          return n + (a?.photoKeys?.length ?? 0) + (signed ? 1 : 0);
+        }, 0)
+    : 0;
+
+  const downloadZip = async () => {
+    if (!submission) return;
+    setDownloading(true);
+    try {
+      const blob = await api.downloadSubmissionPhotos(submission.id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `checklist-${plate}-${submission.start.timestampUtc.slice(0, 10)}.zip`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (err) {
+      toast(err instanceof ApiError && err.code === 'no_attachments' ? t('audit.noAttachments') : errorMessage(err), 'danger');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <Dialog open={submission !== null} onOpenChange={(o) => !o && onClose()} title={t('audit.detailTitle', { vehicle: plate })} size="xl">
       {submission ? (
@@ -144,11 +182,17 @@ function SubmissionDetail({ submission, onClose, plate }: { submission: Checklis
             <SubmissionStatusBadge status={submission.status} />
             {submission.capturedOffline ? <Badge tone="info">{t('audit.offline')}</Badge> : null}
             {submission.phoneToVehicleDistanceM !== null ? (
-              <Badge tone={submission.phoneToVehicleDistanceM > 500 ? 'warn' : 'neutral'}>
+              <Badge tone={maxDistance > 0 && submission.phoneToVehicleDistanceM > maxDistance ? 'warn' : 'neutral'}>
                 {t('audit.distance')}: {t('audit.distanceValue', { m: submission.phoneToVehicleDistanceM })}
               </Badge>
             ) : null}
           </div>
+          {photoCount ? (
+            <Button variant="outline" size="sm" className="mt-4" disabled={downloading} onClick={() => void downloadZip()}>
+              <Download aria-hidden="true" />
+              {downloading ? t('audit.preparingZip') : t('audit.downloadZip', { count: photoCount })}
+            </Button>
+          ) : null}
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <GeoBlock title={t('audit.start')} fix={submission.start} />
             <GeoBlock title={t('audit.end')} fix={submission.end} />

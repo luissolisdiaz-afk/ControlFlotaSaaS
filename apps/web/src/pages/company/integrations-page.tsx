@@ -1,4 +1,4 @@
-import { CheckCircle2, Copy, Link2, PlugZap, RefreshCw, Satellite, Unplug } from 'lucide-react';
+import { CheckCircle2, Copy, Link2, PlugZap, RefreshCw, Satellite, Unplug, Wand2 } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plate } from '@/components/domain/plate';
@@ -119,6 +119,25 @@ export function IntegrationsPage() {
     }
   };
 
+  const autoLink = async () => {
+    if (!current) return;
+    setBusy(true);
+    try {
+      const r = await api.autoLinkGps(current.id);
+      const parts = [t('integrations.autoLinked', { count: r.linked.length })];
+      if (r.ambiguous.length) parts.push(t('integrations.autoAmbiguous', { count: r.ambiguous.length }));
+      if (r.unmatched) parts.push(t('integrations.autoUnmatched', { count: r.unmatched }));
+      toast(parts.join(' '), r.linked.length ? 'ok' : undefined);
+      void devices.reload();
+      void vehicles.reload();
+    } catch (err) {
+      toast(errorMessage(err), 'danger');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pendingSuggestions = (devices.data ?? []).filter((d) => !d.linkedVehicleId && (d.suggestedVehicleId || d.suggestionAmbiguous)).length;
+
   const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -226,9 +245,15 @@ export function IntegrationsPage() {
 
       {current ? (
         <Card className="mt-6">
-          <CardHeader>
-            <CardTitle>{t('integrations.devicesTitle', { provider: t(`integrations.provider.${current.provider}.name`) })}</CardTitle>
-            <p className="mt-1 text-sm text-ink-muted">{t('integrations.devicesHelp')}</p>
+          <CardHeader className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle>{t('integrations.devicesTitle', { provider: t(`integrations.provider.${current.provider}.name`) })}</CardTitle>
+              <p className="mt-1 text-sm text-ink-muted">{t('integrations.devicesHelp')}</p>
+            </div>
+            <Button size="sm" variant={pendingSuggestions ? 'primary' : 'outline'} disabled={busy || !devices.data?.length} onClick={() => void autoLink()}>
+              <Wand2 aria-hidden="true" />
+              {t('integrations.autoLink')}
+            </Button>
           </CardHeader>
           <CardBody>
             {current.webhookUrl ? (
@@ -257,6 +282,7 @@ export function IntegrationsPage() {
                 <tbody>
                   {devices.data.map((d) => {
                     const linked = vehicles.data?.find((v) => v.id === d.linkedVehicleId);
+                    const suggested = !linked && d.suggestedVehicleId ? vehicles.data?.find((v) => v.id === d.suggestedVehicleId) : undefined;
                     return (
                       <Tr key={d.externalId}>
                         <Td className="font-semibold">{d.name}</Td>
@@ -279,6 +305,16 @@ export function IntegrationsPage() {
                               ))}
                             </Select>
                           </div>
+                          {suggested ? (
+                            <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-muted">
+                              {t('integrations.suggested')} <Plate size="sm">{suggested.identifier}</Plate>
+                              <Button size="sm" variant="link" onClick={() => void link(d.externalId, suggested.id)} aria-label={t('integrations.useSuggestionFor', { device: d.name, plate: suggested.identifier })}>
+                                {t('integrations.useSuggestion')}
+                              </Button>
+                            </p>
+                          ) : !linked && d.suggestionAmbiguous ? (
+                            <p className="mt-1 text-sm text-warn">{t('integrations.ambiguous')}</p>
+                          ) : null}
                         </Td>
                       </Tr>
                     );

@@ -34,7 +34,7 @@ export interface MockUser extends User {
 }
 
 export interface MockDb {
-  version: 5;
+  version: 6;
   tenants: Tenant[];
   users: MockUser[];
   vehicles: Vehicle[];
@@ -52,7 +52,7 @@ export interface MockDb {
   invoices: Invoice[];
   gpsIntegrations: (GpsIntegration & { tenantId: string })[];
   /** Equipos que "reporta" cada proveedor, por id de integración. */
-  gpsDevices: Record<string, Omit<GpsDevice, 'linkedVehicleId'>[]>;
+  gpsDevices: Record<string, Omit<GpsDevice, 'linkedVehicleId' | 'suggestedVehicleId' | 'suggestionAmbiguous'>[]>;
 }
 
 /** IDs propios de la demo web (no existen en el seed de la API). */
@@ -831,6 +831,16 @@ export function createSeedDb(): MockDb {
     createdAt: iso(sc.at + 8 * 60_000),
   });
 
+  // Alertas de telemetría (las genera la API a partir de las reglas GPS de la empresa)
+  const telemetry = (n: number, vehicleId: string, severity: MaintenanceAlert['severity'], title: string, description: string, minutesAgo: number): MaintenanceAlert => ({
+    id: X(n), vehicleId, submissionId: null, tripId: null, source: 'TELEMETRY', severity, status: 'OPEN', title, description,
+    failedItems: null, blocksVehicle: false, reportedById: null, acknowledgedAt: null, resolvedAt: null, resolutionNotes: null, createdAt: iso(now - minutesAgo * 60_000),
+  });
+  alerts.push(
+    telemetry(963, DEMO_IDS.sprinter, 'HIGH', 'Ruta iniciada sin movimiento', 'JKLP-34 inició la ruta hace más de 30 minutos y el GPS no registra movimiento.', 12),
+    telemetry(964, DEMO_IDS.hino, 'MEDIUM', 'GPS sin señal', 'El equipo Traccar de LMNP-45 no reporta posición hace 9 horas.', 40),
+  );
+
   // --- Integraciones GPS de la empresa demo ---
   const gpsIntegrations: MockDb['gpsIntegrations'] = [
     { id: DEMO_IDS.gpsTraccar, tenantId, provider: 'TRACCAR', status: 'CONNECTED', baseUrl: 'https://gps.transportes-andinos.example', username: 'api@transportes-andinos.example', hasSecret: true, lastSyncAt: iso(now - 2 * 60_000), lastError: null, deviceCount: 3, webhookUrl: `https://api.controlflota.app/api/v1/webhooks/gps/${DEMO_IDS.gpsTraccar}/9f3c2a7d41e84b0c8a55d1e6b2f07c93`, createdAt: iso(now - 50 * DAY) },
@@ -908,7 +918,7 @@ export function createSeedDb(): MockDb {
   for (const u of users) emailPreferences[u.id] = { PRODUCT_UPDATES: true, MARKETING: false, ACTIVITY_DIGEST: true };
 
   return {
-    version: 5,
+    version: 6,
     tenants,
     users,
     vehicles,

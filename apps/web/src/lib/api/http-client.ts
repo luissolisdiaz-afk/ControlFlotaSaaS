@@ -64,9 +64,9 @@ export class HttpApiClient implements ApiClient {
     return this.refreshing;
   }
 
-  private async request<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; retry?: boolean } = {}): Promise<T> {
-    const { auth = true, retry = true } = opts;
-    const headers: Record<string, string> = { Accept: 'application/json' };
+  private async request<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; retry?: boolean; blob?: boolean } = {}): Promise<T> {
+    const { auth = true, retry = true, blob = false } = opts;
+    const headers: Record<string, string> = { Accept: blob ? '*/*' : 'application/json' };
     let payload: BodyInit | undefined;
     if (body instanceof FormData) payload = body;
     else if (body !== undefined) {
@@ -86,7 +86,7 @@ export class HttpApiClient implements ApiClient {
     }
 
     if (res.status === 401 && auth && retry && (await this.refresh())) {
-      return this.request<T>(method, path, body, { auth, retry: false });
+      return this.request<T>(method, path, body, { auth, retry: false, blob });
     }
     if (!res.ok) {
       let code = `http_${res.status}`;
@@ -103,6 +103,7 @@ export class HttpApiClient implements ApiClient {
       throw new ApiError(code, res.status, message, details);
     }
     if (res.status === 204) return undefined as T;
+    if (blob) return (await res.blob()) as T;
     return (await res.json()) as T;
   }
 
@@ -174,6 +175,9 @@ export class HttpApiClient implements ApiClient {
   testGpsIntegration: ApiClient['testGpsIntegration'] = (id) => this.post(`/integrations/gps/${id}/test`);
   disconnectGpsIntegration: ApiClient['disconnectGpsIntegration'] = (id) => this.del(`/integrations/gps/${id}`);
   listGpsDevices: ApiClient['listGpsDevices'] = (id) => this.get(`/integrations/gps/${id}/devices`);
+  autoLinkGps: ApiClient['autoLinkGps'] = (id) => this.post(`/integrations/gps/${id}/auto-link`);
+  downloadSubmissionPhotos: ApiClient['downloadSubmissionPhotos'] = (id) =>
+    this.request<Blob>('GET', `/checklist-submissions/${id}/photos.zip`, undefined, { blob: true });
   createTenant: ApiClient['createTenant'] = (input) => this.post('/platform/tenants', input);
   updateTenant: ApiClient['updateTenant'] = (id, patch) => this.patch(`/platform/tenants/${id}`, patch);
   setTenantStatus: ApiClient['setTenantStatus'] = (id, status, reason) => this.post(`/platform/tenants/${id}/status`, { status, reason });

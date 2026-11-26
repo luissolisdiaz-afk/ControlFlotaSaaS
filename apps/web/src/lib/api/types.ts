@@ -92,7 +92,39 @@ export interface TenantSettings {
   /** Permisos por defecto de los supervisores (cada supervisor puede tener los suyos). */
   subadminPermissions?: SubadminPermission[];
   notifications?: NotificationSettings;
+  gpsRules?: GpsRules;
 }
+
+/** Umbrales de las alertas de telemetría. 0 desactiva cada alerta. */
+export interface GpsRules {
+  /** Ruta iniciada sin movimiento durante N minutos */
+  tripNoMovementMinutes: number;
+  /** Vehículo en movimiento sin ruta iniciada durante N minutos */
+  movementWithoutTripMinutes: number;
+  /** GPS sin reportar hace más de N minutos al iniciar la ruta */
+  gpsSilentMinutes: number;
+  /** Distancia máxima entre el teléfono del conductor y el vehículo */
+  phoneToVehicleMaxM: number;
+  /** Se considera movimiento si se desplaza más de N metros… */
+  movementDistanceM: number;
+  /** …o el odómetro avanza más de N km… */
+  movementOdometerKm: number;
+  /** …o supera N km/h… */
+  movementSpeedKph: number;
+  /** …en N lecturas seguidas */
+  movementConsecutiveReadings: number;
+}
+
+export const DEFAULT_GPS_RULES: GpsRules = {
+  tripNoMovementMinutes: 30,
+  movementWithoutTripMinutes: 15,
+  gpsSilentMinutes: 15,
+  phoneToVehicleMaxM: 500,
+  movementDistanceM: 300,
+  movementOdometerKm: 0.5,
+  movementSpeedKph: 10,
+  movementConsecutiveReadings: 2,
+};
 
 // --- Entidades -------------------------------------------------------------------------
 export interface Tenant {
@@ -411,6 +443,16 @@ export interface GpsDevice {
   latitude: number | null;
   longitude: number | null;
   linkedVehicleId: UUID | null;
+  /** Vehículo cuya patente aparece en el nombre de la unidad */
+  suggestedVehicleId: UUID | null;
+  /** El nombre coincide con más de una patente */
+  suggestionAmbiguous: boolean;
+}
+
+export interface GpsAutoLinkResult {
+  linked: { vehicleId: UUID; externalId: string; name: string }[];
+  ambiguous: { externalId: string; name: string }[];
+  unmatched: number;
 }
 
 export interface PlatformMetrics {

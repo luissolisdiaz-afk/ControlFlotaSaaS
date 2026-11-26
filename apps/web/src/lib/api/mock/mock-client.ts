@@ -1,11 +1,14 @@
 import { iterateQuestions, templateSchema } from '@/lib/checklist/types';
 import { evaluateSubmission, validateAnswers } from '@/lib/checklist/rules';
 import { kv } from '@/lib/storage';
+import { createZip } from '@/lib/zip';
 import { ApiError, NetworkError, type ApiClient } from '../client';
+import { DEFAULT_GPS_RULES } from '../types';
 import type {
   AuthSession,
   ChecklistTemplate,
   EmailCategory,
+  GpsAutoLinkResult,
   GpsIntegration,
   LegalDocumentRef,
   MaintenanceAlert,
@@ -52,8 +55,8 @@ export class MockApiClient implements ApiClient {
   private async load(): Promise<MockDb> {
     if (!this.db) {
       const stored = await kv.get<MockDb>(DB_KEY);
-      this.db = stored?.version === 5 ? stored : createSeedDb();
-      if (!stored || stored.version !== 5) await this.persist();
+      this.db = stored?.version === 6 ? stored : createSeedDb();
+      if (!stored || stored.version !== 6) await this.persist();
     }
     return this.db;
   }
@@ -424,12 +427,16 @@ export class MockApiClient implements ApiClient {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN', 'WORKER');
     return clone(this.tenantOf(db, user));
   };
-  updateTenantSettings: ApiClient['updateTenantSettings'] = async ({ subadminPermissions, notifications, ...input }) => {
+  updateTenantSettings: ApiClient['updateTenantSettings'] = async ({ subadminPermissions, notifications, gpsRules, ...input }) => {
     const { db, user } = await this.me('ADMIN');
     const t = this.tenantOf(db, user);
     Object.assign(t, input);
     if (subadminPermissions) t.settings = { ...t.settings, subadminPermissions };
     if (notifications) t.settings = { ...t.settings, notifications };
+    if (gpsRules) {
+      for (const [k, v] of Object.entries(gpsRules)) if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new ApiError('validation_error', 400, undefined, { field: k });
+      t.settings = { ...t.settings, gpsRules: { ...DEFAULT_GPS_RULES, ...t.settings.gpsRules, ...gpsRules } };
+    }
     await this.persist();
     return clone(t);
   };
@@ -653,11 +660,86 @@ export class MockApiClient implements ApiClient {
     const g = db.gpsIntegrations.find((x) => x.id === id && x.tenantId === user.tenantId);
     if (!g) throw new ApiError('not_found', 404);
     const provider = g.provider.toLowerCase();
-    return (db.gpsDevices[id] ?? []).map((d) => ({
-      ...clone(d),
-      linkedVehicleId:
-        db.vehicles.find((v) => v.tenantId === user.tenantId && !v.archivedAt && v.externalGpsProvider === provider && v.externalGpsId === d.externalId)?.id ?? null,
-    }));
+    const fleet = db.vehicles.filter((v) => v.tenantId === user.tenantId && !v.archivedAt);
+    return (db.gpsDevices[id] ?? []).map((d) => {
+      const matches = this.platesIn(fleet, d.name);
+      return {
+        ...clone(d),
+        linkedVehicleId: fleet.find((v) => v.externalGpsProvider === provider && v.externalGpsId === d.externalId)?.id ?? null,
+        suggestedVehicleId: matches.length === 1 ? matches[0]!.id : null,
+        suggestionAmbiguous: matches.length > 1,
+      };
+    });
+  };
+  /** Vehículos cuya patente aparece en el nombre de la unidad GPS (sin guiones ni espacios). */
+  private platesIn(fleet: Vehicle[], name: string): Vehicle[] {
+    const norm = (x: string) => x.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const n = norm(name);
+    return fleet.filter((v) => norm(v.identifier).length >= 4 && n.includes(norm(v.identifier)));
+  }
+  autoLinkGps: ApiClient['autoLinkGps'] = async (id) => {
+    const devices = await this.listGpsDevices(id);
+    const { db, user } = await this.me('ADMIN');
+    const g = db.gpsIntegrations.find((x) => x.id === id && x.tenantId === user.tenantId)!;
+    const provider = g.provider.toLowerCase();
+    const result: GpsAutoLinkResult = { linked: [], ambiguous: [], unmatched: 0 };
+    for (const d of devices) {
+      if (d.linkedVehicleId) continue;
+      if (d.suggestionAmbiguous) {
+        result.ambiguous.push({ externalId: d.externalId, name: d.name });
+        continue;
+      }
+      const v = d.suggestedVehicleId ? db.vehicles.find((x) => x.id === d.suggestedVehicleId) : undefined;
+      // No reemplaza un vínculo que el vehículo ya tenga con otro equipo
+      if (!v || v.externalGpsId) {
+        result.unmatched++;
+        continue;
+      }
+      v.externalGpsProvider = provider;
+      v.externalGpsId = d.externalId;
+      if (d.latitude != null) {
+        v.lastKnownLatitude = d.latitude;
+        v.lastKnownLongitude = d.longitude;
+        v.lastKnownAt = d.lastPositionAt;
+      }
+      result.linked.push({ vehicleId: v.id, externalId: d.externalId, name: d.name });
+    }
+    await this.persist();
+    return result;
+  };
+
+  downloadSubmissionPhotos: ApiClient['downloadSubmissionPhotos'] = async (id) => {
+    const { db, user } = await this.me('ADMIN', 'SUBADMIN', 'WORKER');
+    const s = db.submissions.find((x) => x.id === id);
+    if (!s || !this.visibleVehicleIds(db, user).has(s.vehicleId) || (user.role === 'WORKER' && s.driverId !== user.id)) throw new ApiError('not_found', 404);
+    const tpl = db.templates.find((x) => x.id === s.templateId);
+    const clean = (x: string) => x.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const wanted: { key: string; base: string }[] = [];
+    let n = 0;
+    for (const { section, question } of tpl ? iterateQuestions(tpl.schema) : []) {
+      const a = s.answers[question.id];
+      const keys = [...(a?.photoKeys ?? [])];
+      if (question.type === 'signature' && typeof a?.value === 'string' && !a.value.startsWith('typed:')) keys.push(a.value);
+      keys.forEach((key, i) => {
+        n++;
+        const base = `${String(n).padStart(2, '0')} - ${clean(section.title.es ?? section.id)} - ${clean(question.label.es ?? question.id)}${keys.length > 1 ? ` (${i + 1})` : ''}`;
+        wanted.push({ key, base });
+      });
+    }
+    const files: { name: string; data: Uint8Array }[] = [];
+    for (const w of wanted) {
+      const src = w.key.startsWith('demo/') ? `/${w.key}` : db.files[w.key];
+      if (!src) continue;
+      try {
+        const blob = await (await fetch(src)).blob();
+        const ext = blob.type.includes('png') ? 'png' : blob.type.includes('svg') ? 'svg' : 'jpg';
+        files.push({ name: `${w.base}.${ext}`, data: new Uint8Array(await blob.arrayBuffer()) });
+      } catch {
+        /* archivo no disponible en este navegador */
+      }
+    }
+    if (!files.length) throw new ApiError('no_attachments', 404);
+    return createZip(files);
   };
 
   listAssignments: ApiClient['listAssignments'] = async () => {
