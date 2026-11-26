@@ -12,6 +12,7 @@ import { GpsModule } from './gps/gps.controller';
 import { HealthModule } from './health/health.module';
 import { LegalModule } from './legal/legal.module';
 import { MailModule } from './mail/mail.service';
+import { MessagingModule } from './messaging/platform-settings.controller';
 import { PlatformModule } from './platform/platform.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { SubmissionsModule } from './submissions/submissions.controller';
@@ -32,6 +33,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     }),
     PrismaModule,
     MailModule,
+    MessagingModule,
     GeoModule,
     LegalModule,
     AuthModule,

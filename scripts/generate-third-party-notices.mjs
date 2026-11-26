@@ -18,7 +18,7 @@ const check = process.argv.includes('--check');
 // Licencias permisivas aceptadas sin revisión. Cualquier otra (GPL, AGPL, LGPL,
 // SSPL, BUSL, CC-BY-NC, "sin licencia"…) debe revisarse antes de entrar.
 const ALLOWED = new Set([
-  'MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD',
+  'MIT', 'MIT-0', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD',
   'BlueOak-1.0.0', 'Python-2.0', 'CC0-1.0', 'Unlicense', 'CC-BY-4.0',
 ]);
 

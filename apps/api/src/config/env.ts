@@ -60,8 +60,6 @@ const envSchema = z
     GEOCODER_URL: z.string().url().default('https://nominatim.openstreetmap.org'),
     GEOCODER_USER_AGENT: z.string().default('ControlFlota/1.0'),
 
-    /** `log` escribe los correos en el log (desarrollo). Integrar SMTP/proveedor en producción. */
-    MAIL_DRIVER: z.enum(['log']).default('log'),
   })
   .superRefine((env, ctx) => {
     if (env.STORAGE_DRIVER === 's3' && (!env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY)) {

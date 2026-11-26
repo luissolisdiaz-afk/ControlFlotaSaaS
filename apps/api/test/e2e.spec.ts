@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import { PrismaClient } from '@prisma/client';
 import { SEED_IDS } from '../prisma/seed/ids';
@@ -86,6 +87,8 @@ async function passingAnswers(token: string, odometer: number, override: Record<
 }
 
 before(async () => {
+  // Sin SMTP ni WhatsApp configurados: los correos van al log (las pruebas leen enlaces de ahí).
+  await prisma.platformSetting.deleteMany();
   server = spawn(process.execPath, ['dist/main.js'], {
     env: { ...process.env, PORT: String(PORT), DISABLE_JOBS: 'true', DISABLE_THROTTLE: 'true', ALLOW_PRIVATE_URLS: 'true', NODE_ENV: 'test', API_PUBLIC_URL: `http://127.0.0.1:${PORT}` },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -585,5 +588,141 @@ describe('cumplimiento', () => {
     const prefs = await api('PUT', '/me/email-preferences', { token: w.accessToken, body: { MARKETING: true } });
     assert.equal(prefs.body.MARKETING, true);
     assert.equal(prefs.body.PRODUCT_UPDATES, false);
+  });
+});
+
+describe('mensajería: SMTP y WhatsApp configurados por el dueño', () => {
+  let sa: string;
+  let admin: string;
+  const mails: string[] = [];
+  const evolution: { path: string; apikey: string | undefined; body: any }[] = [];
+  let smtpPort = 0;
+  let evoPort = 0;
+  // Servidor SMTP mínimo (sin TLS) que guarda cada mensaje recibido.
+  const smtp = createTcpServer((socket) => {
+    let data = false;
+    let buf = '';
+    socket.write('220 test ESMTP\r\n');
+    socket.on('data', (chunk) => {
+      buf += chunk.toString();
+      if (data) {
+        const end = buf.indexOf('\r\n.\r\n');
+        if (end < 0) return;
+        mails.push(buf.slice(0, end));
+        buf = buf.slice(end + 5);
+        data = false;
+        socket.write('250 OK\r\n');
+      }
+      let i;
+      while (!data && (i = buf.indexOf('\r\n')) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        const cmd = line.slice(0, 4).toUpperCase();
+        if (cmd === 'EHLO' || cmd === 'HELO') socket.write('250-test\r\n250 8BITMIME\r\n');
+        else if (cmd === 'DATA') {
+          data = true;
+          socket.write('354 go\r\n');
+        } else if (cmd === 'QUIT') socket.end('221 bye\r\n');
+        else socket.write('250 OK\r\n');
+      }
+    });
+  });
+  // Evolution API simulada.
+  const evo = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      evolution.push({ path: req.url ?? '', apikey: req.headers.apikey as string | undefined, body: raw ? JSON.parse(raw) : null });
+      res.setHeader('Content-Type', 'application/json');
+      if (req.headers.apikey !== 'clave-evo') return void res.writeHead(401).end('{}');
+      if (req.url === '/instance/connectionState/controlflota') return void res.end(JSON.stringify({ instance: { instanceName: 'controlflota', state: 'open' } }));
+      if (req.url === '/message/sendText/controlflota' && req.method === 'POST') return void res.writeHead(201).end(JSON.stringify({ key: { id: 'x' }, status: 'PENDING' }));
+      res.writeHead(404).end('{}');
+    });
+  });
+
+  before(async () => {
+    await new Promise<void>((r) => smtp.listen(0, '127.0.0.1', r));
+    await new Promise<void>((r) => evo.listen(0, '127.0.0.1', r));
+    smtpPort = (smtp.address() as { port: number }).port;
+    evoPort = (evo.address() as { port: number }).port;
+    sa = (await login('superadmin@controlflota.example')).accessToken;
+    admin = (await login('admin@transportes-andinos.example')).accessToken;
+  });
+  after(async () => {
+    // Vuelve al modo log y apaga el WhatsApp de la empresa para no afectar otras corridas.
+    await prisma.platformSetting.deleteMany();
+    await api('PATCH', '/tenant', { token: admin, body: { notifications: { criticalEmail: true, recipients: [], documentExpiryDays: 30, dailyDigest: false } } });
+    smtp.close();
+    evo.close();
+  });
+
+  const waitFor = async (cond: () => boolean, what: string) => {
+    for (let i = 0; i < 50 && !cond(); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.ok(cond(), `no llegó: ${what}`);
+  };
+
+  it('solo el dueño configura el SMTP; la clave nunca se devuelve; el correo de prueba y los reales salen por SMTP', async () => {
+    assert.equal((await api('GET', '/platform/settings/smtp', { token: admin })).status, 403);
+    const saved = await api('PUT', '/platform/settings/smtp', {
+      token: sa,
+      body: { enabled: true, host: '127.0.0.1', port: smtpPort, security: 'NONE', username: null, password: 'secreta', fromEmail: 'alertas@controlflota.example', fromName: 'Control Flota', replyTo: null },
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal(saved.body.hasPassword, true);
+    assert.equal(saved.body.password, undefined);
+    assert.equal(saved.body.passwordEnc, undefined);
+
+    const test = await api('POST', '/platform/settings/smtp/test', { token: sa, body: { to: 'luis@cliente.example' } });
+    assert.equal(test.status, 200, JSON.stringify(test.body));
+    assert.ok(mails.some((m) => m.includes('Subject: Correo de prueba de ControlFlota') && m.includes('From: Control Flota <alertas@controlflota.example>')));
+
+    // Un correo real (recuperar contraseña) sale por el SMTP con el enlace.
+    await api('POST', '/auth/password/forgot', { body: { email: 'admin@transportes-andinos.example' } });
+    await waitFor(() => mails.some((m) => m.includes('reset-password?token=')), 'correo de recuperación');
+
+    // SMTP caído: la prueba informa el error del servidor.
+    await api('PUT', '/platform/settings/smtp', { token: sa, body: { enabled: true, host: '127.0.0.1', port: 1, security: 'NONE', fromEmail: 'alertas@controlflota.example', fromName: 'Control Flota' } });
+    const down = await api('POST', '/platform/settings/smtp/test', { token: sa, body: { to: 'luis@cliente.example' } });
+    assert.equal(down.status, 502);
+    assert.equal(down.body.code, 'smtp_error');
+    // Omitir la clave la conserva.
+    assert.equal((await api('GET', '/platform/settings/smtp', { token: sa })).body.hasPassword, true);
+  });
+
+  it('WhatsApp central por Evolution API solo para alertas críticas', async () => {
+    const saved = await api('PUT', '/platform/settings/whatsapp', { token: sa, body: { enabled: true, baseUrl: `http://127.0.0.1:${evoPort}/`, instance: 'controlflota', apiKey: 'clave-evo' } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal(saved.body.hasApiKey, true);
+    assert.equal(saved.body.apiKey, undefined);
+    const test = await api('POST', '/platform/settings/whatsapp/test', { token: sa, body: { to: '+56 9 1234 5678' } });
+    assert.equal(test.status, 200, JSON.stringify(test.body));
+    assert.equal(test.body.state, 'open');
+    assert.equal(evolution.at(-1)!.body.number, '56912345678');
+
+    const bad = await api('PATCH', '/tenant', { token: admin, body: { notifications: { criticalEmail: false, recipients: [], documentExpiryDays: 30, dailyDigest: false, whatsappCritical: true, whatsappNumbers: ['abc'] } } });
+    assert.equal(bad.status, 422);
+    const prefs = await api('PATCH', '/tenant', {
+      token: admin,
+      body: { notifications: { criticalEmail: false, recipients: [], documentExpiryDays: 30, dailyDigest: false, whatsappCritical: true, whatsappNumbers: ['+56911112222'] } },
+    });
+    assert.equal(prefs.status, 200, JSON.stringify(prefs.body));
+    assert.deepEqual(prefs.body.settings.notifications.whatsappNumbers, ['+56911112222']);
+
+    const worker = (await login('conductor1@transportes-andinos.example')).accessToken;
+    const incident = (severity: string, title: string) =>
+      api('POST', '/alerts/incidents', { token: worker, body: { clientIncidentId: randomUUID(), vehicleId: SEED_IDS.vehicles.navara, title, description: 'Prueba de WhatsApp', severity, photoKeys: [] } });
+
+    // Una alerta media no se envía por WhatsApp.
+    const before = evolution.length;
+    assert.equal((await incident('MEDIUM', 'Ruido leve')).status, 201);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(evolution.filter((e, i) => i >= before && e.body?.number === '56911112222').length, 0);
+
+    // Una crítica sí, desde el número central.
+    const crit = await incident('CRITICAL', 'Choque en ruta');
+    assert.equal(crit.status, 201);
+    await waitFor(() => evolution.some((e) => e.body?.number === '56911112222' && /Alerta crítica/.test(e.body.text) && /Choque en ruta/.test(e.body.text)), 'WhatsApp de la alerta crítica');
+    await prisma.maintenanceAlert.updateMany({ where: { id: crit.body.id }, data: { status: 'DISMISSED', resolvedAt: new Date() } });
   });
 });

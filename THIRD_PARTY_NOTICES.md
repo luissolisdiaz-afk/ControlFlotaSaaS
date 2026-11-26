@@ -7,7 +7,7 @@ reproduce sus avisos de copyright y licencias, como exigen esas licencias.
 > `package-lock.json`. No lo edites a mano: vuelve a ejecutar el script tras cambiar
 > dependencias.
 
-Dependencias de producción: **185**
+Dependencias de producción: **186**
 
 | Licencia | Paquetes |
 |---|---|
@@ -16,6 +16,7 @@ Dependencias de producción: **185**
 | ISC | 6 |
 | BSD-3-Clause | 5 |
 | BSD-2-Clause | 3 |
+| MIT-0 | 1 |
 | 0BSD | 1 |
 
 Componentes que no son paquetes npm (imágenes Docker, motores de Prisma) se
@@ -9591,6 +9592,29 @@ furnished to do so, subject to the following conditions:
 
 The above copyright notice and this permission notice shall be included in all
 copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## nodemailer 10.4.0
+
+Licencia: MIT-0
+
+```text
+Copyright (c) 2011-2023 Andris Reinman
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,

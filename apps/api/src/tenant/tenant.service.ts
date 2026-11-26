@@ -20,7 +20,7 @@ export interface TenantSettingsInput {
   volumeUnit?: 'LITERS' | 'GALLONS';
   vehicleIdentifierLabel?: string;
   subadminPermissions?: Permission[];
-  notifications?: { criticalEmail: boolean; recipients: string[]; documentExpiryDays: number; dailyDigest: boolean };
+  notifications?: { criticalEmail: boolean; recipients: string[]; documentExpiryDays: number; dailyDigest: boolean; whatsappCritical: boolean; whatsappNumbers: string[] };
   gpsRules?: Partial<GpsRules>;
   alertWebhookUrl?: string | null;
 }
