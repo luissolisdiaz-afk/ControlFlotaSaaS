@@ -76,6 +76,9 @@ correo y al webhook de la empresa, firmado con `X-ControlFlota-Signature: sha256
 **Legal**: `GET legal/documents/current`, `POST legal/acceptances`, `GET legal/acceptances/me`,
 `POST cookie-consents`, `GET|PUT me/email-preferences`, `GET|POST email/unsubscribe`.
 
+**Mensajería del dueño (SUPERADMIN)**: `GET|PUT platform/settings/smtp`, `POST platform/settings/smtp/test`,
+`GET|PUT platform/settings/whatsapp`, `POST platform/settings/whatsapp/test`.
+
 **Panel del dueño (SUPERADMIN)**: `GET platform/metrics`, `GET|POST platform/tenants`,
 `PATCH platform/tenants/:id`, `POST platform/tenants/:id/status`, `GET platform/tenants/:id/quote`,
 `GET|POST platform/plans`, `PATCH platform/plans/:id`, `GET platform/billing/summary`,
@@ -96,6 +99,21 @@ Precio mensual = `monthlyPrice` + `pricePerVehicle` × vehículos sobre `include
 `CF-AAAA-NNNNNN` con una secuencia de Postgres. Un índice único impide facturar dos veces el mismo
 periodo. `POST platform/invoices/generate` es idempotente. Los montos se redondean según la
 moneda (CLP sin decimales). La factura electrónica del SII queda fuera de este paso.
+
+## Correo y WhatsApp
+
+El dueño configura desde su panel el **servidor SMTP** (host, puerto, TLS / STARTTLS / sin cifrar,
+usuario, clave, remitente y responder-a) y lo prueba con un correo real. Todos los correos de la
+plataforma (invitaciones, recuperación de clave, alertas críticas, cancelación) salen por ese SMTP.
+Sin SMTP activo, los correos solo se escriben en el log (desarrollo).
+
+**WhatsApp** usa Evolution API con un número central "Control Flota" que también configura el
+dueño (URL, instancia y API key; `POST /message/sendText/{instancia}`). Se envía **solo para alertas
+críticas** (severidad CRITICAL o que bloquean el vehículo) a los números que cada empresa define en
+`PATCH /tenant` → `settings.notifications.whatsappNumbers` con `whatsappCritical: true`.
+
+Las claves SMTP y la API key se guardan cifradas (AES-256-GCM con `GPS_CREDENTIALS_KEY`) y nunca
+se devuelven: la API solo informa `hasPassword` / `hasApiKey`.
 
 ## Integraciones GPS
 
@@ -149,7 +167,6 @@ ejemplo. `DISABLE_JOBS=true` apaga los procesos de fondo y `DISABLE_THROTTLE=tru
 ## Pendientes
 
 - Factura electrónica SII (DTE).
-- Driver de correo SMTP o proveedor transaccional (hoy `MAIL_DRIVER=log`).
 - Adaptador GPSWOX.
 - Webhooks salientes: validar la IP resuelta al enviar (hoy se valida la URL al guardarla).
 - El cliente http del web puede reutilizar `src/checklists/rules.ts` vía `@contract`.

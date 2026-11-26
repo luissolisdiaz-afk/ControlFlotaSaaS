@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Module, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { AlertSeverity, AlertStatus } from '@prisma/client';
 import { z } from 'zod';
+import { MessagingModule } from '../messaging/platform-settings.controller';
 import { RequirePermission, Roles, SkipLegalCheck, TenantUser } from '../common/decorators';
 import type { TenantPrincipal } from '../common/principal';
 import { geoFixSchema, optionalText, parse } from '../common/zod';
@@ -61,5 +62,5 @@ export class AlertsController {
   }
 }
 
-@Module({ controllers: [AlertsController], providers: [AlertsService, AlertNotifier], exports: [AlertNotifier] })
+@Module({ imports: [MessagingModule], controllers: [AlertsController], providers: [AlertsService, AlertNotifier], exports: [AlertNotifier] })
 export class AlertsModule {}

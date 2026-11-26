@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
+import { WHATSAPP_NUMBER } from '../messaging/whatsapp.service';
 import { Roles, TenantUser } from '../common/decorators';
 import { SUBADMIN_PERMISSIONS, type TenantPrincipal } from '../common/principal';
 import { optionalText, parse, timeZone } from '../common/zod';
@@ -24,6 +25,8 @@ const settingsSchema = z
         recipients: z.array(z.string().email().max(254)).max(20),
         documentExpiryDays: z.number().int().min(1).max(180),
         dailyDigest: z.boolean(),
+        whatsappCritical: z.boolean().default(false),
+        whatsappNumbers: z.array(z.string().regex(WHATSAPP_NUMBER, 'número inválido (usa formato +56912345678)')).max(10).default([]),
       })
       .strict(),
     /** Cruce checklist ↔ GPS: plazos en minutos y distancia en metros (0 desactiva la regla). */

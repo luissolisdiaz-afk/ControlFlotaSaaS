@@ -4,6 +4,7 @@ import { assertPublicUrl } from '../common/safe-url';
 import { DEFAULT_NOTIFICATIONS, serializeAlert } from '../common/serialize';
 import { env } from '../config/env';
 import { MailService } from '../mail/mail.service';
+import { WhatsappService } from '../messaging/whatsapp.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 const MAX_ATTEMPTS = 6;
@@ -25,6 +26,7 @@ export class AlertNotifier implements OnModuleInit, OnApplicationShutdown {
   constructor(
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
+    private readonly whatsapp: WhatsappService,
   ) {}
 
   onModuleInit(): void {
@@ -49,7 +51,12 @@ export class AlertNotifier implements OnModuleInit, OnApplicationShutdown {
     });
     if (!alert) return;
 
-    if (firstTime && (alert.severity === 'CRITICAL' || alert.blocksVehicle)) await this.emailAdmins(alert.tenantId, alert.title, alert.description);
+    if (firstTime && (alert.severity === 'CRITICAL' || alert.blocksVehicle)) {
+      await Promise.all([
+        this.emailAdmins(alert.tenantId, alert.title, alert.description),
+        this.whatsappCritical(alert.tenant.settings, alert.vehicle.identifier, alert.title, alert.description, alert.tenant.timezone),
+      ]);
+    }
 
     const { alertWebhookUrl: url, alertWebhookSecret: secret } = alert.tenant;
     if (!url) {
@@ -94,6 +101,15 @@ export class AlertNotifier implements OnModuleInit, OnApplicationShutdown {
     await Promise.all(
       to.map((email) => this.mail.send({ to: email, template: 'critical_alert', subject: title, text: description ?? undefined, link: `${env().APP_PUBLIC_URL}/company/alerts` })),
     );
+  }
+
+  /** WhatsApp desde el número central "Control Flota" a los números que definió la empresa. */
+  private async whatsappCritical(settings: unknown, identifier: string, title: string, description: string | null, timeZone: string): Promise<void> {
+    const prefs = { ...DEFAULT_NOTIFICATIONS, ...((settings as { notifications?: object } | null)?.notifications ?? {}) };
+    if (!prefs.whatsappCritical || !prefs.whatsappNumbers.length) return;
+    const when = new Intl.DateTimeFormat('es-CL', { timeZone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }).format(new Date());
+    const text = [`🚨 *Alerta crítica · ${identifier}*`, title, description?.slice(0, 600), `🕒 ${when}`, `${env().APP_PUBLIC_URL}/company/alerts`].filter(Boolean).join('\n');
+    await this.whatsapp.sendToMany(prefs.whatsappNumbers, text);
   }
 
   /** Reintenta entregas fallidas: 1, 2, 4, 8, 16 minutos… hasta MAX_ATTEMPTS. */

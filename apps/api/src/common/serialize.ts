@@ -16,7 +16,16 @@ import type {
  * fechas ISO-8601 UTC, columnas `@db.Date` como `YYYY-MM-DD`, decimales como number.
  * Nunca se exponen hashes, secretos ni columnas internas.
  */
-export const DEFAULT_NOTIFICATIONS = { criticalEmail: true, recipients: [] as string[], documentExpiryDays: 30, dailyDigest: false };
+export const DEFAULT_NOTIFICATIONS = {
+  criticalEmail: true,
+  recipients: [] as string[],
+  documentExpiryDays: 30,
+  dailyDigest: false,
+  /** WhatsApp (número central "Control Flota") solo para alertas críticas. */
+  whatsappCritical: false,
+  /** Números destino en formato internacional, p. ej. "+56912345678". */
+  whatsappNumbers: [] as string[],
+};
 
 /**
  * Reglas de cruce checklist ↔ GPS (0 desactiva cada una):
@@ -73,7 +82,7 @@ export function serializeTenant(t: Tenant, billing?: TenantBilling) {
     distanceUnit: t.distanceUnit,
     volumeUnit: t.volumeUnit,
     vehicleIdentifierLabel: t.vehicleIdentifierLabel,
-    settings: { subadminPermissions: settings.subadminPermissions ?? [], notifications: settings.notifications ?? DEFAULT_NOTIFICATIONS, gpsRules: gpsRulesOf(t.settings) },
+    settings: { subadminPermissions: settings.subadminPermissions ?? [], notifications: { ...DEFAULT_NOTIFICATIONS, ...((settings.notifications as object) ?? {}) }, gpsRules: gpsRulesOf(t.settings) },
     monthlyFee: billing?.monthlyFee ?? null,
     currency: billing?.currency ?? null,
     alertWebhookUrl: t.alertWebhookUrl, // el secreto HMAC nunca se devuelve

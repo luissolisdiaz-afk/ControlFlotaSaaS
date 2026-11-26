@@ -1130,3 +1130,14 @@ model ExpenseInvoice {
   @@index([vehicleId])
   @@map("expense_invoices")
 }
+
+/// Configuración de la plataforma editable por el SUPERADMIN (SMTP, WhatsApp). Una fila por clave.
+/// Los secretos dentro de `value` van cifrados con AES-256-GCM (GPS_CREDENTIALS_KEY).
+model PlatformSetting {
+  key         String   @id @db.VarChar(40)
+  value       Json     @db.JsonB
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("platform_settings")
+}
