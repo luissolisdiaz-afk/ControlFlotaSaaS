@@ -211,8 +211,125 @@ describe('roles, permisos y aislamiento entre empresas', () => {
       body: { role: 'WORKER', email: 'x@example.com', firstName: 'X', lastName: 'Y' },
     });
     assert.equal(create.status, 403);
-    assert.equal(create.body.code, 'missing_permission');
+    assert.equal(create.body.code, 'forbidden');
     assert.equal((await api('GET', '/platform/tenants', { token: sub.accessToken })).status, 403);
+  });
+
+  it('solo el Admin crea vehículos y conductores, aunque el supervisor tenga todos los permisos', async () => {
+    const admin = await login('admin@transportes-andinos.example');
+    const all = ['dashboard.view', 'trips.view', 'submissions.view', 'submissions.review', 'alerts.manage', 'maintenance.close', 'assignments.write', 'vehicles.write', 'users.write', 'templates.write'];
+    assert.equal((await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, { token: admin.accessToken, body: { permissions: all } })).status, 200);
+    const sub = await login('supervisor@transportes-andinos.example');
+    const vehicle = await api('POST', '/vehicles', {
+      token: sub.accessToken,
+      body: { identifier: 'ZZZZ99', brand: 'Kia', model: 'Rio', year: 2024, type: 'LIGHT_VEHICLE', currentOdometerKm: 0 },
+    });
+    assert.equal(vehicle.status, 403);
+    const user = await api('POST', '/users', { token: sub.accessToken, body: { role: 'WORKER', email: 'nuevo@example.com', firstName: 'N', lastName: 'C' } });
+    assert.equal(user.status, 403);
+    // Sí edita los vehículos de su alcance, pero no desactiva conductores.
+    assert.equal((await api('PATCH', `/vehicles/${SEED_IDS.vehicles.volvo}`, { token: sub.accessToken, body: { color: 'Blanco' } })).status, 200);
+    assert.equal((await api('PATCH', `/users/${SEED_IDS.users.worker1}`, { token: sub.accessToken, body: { isActive: false } })).status, 403);
+    await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, { token: admin.accessToken, body: { permissions: null } });
+  });
+
+  it('el alcance por conductores limita a quién ve y asigna el supervisor', async () => {
+    const admin = await login('admin@transportes-andinos.example');
+    const patched = await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, {
+      token: admin.accessToken,
+      body: { driverScope: [SEED_IDS.users.worker1], permissions: ['assignments.write', 'users.write'] },
+    });
+    assert.equal(patched.status, 200, JSON.stringify(patched.body));
+    assert.deepEqual(patched.body.driverScope, [SEED_IDS.users.worker1]);
+    // Solo acepta conductores de la empresa.
+    const bad = await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, { token: admin.accessToken, body: { driverScope: [SEED_IDS.users.admin] } });
+    assert.equal(bad.status, 422);
+    assert.equal(bad.body.code, 'invalid_driver_scope');
+
+    const sub = await login('supervisor@transportes-andinos.example');
+    const users = await api('GET', '/users', { token: sub.accessToken });
+    assert.deepEqual(users.body.filter((u: any) => u.role === 'WORKER').map((u: any) => u.id), [SEED_IDS.users.worker1]);
+    const assign = await api('POST', '/assignments', { token: sub.accessToken, body: { vehicleId: SEED_IDS.vehicles.volvo, driverId: SEED_IDS.users.worker2 } });
+    assert.equal(assign.status, 404);
+    assert.equal((await api('PATCH', `/users/${SEED_IDS.users.worker2}`, { token: sub.accessToken, body: { phone: '+56900000000' } })).status, 404);
+
+    // El cambio de alcance queda auditado.
+    const logs = await api('GET', `/audit-logs?entityType=user&entityId=${SEED_IDS.users.subadmin}`, { token: admin.accessToken });
+    assert.equal(logs.status, 200);
+    assert.ok(logs.body.some((l: any) => l.action === 'user.scope_changed' && l.data.after.driverScope?.[0] === SEED_IDS.users.worker1));
+    assert.equal((await api('GET', '/audit-logs', { token: sub.accessToken })).status, 403);
+
+    await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, { token: admin.accessToken, body: { driverScope: null, permissions: null } });
+    const again = await api('GET', '/users', { token: sub.accessToken });
+    assert.equal(again.body.filter((u: any) => u.role === 'WORKER').length, 2);
+  });
+
+  it('modo vacaciones: el reemplazante hereda el alcance del titular solo durante el periodo', async () => {
+    const admin = await login('admin@transportes-andinos.example');
+    // Titular: solo ve el Volvo.
+    await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, { token: admin.accessToken, body: { vehicleScope: [SEED_IDS.vehicles.volvo] } });
+    // Reemplazante nuevo, sin vehículos ni conductores propios.
+    const email = `reemplazo-${randomUUID().slice(0, 8)}@transportes-andinos.example`;
+    const created = await api('POST', '/users', {
+      token: admin.accessToken,
+      body: { role: 'SUBADMIN', email, firstName: 'Rita', lastName: 'Reemplazo', vehicleScope: [], driverScope: [], permissions: ['dashboard.view'] },
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const subId = created.body.id as string;
+    const bcrypt = await import('bcryptjs');
+    await prisma.user.update({ where: { id: subId }, data: { passwordHash: await bcrypt.hash(PASSWORD, 4) } });
+    const sub2 = await login(email);
+    const docs = await api('GET', '/legal/documents/current');
+    await api('POST', '/legal/acceptances', { token: sub2.accessToken, body: { documents: docs.body, method: 'SIGNUP_CHECKBOX' } });
+    assert.equal((await api('GET', '/vehicles', { token: sub2.accessToken })).body.length, 0);
+
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+    const plus = (d: number) => new Date(Date.parse(`${today}T00:00:00Z`) + d * 86_400_000).toISOString().slice(0, 10);
+    // Solo el Admin activa el modo vacaciones.
+    const denied = await api('POST', '/substitutions', { token: sub2.accessToken, body: { absentId: SEED_IDS.users.subadmin, substituteId: subId, startsOn: plus(-1), endsOn: plus(3) } });
+    assert.equal(denied.status, 403);
+    const bad = await api('POST', '/substitutions', { token: admin.accessToken, body: { absentId: SEED_IDS.users.subadmin, substituteId: SEED_IDS.users.worker1, startsOn: today, endsOn: plus(3) } });
+    assert.equal(bad.status, 422);
+    assert.equal(bad.body.code, 'substitution_requires_supervisors');
+
+    const vac = await api('POST', '/substitutions', {
+      token: admin.accessToken,
+      body: { absentId: SEED_IDS.users.subadmin, substituteId: subId, startsOn: plus(-1), endsOn: plus(3), reason: 'Vacaciones de verano' },
+    });
+    assert.equal(vac.status, 201, JSON.stringify(vac.body));
+    assert.equal(vac.body.status, 'ACTIVE');
+    // No puede haber dos reemplazos del mismo titular a la vez.
+    const overlap = await api('POST', '/substitutions', { token: admin.accessToken, body: { absentId: SEED_IDS.users.subadmin, substituteId: subId, startsOn: plus(2), endsOn: plus(5) } });
+    assert.equal(overlap.status, 409);
+    assert.equal(overlap.body.code, 'substitution_overlap');
+
+    const vehicles = await api('GET', '/vehicles', { token: sub2.accessToken });
+    assert.deepEqual(vehicles.body.map((v: any) => v.id), [SEED_IDS.vehicles.volvo]);
+    const me = await api('GET', '/auth/me', { token: sub2.accessToken });
+    assert.equal(me.body.access.coveringFor.length, 1);
+    assert.equal(me.body.access.coveringFor[0].endsOn, plus(3));
+    assert.deepEqual(me.body.access.vehicleScope, [SEED_IDS.vehicles.volvo]);
+
+    // Terminar antes revierte en el acto.
+    const ended = await api('POST', `/substitutions/${vac.body.id}/cancel`, { token: admin.accessToken });
+    assert.equal(ended.status, 201);
+    assert.equal(ended.body.status, 'CANCELLED');
+    assert.equal((await api('GET', '/vehicles', { token: sub2.accessToken })).body.length, 0);
+    assert.equal((await api('POST', `/substitutions/${vac.body.id}/cancel`, { token: admin.accessToken })).status, 409);
+
+    // Un reemplazo programado para el futuro todavía no da acceso.
+    const future = await api('POST', '/substitutions', { token: admin.accessToken, body: { absentId: SEED_IDS.users.subadmin, substituteId: subId, startsOn: plus(10), endsOn: plus(20) } });
+    assert.equal(future.body.status, 'SCHEDULED');
+    assert.equal((await api('GET', '/vehicles', { token: sub2.accessToken })).body.length, 0);
+
+    const list = await api('GET', '/substitutions', { token: admin.accessToken });
+    assert.deepEqual(list.body.map((s: any) => s.status).sort(), ['CANCELLED', 'SCHEDULED']);
+    const audit = await api('GET', '/audit-logs?entityType=substitution', { token: admin.accessToken });
+    assert.deepEqual(audit.body.map((l: any) => l.action).slice(0, 3), ['substitution.created', 'substitution.ended_early', 'substitution.created']);
+
+    await api('POST', `/substitutions/${future.body.id}/cancel`, { token: admin.accessToken });
+    await api('PATCH', `/users/${subId}`, { token: admin.accessToken, body: { isActive: false } });
+    await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, { token: admin.accessToken, body: { vehicleScope: null } });
   });
 
   it('el alcance por vehículo del supervisor filtra lo que ve', async () => {

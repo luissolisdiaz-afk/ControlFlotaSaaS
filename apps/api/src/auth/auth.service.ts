@@ -8,6 +8,7 @@ import { env } from '../config/env';
 import { LegalService, type ClientMeta } from '../legal/legal.service';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { ScopeService } from '../supervisors/scope.service';
 import { createPasswordToken, peekPasswordTokenUser, verifyPasswordToken } from './password-token';
 import { TokenService } from './token.service';
 
@@ -26,6 +27,7 @@ export class AuthService {
     private readonly tokens: TokenService,
     private readonly legal: LegalService,
     private readonly mail: MailService,
+    private readonly scope: ScopeService,
   ) {}
 
   async login(email: string, password: string, meta: ClientMeta) {
@@ -43,10 +45,18 @@ export class AuthService {
   /** Usuario, empresa y documentos legales pendientes (cuerpo de GET /auth/me). */
   async sessionOf(userId: string) {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, include: { tenant: true } });
+    const access = await this.scope.resolve(user);
     return {
       user: serializeUser(user),
       tenant: user.tenant ? serializeTenant(user.tenant) : null,
       pendingLegal: await this.legal.pendingFor(user.id),
+      // Permisos y alcance efectivos (incluye lo heredado en modo vacaciones).
+      access: {
+        permissions: [...access.permissions],
+        vehicleScope: access.vehicleScope,
+        driverScope: access.driverScope,
+        coveringFor: access.coveringFor,
+      },
     };
   }
 

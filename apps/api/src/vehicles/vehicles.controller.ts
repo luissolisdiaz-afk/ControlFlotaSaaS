@@ -49,7 +49,8 @@ export class VehiclesController {
     return this.vehicles.get(user, id);
   }
 
-  @RequirePermission('vehicles.write')
+  /** Solo el Admin da de alta vehículos; el supervisor con `vehicles.write` edita los de su alcance. */
+  @Roles('ADMIN')
   @Post()
   create(@TenantUser() user: TenantPrincipal, @Body() body: unknown) {
     return this.vehicles.create(user, parse(vehicleSchema, body));

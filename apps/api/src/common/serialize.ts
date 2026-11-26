@@ -114,6 +114,7 @@ export function serializeUser(u: User) {
     driverLicenseExpiresAt: day(u.driverLicenseExpiresAt),
     permissions: (u.permissions as string[] | null) ?? null,
     vehicleScope: (u.vehicleScope as string[] | null) ?? null,
+    driverScope: (u.driverScope as string[] | null) ?? null,
     isActive: u.isActive,
     lastLoginAt: iso(u.lastLoginAt),
     createdAt: u.createdAt.toISOString(),

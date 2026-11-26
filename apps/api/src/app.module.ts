@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AlertsModule } from './alerts/alerts.controller';
+import { AuditModule } from './audit/audit.service';
 import { AssignmentsModule } from './assignments/assignments.controller';
 import { AuthModule } from './auth/auth.module';
 import { env } from './config/env';
@@ -16,6 +17,7 @@ import { MailModule } from './mail/mail.service';
 import { MessagingModule } from './messaging/platform-settings.controller';
 import { PlatformModule } from './platform/platform.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { SubstitutionsModule } from './supervisors/substitutions.controller';
 import { SubmissionsModule } from './submissions/submissions.controller';
 import { TemplatesModule } from './templates/templates.controller';
 import { TenantModule } from './tenant/tenant.module';
@@ -33,6 +35,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
       skipIf: () => env().NODE_ENV === 'test' && env().DISABLE_THROTTLE,
     }),
     PrismaModule,
+    AuditModule,
     MailModule,
     MessagingModule,
     GeoModule,
@@ -52,6 +55,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     DashboardModule,
     GpsModule,
     ExpensesModule,
+    SubstitutionsModule,
   ],
   // El throttler va antes del guard de autenticación (registrado en AuthModule).
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

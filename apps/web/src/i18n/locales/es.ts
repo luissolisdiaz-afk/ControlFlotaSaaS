@@ -1,10 +1,12 @@
 /** Español (idioma fuente). en.ts y pt.ts deben tener exactamente las mismas claves. */
 import { expensesEs } from './expenses';
 import { extraEs } from './extra';
+import { vacationsEs } from './vacations';
 
 const es = {
   ...extraEs,
   ...expensesEs,
+  ...vacationsEs,
   common: {
     appName: 'ControlFlota',
     save: 'Guardar',
@@ -133,8 +135,8 @@ const es = {
       'alerts.manage': 'Gestionar alertas',
       'maintenance.close': 'Cerrar mantenimientos',
       'assignments.write': 'Reasignar vehículos',
-      'vehicles.write': 'Editar vehículos',
-      'users.write': 'Crear conductores',
+      'vehicles.write': 'Editar sus vehículos',
+      'users.write': 'Editar datos de sus conductores',
       'templates.write': 'Editar plantillas',
     },
     legalDoc: {
@@ -150,6 +152,15 @@ const es = {
     },
   },
   errors: {
+    invalid_driver_scope: 'Alguno de los conductores elegidos ya no existe.',
+    substitute_same_as_absent: 'El reemplazante debe ser otra persona.',
+    substitution_invalid_dates: 'La fecha de término debe ser igual o posterior a la de inicio.',
+    substitution_too_long: 'El reemplazo no puede durar más de un año.',
+    substitution_in_past: 'Ese periodo ya terminó.',
+    substitution_requires_supervisors: 'El titular y el reemplazante deben ser supervisores activos.',
+    substitution_overlap: 'Ese supervisor ya tiene un reemplazo en esas fechas.',
+    substitute_on_vacation: 'El reemplazante está de vacaciones en esas fechas.',
+    substitution_closed: 'Ese reemplazo ya terminó o fue cancelado.',
     invalid_credentials: 'Email o contraseña incorrectos.',
     tenant_suspended: 'La cuenta de tu empresa está suspendida. Contacta a tu administrador.',
     tenant_cancelled: 'La suscripción de tu empresa fue cancelada.',
@@ -192,6 +203,7 @@ const es = {
     billing: 'Facturación',
     messaging: 'Correo y WhatsApp',
     integrations: 'Integraciones GPS',
+    vacations: 'Modo vacaciones',
   },
   auth: {
     title: 'Iniciar sesión',
