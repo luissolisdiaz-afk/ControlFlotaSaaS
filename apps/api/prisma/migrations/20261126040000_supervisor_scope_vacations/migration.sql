@@ -1,13 +1,17 @@
--- Alcance del supervisor por conductores, modo vacaciones (reemplazos temporales)
+-- Alcance del supervisor por conductores, modo vacaciones / licencia médica (reemplazos temporales)
 -- y registro de auditoría de la configuración de la empresa.
 
 -- AlterTable
 ALTER TABLE "users" ADD COLUMN     "driver_scope" JSONB;
 
+-- CreateEnum
+CREATE TYPE "substitution_kind" AS ENUM ('VACATION', 'MEDICAL_LEAVE');
+
 -- CreateTable
 CREATE TABLE "supervisor_substitutions" (
     "id" UUID NOT NULL,
     "tenant_id" UUID NOT NULL,
+    "kind" "substitution_kind" NOT NULL DEFAULT 'VACATION',
     "absent_id" UUID NOT NULL,
     "substitute_id" UUID NOT NULL,
     "starts_on" DATE NOT NULL,

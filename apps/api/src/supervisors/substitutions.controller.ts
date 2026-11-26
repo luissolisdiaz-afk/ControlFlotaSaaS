@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Injectable, Module, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, Injectable, Module, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { SubstitutionKind } from '@prisma/client';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service';
 import { conflict, notFound, unprocessable } from '../common/api-error';
@@ -10,6 +11,7 @@ import { substitutionStatus, todayIn } from './effective-scope';
 
 const createSchema = z
   .object({
+    kind: z.nativeEnum(SubstitutionKind).default('VACATION'),
     absentId: z.string().uuid(),
     substituteId: z.string().uuid(),
     startsOn: dateOnly,
@@ -17,6 +19,9 @@ const createSchema = z
     reason: optionalText(200),
   })
   .strict();
+
+/** Cambiar la fecha de término (p. ej. prórroga de una licencia médica o regreso anticipado). */
+const updateSchema = z.object({ endsOn: dateOnly }).strict();
 
 const asDate = (d: string) => new Date(`${d}T00:00:00Z`);
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -50,6 +55,7 @@ export class SubstitutionsService {
   private serialize(s: Awaited<ReturnType<typeof this.find>>, today: Date) {
     return {
       id: s.id,
+      kind: s.kind,
       absentId: s.absentId,
       absentName: name(s.absent)!,
       substituteId: s.substituteId,
@@ -105,7 +111,7 @@ export class SubstitutionsService {
         throw conflict('substitute_on_vacation');
       }
       const s = await tx.supervisorSubstitution.create({
-        data: { tenantId: actor.tenantId, absentId: input.absentId, substituteId: input.substituteId, startsOn, endsOn, reason: input.reason, createdById: actor.userId },
+        data: { tenantId: actor.tenantId, kind: input.kind, absentId: input.absentId, substituteId: input.substituteId, startsOn, endsOn, reason: input.reason, createdById: actor.userId },
         include,
       });
       await this.audit.log(
@@ -115,7 +121,7 @@ export class SubstitutionsService {
           action: 'substitution.created',
           entityType: 'substitution',
           entityId: s.id,
-          data: { absentId: s.absentId, absentName: name(s.absent), substituteId: s.substituteId, substituteName: name(s.substitute), startsOn: input.startsOn, endsOn: input.endsOn, reason: input.reason },
+          data: { kind: s.kind, absentId: s.absentId, absentName: name(s.absent), substituteId: s.substituteId, substituteName: name(s.substitute), startsOn: input.startsOn, endsOn: input.endsOn, reason: input.reason },
         },
         tx,
       );
@@ -140,7 +146,40 @@ export class SubstitutionsService {
           action: status === 'ACTIVE' ? 'substitution.ended_early' : 'substitution.cancelled',
           entityType: 'substitution',
           entityId: id,
-          data: { absentName: name(s.absent), substituteName: name(s.substitute), startsOn: day(s.startsOn), endsOn: day(s.endsOn) },
+          data: { kind: s.kind, absentName: name(s.absent), substituteName: name(s.substitute), startsOn: day(s.startsOn), endsOn: day(s.endsOn) },
+        },
+        tx,
+      );
+      return s;
+    });
+    return this.serialize(updated, today);
+  }
+
+  /** Mueve la fecha de término de un reemplazo programado o en curso (prórroga o regreso antes). */
+  async update(actor: TenantPrincipal, id: string, input: z.infer<typeof updateSchema>) {
+    const today = await this.today(actor.tenantId);
+    const endsOn = asDate(input.endsOn);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.supervisorSubstitution.findFirst({ where: { id, tenantId: actor.tenantId } });
+      if (!existing) throw notFound();
+      const status = substitutionStatus(existing, today);
+      if (status === 'CANCELLED' || status === 'FINISHED') throw conflict('substitution_closed');
+      if (endsOn < existing.startsOn) throw unprocessable('substitution_invalid_dates');
+      if (endsOn < today) throw unprocessable('substitution_in_past');
+      if ((endsOn.getTime() - existing.startsOn.getTime()) / 86_400_000 > MAX_DAYS) throw unprocessable('substitution_too_long');
+      await tx.$queryRaw`SELECT id FROM users WHERE tenant_id = ${actor.tenantId}::uuid AND id IN (${existing.absentId}::uuid, ${existing.substituteId}::uuid) ORDER BY id FOR UPDATE`;
+      const overlapping = { id: { not: id }, cancelledAt: null, startsOn: { lte: endsOn }, endsOn: { gte: existing.startsOn } };
+      if (await tx.supervisorSubstitution.count({ where: { tenantId: actor.tenantId, absentId: existing.absentId, ...overlapping } })) throw conflict('substitution_overlap');
+      if (await tx.supervisorSubstitution.count({ where: { tenantId: actor.tenantId, absentId: existing.substituteId, ...overlapping } })) throw conflict('substitute_on_vacation');
+      const s = await tx.supervisorSubstitution.update({ where: { id }, data: { endsOn }, include });
+      await this.audit.log(
+        {
+          tenantId: actor.tenantId,
+          actorId: actor.userId,
+          action: 'substitution.end_changed',
+          entityType: 'substitution',
+          entityId: id,
+          data: { kind: s.kind, absentName: name(s.absent), substituteName: name(s.substitute), previousEndsOn: day(existing.endsOn), endsOn: input.endsOn },
         },
         tx,
       );
@@ -163,6 +202,11 @@ export class SubstitutionsController {
   @Post()
   create(@TenantUser() user: TenantPrincipal, @Body() body: unknown) {
     return this.substitutions.create(user, parse(createSchema, body));
+  }
+
+  @Patch(':id')
+  update(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.substitutions.update(user, id, parse(updateSchema, body));
   }
 
   @Post(':id/cancel')
