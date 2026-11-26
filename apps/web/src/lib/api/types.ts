@@ -6,6 +6,8 @@
  * (aceptaciones legales, consentimiento de cookies, cancelación y preferencias de correo)
  * siguen el contrato acordado con la migración `legal_compliance`.
  */
+import type { DocumentRules, InspectionRegime } from '@documents/prt-rules';
+import type { DocumentRenewal } from './renewal-types';
 import type { ChecklistTemplateSchema, AnswerMap } from '@/lib/checklist/types';
 
 export type ISODate = string;
@@ -74,6 +76,8 @@ export const SUBADMIN_PERMISSIONS = [
   'vehicles.write',
   'users.write',
   'templates.write',
+  /** Revisar y aprobar las renovaciones de documentos que suben los conductores. */
+  'documents.review',
 ] as const;
 export type SubadminPermission = (typeof SUBADMIN_PERMISSIONS)[number];
 
@@ -131,6 +135,8 @@ export interface TenantSettings {
   subadminPermissions?: SubadminPermission[];
   notifications?: NotificationSettings;
   gpsRules?: GpsRules;
+  /** Revisión técnica y de gases: ventana de renovación y periodicidad por tipo de vehículo. */
+  documentRules?: DocumentRules;
 }
 
 /** Umbrales de las alertas de telemetría. 0 desactiva cada alerta. */
@@ -281,6 +287,8 @@ export interface VehicleDocument {
   number: string | null;
   issuedAt: ISODate | null;
   expiresAt: ISODate;
+  /** Certificado subido en la última renovación aprobada. */
+  fileKey?: string | null;
 }
 
 export interface Vehicle {
@@ -303,6 +311,10 @@ export interface Vehicle {
   lastKnownLongitude: number | null;
   lastKnownAt: ISODate | null;
   defaultTemplateId: UUID | null;
+  /** Excepción a la periodicidad de la empresa (null = según el tipo de vehículo). */
+  inspectionRegime?: InspectionRegime | null;
+  /** null = según el tipo / igual que la revisión técnica. */
+  emissionsRegime?: InspectionRegime | null;
   notes: string | null;
   archivedAt: ISODate | null;
   documents: VehicleDocument[];
@@ -561,6 +573,8 @@ export interface CompanyKpis {
   checklistsToday: number;
   pendingChecklistsToday: number;
   criticalAlertsOpen: number;
+  /** Renovaciones de documentos que subieron los conductores y esperan revisión. */
+  pendingRenewals?: number;
   expiringDocuments: { vehicleId: UUID; identifier: string; type: VehicleDocumentType; expiresAt: ISODate }[];
   expiringLicenses: { driverId: UUID; name: string; expiresAt: ISODate }[];
   tripStartsToday: (Trip & { vehicleIdentifier: string; driverName: string })[];
@@ -569,7 +583,7 @@ export interface CompanyKpis {
 }
 
 export interface WorkerHome {
-  vehicles: (Vehicle & { shiftLabel: string | null; template: ChecklistTemplate | null; lastOdometerKm: number })[];
+  vehicles: (Vehicle & { shiftLabel: string | null; template: ChecklistTemplate | null; lastOdometerKm: number; renewals?: DocumentRenewal[] })[];
   activeTrip: (Trip & { vehicleIdentifier: string }) | null;
 }
 

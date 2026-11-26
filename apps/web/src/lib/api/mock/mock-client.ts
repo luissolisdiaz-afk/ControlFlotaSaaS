@@ -25,6 +25,7 @@ import type {
   Vehicle,
 } from '../types';
 import { MockExpenses } from './expenses-mock';
+import { MockRenewals } from './renewals-mock';
 import { CURRENT_LEGAL_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockSubstitution, type MockUser } from './seed-data';
 
 const DB_KEY = 'cf_mock_db';
@@ -62,12 +63,22 @@ export class MockApiClient implements ApiClient {
     visibleVehicleIds: (db, user) => this.visibleVehicleIds(db, user),
   });
 
+  /** Renovaciones de documentos que suben los conductores (revisión técnica, gases…). */
+  private readonly renewals = new MockRenewals({
+    me: (...roles) => this.me(...roles),
+    persist: () => this.persist(),
+    visibleVehicleIds: (db, user) => this.visibleVehicleIds(db, user),
+    permissions: (db, user) => this.permissionsOf(db, user),
+    today: (db, tenantId) => this.todayOf(db, tenantId),
+    audit: (db, user, entry) => this.audit(db, user, entry),
+  });
+
   // --- Infraestructura -----------------------------------------------------------------
   private async load(): Promise<MockDb> {
     if (!this.db) {
       const stored = await kv.get<MockDb>(DB_KEY);
-      this.db = stored?.version === 8 ? stored : createSeedDb();
-      if (!stored || stored.version !== 8) await this.persist();
+      this.db = stored?.version === 9 ? stored : createSeedDb();
+      if (!stored || stored.version !== 9) await this.persist();
     }
     return this.db;
   }
@@ -761,6 +772,8 @@ export class MockApiClient implements ApiClient {
       lastKnownLongitude: null,
       lastKnownAt: null,
       defaultTemplateId: input.defaultTemplateId ?? null,
+      inspectionRegime: input.inspectionRegime ?? null,
+      emissionsRegime: input.emissionsRegime ?? null,
       notes: input.notes ?? null,
       archivedAt: null,
       documents: documents.map((d) => ({ ...d, id: uuid(), vehicleId: id })),
@@ -775,7 +788,11 @@ export class MockApiClient implements ApiClient {
     const v = this.vehicleOf(db, user, id);
     if (patch.identifier) patch.identifier = patch.identifier.trim().toUpperCase();
     Object.assign(v, patch);
-    if (documents) v.documents = documents.map((d) => ({ ...d, id: uuid(), vehicleId: id }));
+    if (documents) {
+      // Conserva el certificado de la renovación aprobada si el documento no cambió (igual que la API).
+      const prev = v.documents;
+      v.documents = documents.map((d) => ({ ...d, id: uuid(), vehicleId: id, fileKey: prev.find((p) => p.type === d.type && p.expiresAt === d.expiresAt)?.fileKey ?? null }));
+    }
     await this.persist();
     return clone(v);
   };
@@ -1105,6 +1122,7 @@ export class MockApiClient implements ApiClient {
       criticalAlertsOpen: db.alerts.filter(
         (a) => ids.has(a.vehicleId) && (a.severity === 'CRITICAL' || a.blocksVehicle) && a.status !== 'RESOLVED' && a.status !== 'DISMISSED',
       ).length,
+      pendingRenewals: await this.renewals.pendingCount(db, user),
       expiringDocuments: vehicles
         .flatMap((v) => v.documents.map((d) => ({ vehicleId: v.id, identifier: v.identifier, type: d.type, expiresAt: d.expiresAt })))
         .filter((d) => Date.parse(d.expiresAt) <= in30)
@@ -1180,6 +1198,8 @@ export class MockApiClient implements ApiClient {
         return { ...clone(v), shiftLabel: a.shiftLabel, template: tpl ? clone(tpl) : null, lastOdometerKm: v.currentOdometerKm };
       })
       .filter((v): v is NonNullable<typeof v> => v !== null);
+    const renewals = await this.renewals.recentFor(db, vehicles.map((v) => v.id));
+    for (const v of vehicles) Object.assign(v, { renewals: renewals.filter((r) => r.vehicleId === v.id) });
     const trip = db.trips.find((t) => t.driverId === user.id && t.status === 'IN_PROGRESS');
     return {
       vehicles,
@@ -1359,6 +1379,14 @@ export class MockApiClient implements ApiClient {
     return clone(alert);
   };
 
+  // --- Renovación de documentos ----------------------------------------------------------------------
+  listRenewals: ApiClient['listRenewals'] = (filter) => this.renewals.list(filter);
+  getRenewal: ApiClient['getRenewal'] = (id) => this.renewals.get(id);
+  createRenewal: ApiClient['createRenewal'] = (input) => this.renewals.create(input);
+  approveRenewal: ApiClient['approveRenewal'] = (id, input) => this.renewals.approve(id, input);
+  rejectRenewal: ApiClient['rejectRenewal'] = (id, reason) => this.renewals.reject(id, reason);
+  cancelRenewal: ApiClient['cancelRenewal'] = (id) => this.renewals.cancel(id);
+
   // --- Facturas de gastos ---------------------------------------------------------------------------
   uploadExpense: ApiClient['uploadExpense'] = (file, input) => this.expenses.upload(file, input);
   listExpenses: ApiClient['listExpenses'] = (filter) => this.expenses.list(filter);
@@ -1370,6 +1398,10 @@ export class MockApiClient implements ApiClient {
   // --- Archivos y geo ------------------------------------------------------------------------------
   uploadFile: ApiClient['uploadFile'] = async (file, kind) => {
     const db = await this.tick();
+    if (kind === 'DOCUMENT') {
+      if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)) throw new ApiError('unsupported_file_type', 415);
+      await MockRenewals.checkDocumentImage(file);
+    }
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);

@@ -260,6 +260,18 @@ export class HttpApiClient implements ApiClient {
   downloadExpensesZip: ApiClient['downloadExpensesZip'] = (month, uploadedById) =>
     this.request<Blob>('GET', `/expenses/export.zip?month=${month}${uploadedById ? `&uploadedById=${uploadedById}` : ''}`, undefined, { blob: true });
 
+  // --- Renovación de documentos ---------------------------------------------------------------
+  listRenewals: ApiClient['listRenewals'] = (filter = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(filter)) if (v !== undefined && v !== null && v !== '') q.set(k, String(v));
+    return this.get(`/document-renewals${q.size ? `?${q}` : ''}`);
+  };
+  getRenewal: ApiClient['getRenewal'] = (id) => this.get(`/document-renewals/${id}`);
+  createRenewal: ApiClient['createRenewal'] = (input) => this.post('/document-renewals', input);
+  approveRenewal: ApiClient['approveRenewal'] = (id, input = {}) => this.post(`/document-renewals/${id}/approve`, input);
+  rejectRenewal: ApiClient['rejectRenewal'] = (id, reason) => this.post(`/document-renewals/${id}/reject`, { reason });
+  cancelRenewal: ApiClient['cancelRenewal'] = (id) => this.post(`/document-renewals/${id}/cancel`);
+
   // --- Trabajador -------------------------------------------------------------------------------
   getWorkerHome: ApiClient['getWorkerHome'] = () => this.get('/dashboard/worker');
   submitChecklist: ApiClient['submitChecklist'] = (input) => this.post('/checklist-submissions', input);
@@ -270,7 +282,7 @@ export class HttpApiClient implements ApiClient {
   uploadFile: ApiClient['uploadFile'] = (file, kind) => {
     const form = new FormData();
     form.append('kind', kind);
-    form.append('file', file, kind === 'SIGNATURE' ? 'signature.png' : 'photo.jpg');
+    form.append('file', file, kind === 'SIGNATURE' ? 'signature.png' : kind === 'DOCUMENT' ? (file.type === 'application/pdf' ? 'document.pdf' : 'document.jpg') : 'photo.jpg');
     return this.request('POST', '/uploads', form);
   };
   fileUrl: ApiClient['fileUrl'] = async (key) => {

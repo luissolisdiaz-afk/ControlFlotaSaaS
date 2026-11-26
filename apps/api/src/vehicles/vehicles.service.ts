@@ -146,9 +146,12 @@ export class VehiclesService {
         });
         if (documents) {
           // La lista enviada reemplaza a la anterior (el formulario edita todos los documentos juntos).
+          // Se conserva el archivo del certificado (renovación aprobada) si el documento no cambió.
+          const previous = await tx.vehicleDocument.findMany({ where: { vehicleId: id, tenantId: actor.tenantId }, select: { type: true, expiresAt: true, fileKey: true } });
+          const fileOf = (d: VehicleDocumentInput) => previous.find((p) => p.type === d.type && p.expiresAt.toISOString().slice(0, 10) === d.expiresAt)?.fileKey ?? null;
           await tx.vehicleDocument.deleteMany({ where: { vehicleId: id, tenantId: actor.tenantId } });
           await tx.vehicleDocument.createMany({
-            data: documents.map((d) => ({ ...d, vehicleId: id, tenantId: actor.tenantId, issuedAt: day(d.issuedAt), expiresAt: day(d.expiresAt)! })),
+            data: documents.map((d) => ({ ...d, vehicleId: id, tenantId: actor.tenantId, issuedAt: day(d.issuedAt), expiresAt: day(d.expiresAt)!, fileKey: fileOf(d) })),
           });
         }
       });

@@ -7,6 +7,7 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       '@contract': fileURLToPath(new URL('../api/src/checklists', import.meta.url)),
       '@seed': fileURLToPath(new URL('../api/prisma/seed', import.meta.url)),
+      '@documents': fileURLToPath(new URL('../api/src/documents', import.meta.url)),
     },
   },
   test: { environment: 'node', include: ['src/**/*.test.ts'] },

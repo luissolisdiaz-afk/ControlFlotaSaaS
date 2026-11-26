@@ -50,7 +50,7 @@ export interface MockSubstitution {
 }
 
 export interface MockDb {
-  version: 8;
+  version: 9;
   tenants: Tenant[];
   users: MockUser[];
   vehicles: Vehicle[];
@@ -239,6 +239,7 @@ export function createSeedDb(): MockDb {
           'maintenance.close',
           'assignments.write',
           'vehicles.write',
+          'documents.review',
         ],
         notifications: { criticalEmail: true, recipients: ['taller@transportes-andinos.example'], documentExpiryDays: 30, dailyDigest: true },
       },
@@ -462,6 +463,8 @@ export function createSeedDb(): MockDb {
       documents: [
         { id: D.hiluxInsurance, vehicleId: V.hilux, type: 'INSURANCE', name: null, number: 'SOAP-2026-118822', issuedAt: dateOnly(-185), expiresAt: dateOnly(180) },
         { id: D.hiluxInspection, vehicleId: V.hilux, type: 'TECHNICAL_INSPECTION', name: null, number: 'RT-55821', issuedAt: dateOnly(-353), expiresAt: dateOnly(12) },
+        // La revisión de gases es un certificado aparte de la revisión técnica.
+        { id: D.hiluxEmissions, vehicleId: V.hilux, type: 'EMISSIONS', name: null, number: 'EG-55821', issuedAt: dateOnly(-353), expiresAt: dateOnly(12) },
       ],
     }),
     vehicle({
@@ -501,6 +504,7 @@ export function createSeedDb(): MockDb {
       documents: [
         { id: D.volvoInsurance, vehicleId: V.volvo, type: 'INSURANCE', name: null, number: 'SOAP-2026-118824', issuedAt: dateOnly(-185), expiresAt: dateOnly(180) },
         { id: D.volvoInspection, vehicleId: V.volvo, type: 'TECHNICAL_INSPECTION', name: null, number: 'RT-90412', issuedAt: dateOnly(-290), expiresAt: dateOnly(75) },
+        { id: D.volvoEmissions, vehicleId: V.volvo, type: 'EMISSIONS', name: null, number: 'EG-90412', issuedAt: dateOnly(-290), expiresAt: dateOnly(75) },
         { id: D.volvoPermit, vehicleId: V.volvo, type: 'OPERATING_PERMIT', name: null, number: 'MTT-CARGA-4471', issuedAt: dateOnly(-65), expiresAt: dateOnly(300) },
       ],
     }),
@@ -522,6 +526,8 @@ export function createSeedDb(): MockDb {
       lastKnownAt: iso(now - 4 * 60_000),
       documents: [
         { id: X(410), vehicleId: DEMO_IDS.sprinter, type: 'INSURANCE', name: null, number: 'SOAP-2026-120011', issuedAt: dateOnly(-100), expiresAt: dateOnly(265) },
+        { id: X(417), vehicleId: DEMO_IDS.sprinter, type: 'TECHNICAL_INSPECTION', name: null, number: 'RT-40188', issuedAt: dateOnly(-356), expiresAt: dateOnly(9) },
+        { id: X(418), vehicleId: DEMO_IDS.sprinter, type: 'EMISSIONS', name: null, number: 'EG-40188', issuedAt: dateOnly(-176), expiresAt: dateOnly(9) },
       ],
     }),
     vehicle({
@@ -988,7 +994,7 @@ export function createSeedDb(): MockDb {
   ];
 
   return {
-    version: 8,
+    version: 9,
     tenants,
     users,
     vehicles,

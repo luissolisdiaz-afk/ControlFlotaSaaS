@@ -131,6 +131,8 @@ export function serializeDocument(d: VehicleDocument) {
     number: d.number,
     issuedAt: day(d.issuedAt),
     expiresAt: day(d.expiresAt)!,
+    /** Certificado (renovación aprobada): se ve con GET /uploads/:key/url. */
+    fileKey: d.fileKey,
   };
 }
 

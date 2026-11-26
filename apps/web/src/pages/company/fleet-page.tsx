@@ -26,13 +26,18 @@ import {
   type VehicleInput,
   type VehicleStatus,
   type VehicleType,
+  INSPECTION_REGIMES,
+  type InspectionRegime,
 } from '@/lib/api';
+import { documentRulesOf, regimeFor } from '@documents/prt-rules';
 import { daysUntil, DEFAULT_REGIONAL, formatDate, formatDistance, formatRelative, kmToUnit, litersToUnit, unitToKm, unitToLiters } from '@/lib/format';
 
 interface DocDraft {
   type: VehicleDocumentType;
   number: string;
   expiresAt: string;
+  /** Se conserva al editar (lo fija la renovación aprobada). */
+  issuedAt?: string | null;
 }
 interface VehicleForm {
   identifier: string;
@@ -47,6 +52,9 @@ interface VehicleForm {
   externalGpsProvider: string;
   externalGpsId: string;
   defaultTemplateId: string;
+  /** '' = según el tipo de vehículo (configuración de la empresa) */
+  inspectionRegime: InspectionRegime | '';
+  emissionsRegime: InspectionRegime | '';
   notes: string;
   documents: DocDraft[];
 }
@@ -85,7 +93,7 @@ export function FleetPage() {
     setEditing(v);
     setForm(
       v === 'new'
-        ? { identifier: '', brand: '', model: '', year: String(new Date().getFullYear()), type: 'PICKUP', color: '', vin: '', odometer: '0', fuelCapacity: '', externalGpsProvider: '', externalGpsId: '', defaultTemplateId: '', notes: '', documents: [] }
+        ? { identifier: '', brand: '', model: '', year: String(new Date().getFullYear()), type: 'PICKUP', color: '', vin: '', odometer: '0', fuelCapacity: '', externalGpsProvider: '', externalGpsId: '', defaultTemplateId: '', inspectionRegime: '', emissionsRegime: '', notes: '', documents: [] }
         : {
             identifier: v.identifier,
             brand: v.brand,
@@ -99,8 +107,10 @@ export function FleetPage() {
             externalGpsProvider: v.externalGpsProvider ?? '',
             externalGpsId: v.externalGpsId ?? '',
             defaultTemplateId: v.defaultTemplateId ?? '',
+            inspectionRegime: v.inspectionRegime ?? '',
+            emissionsRegime: v.emissionsRegime ?? '',
             notes: v.notes ?? '',
-            documents: v.documents.map((d) => ({ type: d.type, number: d.number ?? '', expiresAt: d.expiresAt.slice(0, 10) })),
+            documents: v.documents.map((d) => ({ type: d.type, number: d.number ?? '', expiresAt: d.expiresAt.slice(0, 10), issuedAt: d.issuedAt })),
           },
     );
   };
@@ -125,8 +135,10 @@ export function FleetPage() {
       externalGpsProvider: form.externalGpsProvider.trim() || null,
       externalGpsId: form.externalGpsId.trim() || null,
       defaultTemplateId: form.defaultTemplateId || null,
+      inspectionRegime: form.inspectionRegime || null,
+      emissionsRegime: form.emissionsRegime || null,
       notes: form.notes.trim() || null,
-      documents: form.documents.filter((d) => d.expiresAt).map((d) => ({ type: d.type, name: null, number: d.number || null, issuedAt: null, expiresAt: d.expiresAt })),
+      documents: form.documents.filter((d) => d.expiresAt).map((d) => ({ type: d.type, name: null, number: d.number || null, issuedAt: d.issuedAt ?? null, expiresAt: d.expiresAt })),
     };
     try {
       if (editing === 'new') await api.createVehicle(input);
@@ -352,6 +364,27 @@ export function FleetPage() {
             </Field>
             <Field label={t('fleet.notes')} className="sm:col-span-2 lg:col-span-3">
               {(p) => <Textarea {...p} rows={2} value={form.notes} onChange={(e) => set('notes', e.target.value)} />}
+            </Field>
+
+            <Field label={t('documents.regime.technicalLabel')} hint={t('documents.regime.vehicleHint', { regime: t(`documents.regime.${regimeFor({ identifier: form.identifier, type: form.type, inspectionRegime: null, emissionsRegime: null }, 'TECHNICAL_INSPECTION', documentRulesOf(session.tenant?.settings))}`) })}>
+              {(p) => (
+                <Select {...p} value={form.inspectionRegime} onChange={(e) => set('inspectionRegime', e.target.value as InspectionRegime | '')}>
+                  <option value="">{t('documents.regime.byType')}</option>
+                  {INSPECTION_REGIMES.map((r) => (
+                    <option key={r} value={r}>{t(`documents.regime.${r}`)}</option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label={t('documents.regime.emissionsLabel')} hint={t('documents.regime.vehicleHint', { regime: t(`documents.regime.${regimeFor({ identifier: form.identifier, type: form.type, inspectionRegime: form.inspectionRegime || null, emissionsRegime: null }, 'EMISSIONS', documentRulesOf(session.tenant?.settings))}`) })}>
+              {(p) => (
+                <Select {...p} value={form.emissionsRegime} onChange={(e) => set('emissionsRegime', e.target.value as InspectionRegime | '')}>
+                  <option value="">{t('documents.regime.byTypeEmissions')}</option>
+                  {INSPECTION_REGIMES.map((r) => (
+                    <option key={r} value={r}>{t(`documents.regime.${r}`)}</option>
+                  ))}
+                </Select>
+              )}
             </Field>
 
             <fieldset className="sm:col-span-2 lg:col-span-3">

@@ -11,6 +11,7 @@
  */
 import type { AnswerMap } from '@/lib/checklist/types';
 import type { ExpenseFilter, ExpenseInvoice, ExpensePatch, ExpenseSummary, ExpenseUploadInput } from './expense-types';
+import type { ApproveRenewalInput, CreateRenewalInput, DocumentRenewal, DocumentRenewalDetail, RenewalFilter } from './renewal-types';
 import type {
   AlertSeverity,
   AlertStatus,
@@ -147,6 +148,9 @@ export interface VehicleInput {
   externalGpsProvider?: string | null;
   externalGpsId?: string | null;
   defaultTemplateId?: UUID | null;
+  /** Excepción a la periodicidad de revisión técnica / gases (null = según el tipo de vehículo). */
+  inspectionRegime?: Vehicle['inspectionRegime'];
+  emissionsRegime?: Vehicle['emissionsRegime'];
   notes?: string | null;
   documents?: Omit<VehicleDocument, 'id' | 'vehicleId'>[];
 }
@@ -386,6 +390,20 @@ export interface ApiClient {
   /** GET /expenses/export.zip?month= — PDFs del mes + resumen.csv */
   downloadExpensesZip(month: string, uploadedById?: string): Promise<Blob>;
 
+  // Renovación de documentos ----------------------------------------------------------------
+  /** GET /document-renewals?status=&vehicleId= (conductor: las suyas; supervisor: su alcance) */
+  listRenewals(filter?: RenewalFilter): Promise<DocumentRenewal[]>;
+  /** GET /document-renewals/:id — incluye el documento vigente del vehículo */
+  getRenewal(id: UUID): Promise<DocumentRenewalDetail>;
+  /** POST /document-renewals (conductor asignado; archivos subidos antes con kind DOCUMENT) */
+  createRenewal(input: CreateRenewalInput): Promise<DocumentRenewal>;
+  /** POST /document-renewals/:id/approve — recién aquí cambia el vencimiento del vehículo */
+  approveRenewal(id: UUID, input?: ApproveRenewalInput): Promise<DocumentRenewalDetail>;
+  /** POST /document-renewals/:id/reject — el motivo es obligatorio y lo ve el conductor */
+  rejectRenewal(id: UUID, reason: string): Promise<DocumentRenewalDetail>;
+  /** POST /document-renewals/:id/cancel (conductor, solo pendientes propias) */
+  cancelRenewal(id: UUID): Promise<DocumentRenewalDetail>;
+
   // Trabajador ------------------------------------------------------------------------------
   /** GET /dashboard/worker */
   getWorkerHome(): Promise<WorkerHome>;
@@ -398,7 +416,7 @@ export interface ApiClient {
 
   // Archivos y geo -----------------------------------------------------------------------------
   /** POST /uploads (multipart) → clave del objeto en S3 */
-  uploadFile(file: Blob, kind: 'PHOTO' | 'SIGNATURE'): Promise<{ key: string }>;
+  uploadFile(file: Blob, kind: 'PHOTO' | 'SIGNATURE' | 'DOCUMENT'): Promise<{ key: string }>;
   /** URL temporal para ver un archivo subido (GET /uploads/:key/url) */
   fileUrl(key: string): Promise<string | null>;
   /**
