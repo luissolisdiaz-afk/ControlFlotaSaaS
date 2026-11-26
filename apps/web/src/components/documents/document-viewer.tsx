@@ -84,7 +84,8 @@ export function DocumentViewer({ files, label }: { files: RenewalFile[]; label: 
       if (!url) throw new Error('no url');
       if (!alive) return;
       setSourceUrl(url);
-      if (file.mimeType !== 'application/pdf') {
+      const isPdf = file.mimeType === 'application/pdf' || url.startsWith('data:application/pdf') || /\.pdf$/i.test(url.split('?')[0]);
+      if (!isPdf) {
         setPages([url]);
         return;
       }

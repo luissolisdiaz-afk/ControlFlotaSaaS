@@ -1,11 +1,13 @@
 import type { Messages } from './es';
 import { expensesEn } from './expenses';
+import { documentsEn } from './documents';
 import { extraEn } from './extra';
 import { vacationsEn } from './vacations';
 
 const en: Messages = {
   ...extraEn,
   ...expensesEn,
+  ...documentsEn,
   ...vacationsEn,
   common: {
     appName: 'ControlFlota',
@@ -70,7 +72,7 @@ const en: Messages = {
       REGISTRATION: 'Registration',
       INSURANCE: 'Mandatory insurance',
       TECHNICAL_INSPECTION: 'Technical inspection',
-      EMISSIONS: 'Emissions',
+      EMISSIONS: 'Emissions test',
       OPERATING_PERMIT: 'Operating permit',
       OTHER: 'Other',
     },
@@ -115,6 +117,7 @@ const en: Messages = {
       'vehicles.write': 'Edit their vehicles',
       'users.write': "Edit their drivers' details",
       'templates.write': 'Edit templates',
+      'documents.review': 'Review and approve renewed documents',
     },
     legalDoc: {
       TERMS_OF_SERVICE: 'Terms and Conditions',

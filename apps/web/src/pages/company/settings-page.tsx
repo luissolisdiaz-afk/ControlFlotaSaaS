@@ -12,6 +12,7 @@ import { Field } from '@/components/ui/field';
 import { Checkbox, Input, Select, Textarea } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/misc';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { DocumentRulesSettings } from '@/components/documents/document-rules-settings';
 import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
 import { LOCALE_NAMES, SUPPORTED_LOCALES } from '@/i18n';
@@ -135,6 +136,7 @@ export function SettingsPage() {
           <TabsTrigger value="permissions">{t('settings.permissions')}</TabsTrigger>
           <TabsTrigger value="notifications">{t('notifications.tab')}</TabsTrigger>
           <TabsTrigger value="gps">{t('gpsRules.tab')}</TabsTrigger>
+          <TabsTrigger value="documents">{t('documents.settings.tab')}</TabsTrigger>
           <TabsTrigger value="integrations">{t('nav.integrations')}</TabsTrigger>
           <TabsTrigger value="plan">{t('settings.plan')}</TabsTrigger>
         </TabsList>
@@ -291,6 +293,10 @@ export function SettingsPage() {
               <Button type="button" variant="outline" onClick={() => setForm((f) => ({ ...f, gpsRules: DEFAULT_GPS_RULES }))}>{t('gpsRules.reset')}</Button>
             </div>
           </form>
+        </TabsContent>
+
+        <TabsContent value="documents">
+          <DocumentRulesSettings tenant={tenant} onSaved={apply} />
         </TabsContent>
 
         <TabsContent value="integrations">

@@ -547,7 +547,8 @@ export function createSeedDb(): MockDb {
       lastKnownLongitude: -70.5758,
       lastKnownAt: iso(now - 26 * 60 * 60_000),
       documents: [
-        { id: X(411), vehicleId: DEMO_IDS.scania, type: 'TECHNICAL_INSPECTION', name: null, number: 'RT-77120', issuedAt: dateOnly(-200), expiresAt: dateOnly(165) },
+        { id: X(411), vehicleId: DEMO_IDS.scania, type: 'TECHNICAL_INSPECTION', name: null, number: 'RT-77120', issuedAt: dateOnly(-174), expiresAt: dateOnly(8) },
+        { id: X(419), vehicleId: DEMO_IDS.scania, type: 'EMISSIONS', name: null, number: 'EG-77120', issuedAt: dateOnly(-174), expiresAt: dateOnly(8) },
         { id: X(412), vehicleId: DEMO_IDS.scania, type: 'OPERATING_PERMIT', name: null, number: 'MTT-CARGA-5590', issuedAt: dateOnly(-340), expiresAt: dateOnly(25) },
       ],
     }),

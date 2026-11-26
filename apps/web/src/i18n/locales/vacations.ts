@@ -57,6 +57,8 @@ export const vacationsEs = {
       'substitution.ended_early': 'Terminó antes el reemplazo de {{absentName}} por {{substituteName}}',
       'user.scope_changed': 'Cambió el alcance o los permisos de {{name}}',
       'user.created': 'Dio de alta a {{name}}',
+      'document_renewal.approved': 'Aprobó la renovación de un documento del vehículo (nuevo vencimiento {{expiresAt}})',
+      'document_renewal.rejected': 'Rechazó la renovación de un documento: {{reason}}',
     },
   },
 };
@@ -116,6 +118,8 @@ export const vacationsEn: VacationsMessages = {
       'substitution.ended_early': 'Ended early the cover of {{absentName}} by {{substituteName}}',
       'user.scope_changed': 'Changed the scope or permissions of {{name}}',
       'user.created': 'Added {{name}}',
+      'document_renewal.approved': 'Approved a vehicle document renewal (new expiry {{expiresAt}})',
+      'document_renewal.rejected': 'Rejected a document renewal: {{reason}}',
     },
   },
 };
@@ -173,6 +177,8 @@ export const vacationsPt: VacationsMessages = {
       'substitution.ended_early': 'Encerrou antes a substituição de {{absentName}} por {{substituteName}}',
       'user.scope_changed': 'Alterou o escopo ou as permissões de {{name}}',
       'user.created': 'Cadastrou {{name}}',
+      'document_renewal.approved': 'Aprovou a renovação de um documento do veículo (novo vencimento {{expiresAt}})',
+      'document_renewal.rejected': 'Recusou a renovação de um documento: {{reason}}',
     },
   },
 };

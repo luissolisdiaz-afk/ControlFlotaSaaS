@@ -1,11 +1,13 @@
 /** Español (idioma fuente). en.ts y pt.ts deben tener exactamente las mismas claves. */
 import { expensesEs } from './expenses';
+import { documentsEs } from './documents';
 import { extraEs } from './extra';
 import { vacationsEs } from './vacations';
 
 const es = {
   ...extraEs,
   ...expensesEs,
+  ...documentsEs,
   ...vacationsEs,
   common: {
     appName: 'ControlFlota',
@@ -79,7 +81,7 @@ const es = {
       REGISTRATION: 'Permiso de circulación',
       INSURANCE: 'Seguro obligatorio',
       TECHNICAL_INSPECTION: 'Revisión técnica',
-      EMISSIONS: 'Emisiones',
+      EMISSIONS: 'Revisión de gases',
       OPERATING_PERMIT: 'Permiso de transporte',
       OTHER: 'Otro',
     },
@@ -138,6 +140,7 @@ const es = {
       'vehicles.write': 'Editar sus vehículos',
       'users.write': 'Editar datos de sus conductores',
       'templates.write': 'Editar plantillas',
+      'documents.review': 'Revisar y aprobar documentos renovados',
     },
     legalDoc: {
       TERMS_OF_SERVICE: 'Términos y Condiciones',

@@ -71,15 +71,15 @@ function demoCertificate(v: Vehicle, issuedAt: string, expiresAt: string): Uint8
 }
 
 function seedRenewals(db: MockDb, today: string): MockRenewal[] {
-  const v = db.vehicles.find((x) => x.id === DEMO_IDS.sprinter);
-  const driver = db.users.find((u) => u.id === DEMO_IDS.worker3);
+  const v = db.vehicles.find((x) => x.id === DEMO_IDS.scania);
+  const driver = db.users.find((u) => u.id === DEMO_IDS.worker5);
   if (!v || !driver) return [];
   const rules = documentRulesOf(db.tenants.find((t) => t.id === v.tenantId)?.settings);
   const issuedAt = addDays(today, -2);
   const suggested = suggestDueDate({ regime: regimeFor({ ...v, inspectionRegime: v.inspectionRegime ?? null, emissionsRegime: v.emissionsRegime ?? null }, 'TECHNICAL_INSPECTION', rules), identifier: v.identifier, inspectedOn: issuedAt }).dueOn;
   const expiresAt = suggested ?? addDays(issuedAt, 365);
   const pdf = demoCertificate(v, issuedAt, expiresAt);
-  const key = 'document/demo-rt-sprinter';
+  const key = 'document/demo-rt-scania';
   db.files[key] = toDataUrl(pdf, 'application/pdf');
   const prev = v.documents.find((d) => d.type === 'TECHNICAL_INSPECTION')?.expiresAt ?? null;
   return [
@@ -113,7 +113,7 @@ function seedRenewals(db: MockDb, today: string): MockRenewal[] {
 export class MockRenewals {
   constructor(private readonly ctx: Ctx) {}
 
-  /** Crea las renovaciones demo la primera vez (una pendiente de la Sprinter). */
+  /** Crea las renovaciones demo la primera vez (una pendiente del Scania). */
   private ensure(db: MockDb): MockRenewal[] {
     const d = db as DbWithRenewals;
     d.renewals ??= db.tenants.some((t) => t.id === SEED_IDS.tenant) ? seedRenewals(db, this.ctx.today(db, SEED_IDS.tenant)) : [];

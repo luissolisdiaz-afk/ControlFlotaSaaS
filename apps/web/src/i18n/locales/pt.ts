@@ -1,11 +1,13 @@
 import type { Messages } from './es';
 import { expensesPt } from './expenses';
+import { documentsPt } from './documents';
 import { extraPt } from './extra';
 import { vacationsPt } from './vacations';
 
 const pt: Messages = {
   ...extraPt,
   ...expensesPt,
+  ...documentsPt,
   ...vacationsPt,
   common: {
     appName: 'ControlFlota',
@@ -70,7 +72,7 @@ const pt: Messages = {
       REGISTRATION: 'Licenciamento',
       INSURANCE: 'Seguro obrigatório',
       TECHNICAL_INSPECTION: 'Inspeção técnica',
-      EMISSIONS: 'Emissões',
+      EMISSIONS: 'Inspeção de gases',
       OPERATING_PERMIT: 'Licença de transporte',
       OTHER: 'Outro',
     },
@@ -115,6 +117,7 @@ const pt: Messages = {
       'vehicles.write': 'Editar seus veículos',
       'users.write': 'Editar dados dos seus motoristas',
       'templates.write': 'Editar modelos',
+      'documents.review': 'Revisar e aprovar documentos renovados',
     },
     legalDoc: {
       TERMS_OF_SERVICE: 'Termos e Condições',

@@ -1,4 +1,4 @@
-import { AlertOctagon, ArrowRight, CalendarClock, CheckCircle2, ClipboardCheck, Clock, Route, Truck, Wrench } from 'lucide-react';
+import { AlertOctagon, ArrowRight, CalendarClock, CheckCircle2, ClipboardCheck, Clock, FileBadge, Route, Truck, Wrench } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -142,6 +142,13 @@ export function CompanyDashboardPage() {
               icon={<AlertOctagon aria-hidden="true" className="size-4" />}
             />
           </dl>
+
+          {k.pendingRenewals ? (
+            <Link to="/company/documents" className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border-2 border-info bg-info-soft px-4 py-3 font-semibold text-info no-underline hover:underline">
+              <FileBadge aria-hidden="true" className="size-5" />
+              {t('documents.dashboard.pending', { count: k.pendingRenewals })}
+            </Link>
+          ) : null}
 
           <SpendCard isAdmin={!isSupervisor} />
 

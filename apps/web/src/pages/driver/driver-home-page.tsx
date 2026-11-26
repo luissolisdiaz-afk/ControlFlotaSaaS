@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useSession } from '@/auth/auth-context';
 import { PhotoCapture } from '@/components/checklist/photo-capture';
+import { RenewalUploadDialog } from '@/components/documents/renewal-upload-dialog';
+import { VehicleDocuments } from '@/components/documents/vehicle-documents';
 import { Plate } from '@/components/domain/plate';
 import { VehicleStatusBadge } from '@/components/domain/status';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -15,7 +17,7 @@ import { EmptyState, PageHeader, Spinner } from '@/components/ui/misc';
 import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
 import { useResource } from '@/hooks/use-resource';
-import { api, type AlertSeverity, type WorkerHome } from '@/lib/api';
+import { api, type AlertSeverity, type RenewableDocumentType, type WorkerHome } from '@/lib/api';
 import { captureFix } from '@/lib/device/geolocation';
 import { DEFAULT_REGIONAL, formatDistance, formatTime, kmToUnit, unitToKm } from '@/lib/format';
 import { submitOrQueue } from '@/lib/offline/outbox';
@@ -28,6 +30,8 @@ export function DriverHomePage() {
   const home = useResource(() => api.getWorkerHome(), []);
   const [endOpen, setEndOpen] = useState(false);
   const [incidentFor, setIncidentFor] = useState<string | null>(null);
+  const [renewal, setRenewal] = useState<{ vehicleId: string; type: RenewableDocumentType } | null>(null);
+  const renewalVehicle = home.data?.vehicles.find((v) => v.id === renewal?.vehicleId) ?? null;
   const regional = session.tenant ?? DEFAULT_REGIONAL;
   const blocked = (s: string) => s === 'MAINTENANCE_REQUIRED' || s === 'IN_MAINTENANCE' || s === 'OUT_OF_SERVICE';
   const trip = home.data?.activeTrip ?? null;
@@ -86,6 +90,7 @@ export function DriverHomePage() {
                 ) : !v.template ? (
                   <p className="mt-3 text-warn">{t('worker.noTemplate')}</p>
                 ) : null}
+                <VehicleDocuments vehicle={v} onRenew={(type) => setRenewal({ vehicleId: v.id, type })} onChanged={() => void home.reload()} />
               </div>
               <div className="flex flex-wrap gap-2 border-t border-line px-5 py-3">
                 {!isBlocked && v.template && !trip ? (
@@ -105,6 +110,15 @@ export function DriverHomePage() {
       </ul>
 
       {trip ? <EndTripDialog open={endOpen} onOpenChange={setEndOpen} trip={trip} onDone={() => void home.reload()} /> : null}
+      <RenewalUploadDialog
+        vehicle={renewalVehicle}
+        type={renewal?.type ?? null}
+        onClose={() => setRenewal(null)}
+        onDone={() => {
+          setRenewal(null);
+          void home.reload();
+        }}
+      />
       <IncidentDialog vehicleId={incidentFor} home={home.data} onClose={() => setIncidentFor(null)} onDone={() => void home.reload()} />
     </>
   );
