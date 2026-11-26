@@ -12,6 +12,7 @@ import { createServer, type Server } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { PrismaClient } from '@prisma/client';
 import { SEED_IDS } from '../prisma/seed/ids';
+import { buildDemoInvoicePdf, buildSimplePdf } from '../src/expenses/simple-pdf';
 import { MovementMonitor } from '../src/gps/movement-monitor.service';
 import type { PrismaService } from '../src/prisma/prisma.service';
 
@@ -585,5 +586,124 @@ describe('cumplimiento', () => {
     const prefs = await api('PUT', '/me/email-preferences', { token: w.accessToken, body: { MARKETING: true } });
     assert.equal(prefs.body.MARKETING, true);
     assert.equal(prefs.body.PRODUCT_UPDATES, false);
+  });
+});
+
+describe('facturas de gastos del supervisor', () => {
+  let sup: string;
+  let adm: string;
+  let vehicleId: string;
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+  const month = today.slice(0, 7);
+  // Folios únicos por ejecución: la prueba se puede repetir sobre la misma base.
+  const run = String(Date.now()).slice(-7);
+  const folio = (n: number) => `${run}${n}`;
+  const invoicePdf = (folio: string, items: { description: string; quantity: number; unitPrice: number }[]) =>
+    buildDemoInvoicePdf({
+      supplierName: 'Taller Mecánico Los Andes SpA', supplierGiro: 'Reparación de vehículos', supplierAddress: 'Av. Matta 1234, Santiago',
+      supplierTaxId: '76.543.210-3', documentNumber: folio, issueDate: today,
+      customerName: 'Transportes Andinos SpA', customerTaxId: '76.123.456-7', items,
+    });
+  const send = (token: string, pdf: Uint8Array | Buffer, fields: Record<string, string>, type = 'application/pdf') => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
+    form.append('file', new Blob([pdf], { type }), 'factura.pdf');
+    return api('POST', '/expenses', { token, form });
+  };
+
+  before(async () => {
+    sup = (await login('supervisor@transportes-andinos.example')).accessToken;
+    adm = (await login('admin@transportes-andinos.example')).accessToken;
+    vehicleId = (await api('GET', '/vehicles', { token: sup })).body[0].id;
+  });
+
+  it('el supervisor sube un PDF y la API lee neto, IVA y total', async () => {
+    const res = await send(sup, invoicePdf(folio(1), [{ description: 'Mantención 10.000 km', quantity: 1, unitPrice: 100_000 }]), { category: 'MAINTENANCE', vehicleId });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    const e = res.body;
+    assert.equal(e.extractionStatus, 'EXTRACTED');
+    assert.equal(e.reviewStatus, 'PENDING_REVIEW');
+    assert.deepEqual([e.netAmount, e.taxAmount, e.totalAmount, e.documentNumber, e.supplierTaxId, e.issueDate], [100000, 19000, 119000, folio(1), '76543210-3', today]);
+    assert.equal(e.vehicleId, vehicleId);
+
+    // Mismo archivo otra vez: 409.
+    const dup = await send(sup, invoicePdf(folio(1), [{ description: 'Mantención 10.000 km', quantity: 1, unitPrice: 100_000 }]), { category: 'MAINTENANCE' });
+    assert.equal(dup.status, 409);
+    assert.equal(dup.body.code, 'duplicate_invoice');
+
+    // Aún no suma: está por revisar.
+    const before = (await api('GET', `/expenses/summary?month=${month}`, { token: sup })).body;
+    assert.ok(before.pendingReview.count >= 1);
+
+    // Total que no cuadra → 422; luego confirma.
+    const bad = await api('PATCH', `/expenses/${e.id}`, { token: sup, body: { totalAmount: 120000, confirm: true } });
+    assert.equal(bad.status, 422);
+    assert.equal(bad.body.code, 'totals_do_not_add_up');
+    const ok = await api('PATCH', `/expenses/${e.id}`, { token: sup, body: { confirm: true } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.reviewStatus, 'CONFIRMED');
+    assert.equal(ok.body.manuallyEdited, false);
+
+    const sum = await api('GET', `/expenses/summary?month=${month}`, { token: sup });
+    const m = sum.body.monthTotals;
+    assert.deepEqual(
+      [sum.body.currency, m.net - before.monthTotals.net, m.tax - before.monthTotals.tax, m.total - before.monthTotals.total, m.count - before.monthTotals.count],
+      ['CLP', 100000, 19000, 119000, 1],
+    );
+    assert.equal(sum.body.pendingReview.count, before.pendingReview.count - 1);
+    assert.equal(sum.body.months.length, 12);
+    assert.ok(sum.body.byCategory.some((c: any) => c.category === 'MAINTENANCE'));
+    assert.deepEqual(sum.body.byUploader, []); // solo el admin ve el desglose por persona
+  });
+
+  it('PDF escaneado: se ingresan los montos a mano', async () => {
+    const res = await send(sup, buildSimplePdf([], [{ x: 10, y: 10, w: 200, h: Number(run) % 500 }]), { category: 'TIRES' });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.extractionStatus, 'FAILED');
+    assert.ok(res.body.extraction.warnings.includes('no_text'));
+    const incomplete = await api('PATCH', `/expenses/${res.body.id}`, { token: sup, body: { confirm: true } });
+    assert.equal(incomplete.body.code, 'expense_incomplete');
+    const ok = await api('PATCH', `/expenses/${res.body.id}`, {
+      token: sup,
+      body: { issueDate: today, supplierName: 'Neumáticos Sur', supplierTaxId: '11.111.111-1', documentNumber: folio(3), netAmount: 200000, exemptAmount: 0, taxAmount: 38000, otherTaxesAmount: 0, totalAmount: 238000, confirm: true },
+    });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.manuallyEdited, true);
+    assert.equal(ok.body.supplierTaxId, '11111111-1');
+    const badRut = await api('PATCH', `/expenses/${res.body.id}`, { token: sup, body: { supplierTaxId: '11.111.111-2' } });
+    assert.equal(badRut.body.code, 'invalid_rut');
+  });
+
+  it('rechaza archivos que no son PDF y a los conductores', async () => {
+    assert.equal((await send(sup, PNG, { category: 'OTHER' }, 'image/png')).status, 415);
+    const worker = (await login('conductor1@transportes-andinos.example')).accessToken;
+    assert.equal((await api('GET', '/expenses', { token: worker })).status, 403);
+  });
+
+  it('el admin ve las de todos con desglose por supervisor; el supervisor solo las suyas', async () => {
+    const mine = await send(adm, invoicePdf(folio(2), [{ description: 'Lavado', quantity: 2, unitPrice: 10_000 }]), { category: 'WASHING' });
+    assert.equal(mine.status, 201, JSON.stringify(mine.body));
+    const supList = await api('GET', `/expenses?month=${month}`, { token: sup });
+    assert.ok(!supList.body.some((x: any) => x.id === mine.body.id));
+    assert.equal((await api('GET', `/expenses/${mine.body.id}`, { token: sup })).status, 404);
+    const all = await api('GET', `/expenses?month=${month}`, { token: adm });
+    assert.ok(all.body.length >= supList.body.length + 1);
+    const sum = await api('GET', `/expenses/summary?month=${month}`, { token: adm });
+    assert.ok(sum.body.byUploader.some((u: any) => u.name.length && u.total >= 357000), JSON.stringify(sum.body.byUploader));
+    // Misma factura (RUT + folio) con otro archivo → 409.
+    const again = await send(adm, invoicePdf(folio(2), [{ description: 'Lavado completo', quantity: 2, unitPrice: 10_000 }]), { category: 'WASHING' });
+    assert.equal(again.status, 409);
+    assert.equal((await api('DELETE', `/expenses/${mine.body.id}`, { token: adm })).status, 204);
+    assert.equal((await api('GET', `/expenses/${mine.body.id}`, { token: adm })).status, 404);
+  });
+
+  it('descarga el mes en ZIP con los PDF y resumen.csv', async () => {
+    const res = await fetch(`${BASE}/expenses/export.zip?month=${month}`, { headers: { Authorization: `Bearer ${sup}` } });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'application/zip');
+    const buf = Buffer.from(await res.arrayBuffer());
+    assert.equal(buf.readUInt32LE(0), 0x04034b50);
+    assert.ok(buf.includes(Buffer.from('resumen.csv')));
+    assert.ok(buf.includes(Buffer.from('Taller Mec')));
   });
 });

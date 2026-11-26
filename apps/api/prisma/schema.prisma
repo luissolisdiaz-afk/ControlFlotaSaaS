@@ -260,6 +260,45 @@ enum AttachmentKind {
   @@map("attachment_kind")
 }
 
+// Gastos con factura de proveedor (mantenimiento, reparaciones, neumáticos…).
+enum ExpenseCategory {
+  MAINTENANCE // Mantención programada
+  REPAIR
+  TIRES
+  PARTS // Repuestos
+  FUEL
+  WASHING
+  TOLLS // Peajes y TAG
+  OTHER
+
+  @@map("expense_category")
+}
+
+enum ExpenseDocumentType {
+  FACTURA // DTE 33
+  FACTURA_EXENTA // DTE 34
+  BOLETA // DTE 39
+  NOTA_CREDITO // DTE 61: resta del gasto
+  OTHER
+
+  @@map("expense_document_type")
+}
+
+enum ExpenseExtractionStatus {
+  EXTRACTED // Neto, IVA y total leídos del PDF y cuadran
+  PARTIAL // Algún monto se calculó o no cuadra: revisar
+  FAILED // PDF sin texto (escaneado) o ilegible: ingresar a mano
+
+  @@map("expense_extraction_status")
+}
+
+enum ExpenseReviewStatus {
+  PENDING_REVIEW
+  CONFIRMED
+
+  @@map("expense_review_status")
+}
+
 // -----------------------------------------------------------------------------
 // Tenant (Empresa)
 // -----------------------------------------------------------------------------
@@ -324,6 +363,7 @@ model Tenant {
   gpsIntegrations      GpsIntegration[]
   invoices             Invoice[]
   payments             Payment[]
+  expenseInvoices      ExpenseInvoice[]
   planRef              Plan                  @relation(fields: [plan], references: [code], onDelete: Restrict, onUpdate: Cascade)
   cancelRequestedBy    User?                 @relation("TenantCancelRequestedBy", fields: [cancelRequestedById], references: [id], onDelete: SetNull)
 
@@ -385,6 +425,8 @@ model User {
   templateVersionsPublished    ChecklistTemplateVersion[]
   invoicesCreated              Invoice[]
   paymentsRecorded             Payment[]
+  expenseInvoicesUploaded      ExpenseInvoice[]           @relation("ExpenseUploader")
+  expenseInvoicesReviewed      ExpenseInvoice[]           @relation("ExpenseReviewer")
 
   // Destino de las FK compuestas (id, tenant_id) desde tablas del tenant.
   @@unique([id, tenantId])
@@ -458,6 +500,7 @@ model Vehicle {
   trips             Trip[]
   maintenanceAlerts MaintenanceAlert[]
   telemetryReadings TelemetryReading[]
+  expenseInvoices   ExpenseInvoice[]
 
   @@unique([id, tenantId])
   @@unique([tenantId, identifier])
@@ -777,11 +820,13 @@ model Attachment {
   capturedAt   DateTime?      @map("captured_at") @db.Timestamptz(3)
   createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  tenant     Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  submission ChecklistSubmission? @relation(fields: [submissionId, tenantId], references: [id, tenantId], onDelete: Restrict)
-  alert      MaintenanceAlert?    @relation(fields: [alertId], references: [id], onDelete: SetNull)
-  uploadedBy User?                @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  tenant         Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  submission     ChecklistSubmission? @relation(fields: [submissionId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  alert          MaintenanceAlert?    @relation(fields: [alertId], references: [id], onDelete: SetNull)
+  uploadedBy     User?                @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  expenseInvoice ExpenseInvoice?
 
+  @@unique([id, tenantId])
   @@index([tenantId, submissionId])
   @@index([alertId])
   @@map("attachments")
@@ -1024,4 +1069,64 @@ model Payment {
   @@index([invoiceId])
   @@index([paidAt(sort: Desc)]) // Ingresos por mes
   @@map("payments")
+}
+
+// -----------------------------------------------------------------------------
+// Gastos con factura de proveedor (subidas por el supervisor o el admin)
+// -----------------------------------------------------------------------------
+
+// Factura PDF de un servicio (mantención, reparación…). Los montos se leen del PDF
+// (src/expenses/invoice-extract.ts) y la persona los confirma o corrige. Mientras está
+// PENDING_REVIEW los montos pueden faltar o no cuadrar; al confirmar, un CHECK exige
+// fecha, montos y total = neto + exento + IVA + otros impuestos.
+model ExpenseInvoice {
+  id           String  @id @default(uuid(7)) @db.Uuid
+  tenantId     String  @map("tenant_id") @db.Uuid
+  vehicleId    String? @map("vehicle_id") @db.Uuid // NULL = gasto general de la flota
+  uploadedById String  @map("uploaded_by_id") @db.Uuid
+  attachmentId String  @map("attachment_id") @db.Uuid // El PDF
+
+  category       ExpenseCategory
+  documentType   ExpenseDocumentType @default(FACTURA) @map("document_type")
+  documentNumber String?             @map("document_number") @db.VarChar(20) // Folio
+  supplierName   String?             @map("supplier_name") @db.VarChar(200)
+  supplierTaxId  String?             @map("supplier_tax_id") @db.VarChar(20) // RUT normalizado 76543210-3
+  issueDate      DateTime?           @map("issue_date") @db.Date // Define el mes del gasto
+  currency       String              @default("CLP") @db.Char(3)
+  taxRate        Decimal             @default(0.19) @map("tax_rate") @db.Decimal(5, 4)
+
+  netAmount        Decimal? @map("net_amount") @db.Decimal(14, 2)
+  exemptAmount     Decimal? @map("exempt_amount") @db.Decimal(14, 2)
+  taxAmount        Decimal? @map("tax_amount") @db.Decimal(14, 2) // IVA
+  otherTaxesAmount Decimal? @map("other_taxes_amount") @db.Decimal(14, 2) // Impuesto específico, ILA…
+  totalAmount      Decimal? @map("total_amount") @db.Decimal(14, 2)
+
+  extractionStatus ExpenseExtractionStatus @map("extraction_status")
+  // Lo que se leyó del PDF: { sources: { netAmount: "PDF"|"CALCULATED", … }, warnings: [...], values: {...} }
+  extraction       Json                    @db.JsonB
+  manuallyEdited   Boolean                 @default(false) @map("manually_edited")
+  reviewStatus     ExpenseReviewStatus     @default(PENDING_REVIEW) @map("review_status")
+  reviewedById     String?                 @map("reviewed_by_id") @db.Uuid
+  reviewedAt       DateTime?               @map("reviewed_at") @db.Timestamptz(3)
+
+  fileSha256 String   @map("file_sha256") @db.Char(64) // Evita subir dos veces el mismo PDF
+  notes      String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vehicle    Vehicle?   @relation(fields: [vehicleId, tenantId], references: [id, tenantId], onDelete: NoAction)
+  uploadedBy User       @relation("ExpenseUploader", fields: [uploadedById, tenantId], references: [id, tenantId], onDelete: NoAction)
+  reviewedBy User?      @relation("ExpenseReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  attachment Attachment @relation(fields: [attachmentId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  // Además, en la migración: único parcial (tenant, RUT, tipo, folio) para no registrar
+  // dos veces la misma factura con otro archivo.
+  @@unique([id, tenantId])
+  @@unique([attachmentId, tenantId]) // Un PDF = una factura
+  @@unique([tenantId, fileSha256])
+  @@index([tenantId, issueDate])
+  @@index([tenantId, uploadedById, issueDate])
+  @@index([vehicleId])
+  @@map("expense_invoices")
 }

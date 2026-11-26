@@ -6,6 +6,7 @@ import { AlertsModule } from './alerts/alerts.controller';
 import { AssignmentsModule } from './assignments/assignments.controller';
 import { AuthModule } from './auth/auth.module';
 import { env } from './config/env';
+import { ExpensesModule } from './expenses/expenses.controller';
 import { DashboardModule } from './dashboard/dashboard.controller';
 import { GeoModule } from './geo/geo.service';
 import { GpsModule } from './gps/gps.controller';
@@ -48,6 +49,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     TripsModule,
     DashboardModule,
     GpsModule,
+    ExpensesModule,
   ],
   // El throttler va antes del guard de autenticación (registrado en AuthModule).
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

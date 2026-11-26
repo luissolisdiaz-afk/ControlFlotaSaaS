@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable } from '@nestjs/common';
 import { env } from '../config/env';
@@ -47,6 +47,15 @@ export class StorageService {
     const path = this.localPath(key);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, body, { flag: 'wx' });
+  }
+
+  /** Borra un archivo (p. ej. el PDF de una factura de gasto eliminada). No falla si no existe. */
+  async remove(key: string): Promise<void> {
+    if (env().STORAGE_DRIVER === 's3') {
+      await this.client().send(new DeleteObjectCommand({ Bucket: env().S3_BUCKET, Key: key }));
+      return;
+    }
+    await rm(this.localPath(key), { force: true });
   }
 
   async signedUrl(key: string): Promise<string> {
