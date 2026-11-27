@@ -1,6 +1,7 @@
 import type { Messages } from './es';
 import { expensesEn } from './expenses';
 import { documentsEn } from './documents';
+import { reportingEn } from './reporting';
 import { extraEn } from './extra';
 import { vacationsEn } from './vacations';
 
@@ -9,6 +10,7 @@ const en: Messages = {
   ...expensesEn,
   ...documentsEn,
   ...vacationsEn,
+  ...reportingEn,
   common: {
     appName: 'ControlFlota',
     save: 'Save',

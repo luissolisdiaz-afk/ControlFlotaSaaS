@@ -210,6 +210,13 @@ Retención (`src/tenant/data-retention.service.ts`, job cada 30 min):
 4. Cumplido el plazo se borran todos sus archivos y datos operativos. Se conserva la ficha
    mínima de la empresa, las facturas y pagos del servicio y las aceptaciones legales (el
    usuario queda anonimizado). Una empresa borrada ya no se puede reactivar (409).
+## API de reportes (Power BI / Excel)
+
+Feed OData v4 de solo lectura en `/api/v1/odata` (servicio, `$metadata`, 9 tablas planas en
+español). Autenticación con claves por empresa (Básica `cfk_…:secreto` o Bearer), que el Admin
+gestiona en `GET/POST /tenant/reporting`, `POST /tenant/reporting/keys` y
+`DELETE /tenant/reporting/keys/:id`. Función premium por plan (`plans.features` incluye
+`powerbi`). Código en `src/reporting`; guía para clientes en `docs/integraciones/power-bi.md`.
 
 ## Variables de entorno
 

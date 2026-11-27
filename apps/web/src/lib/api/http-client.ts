@@ -273,6 +273,9 @@ export class HttpApiClient implements ApiClient {
   approveRenewal: ApiClient['approveRenewal'] = (id, input = {}) => this.post(`/document-renewals/${id}/approve`, input);
   rejectRenewal: ApiClient['rejectRenewal'] = (id, reason) => this.post(`/document-renewals/${id}/reject`, { reason });
   cancelRenewal: ApiClient['cancelRenewal'] = (id) => this.post(`/document-renewals/${id}/cancel`);
+  getReporting: ApiClient['getReporting'] = () => this.get('/tenant/reporting');
+  createApiKey: ApiClient['createApiKey'] = (input) => this.post('/tenant/reporting/keys', input);
+  revokeApiKey: ApiClient['revokeApiKey'] = (id) => this.del(`/tenant/reporting/keys/${id}`);
 
   // --- Trabajador -------------------------------------------------------------------------------
   getWorkerHome: ApiClient['getWorkerHome'] = () => this.get('/dashboard/worker');

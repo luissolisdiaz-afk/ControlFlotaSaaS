@@ -133,8 +133,8 @@ async function main(): Promise<void> {
       // 1b. Planes comerciales (precios demo en CLP, sin IVA)
       // ---------------------------------------------------------------------
       const plans = [
-        { id: SEED_IDS.plans.standard, code: 'standard', name: 'Estándar', monthlyPrice: 49_000, pricePerVehicle: 4_500, includedVehicles: 5, maxVehicles: 10, maxUsers: 20 },
-        { id: SEED_IDS.plans.professional, code: 'professional', name: 'Profesional', monthlyPrice: 129_000, pricePerVehicle: 3_500, includedVehicles: 20, maxVehicles: 50, maxUsers: 100 },
+        { id: SEED_IDS.plans.standard, code: 'standard', name: 'Estándar', monthlyPrice: 49_000, pricePerVehicle: 4_500, includedVehicles: 5, maxVehicles: 10, maxUsers: 20, features: [] as string[] },
+        { id: SEED_IDS.plans.professional, code: 'professional', name: 'Profesional', monthlyPrice: 129_000, pricePerVehicle: 3_500, includedVehicles: 20, maxVehicles: 50, maxUsers: 100, features: ['powerbi'] },
       ];
       for (const { id, ...plan } of plans) {
         const data = { ...plan, currency: 'CLP', taxRate: new Prisma.Decimal('0.19'), isActive: true };

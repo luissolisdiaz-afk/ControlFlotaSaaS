@@ -399,6 +399,7 @@ model Tenant {
   auditLogs            AuditLog[]
   planRef              Plan                     @relation(fields: [plan], references: [code], onDelete: Restrict, onUpdate: Cascade)
   cancelRequestedBy    User?                    @relation("TenantCancelRequestedBy", fields: [cancelRequestedById], references: [id], onDelete: SetNull)
+  apiKeys              ApiKey[]
 
   @@index([status])
   @@index([dataPurgeAt])
@@ -470,6 +471,8 @@ model User {
   substitutionsCreated         SupervisorSubstitution[]   @relation("SubstitutionCreatedBy")
   substitutionsCancelled       SupervisorSubstitution[]   @relation("SubstitutionCancelledBy")
   auditLogs                    AuditLog[]
+  apiKeysCreated               ApiKey[]                   @relation("ApiKeyCreatedBy")
+  apiKeysRevoked               ApiKey[]                   @relation("ApiKeyRevokedBy")
 
   // Destino de las FK compuestas (id, tenant_id) desde tablas del tenant.
   @@unique([id, tenantId])
@@ -1050,6 +1053,8 @@ model Plan {
   taxRate          Decimal  @default(0.19) @map("tax_rate") @db.Decimal(5, 4) // IVA Chile 19 %
   maxVehicles      Int      @default(10) @map("max_vehicles")
   maxUsers         Int      @default(20) @map("max_users")
+  // Funciones premium incluidas en el plan, p. ej. "powerbi" (API de reportes / OData).
+  features         String[] @default([])
   isActive         Boolean  @default(true) @map("is_active")
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1310,4 +1315,30 @@ model VehicleDocumentRenewalFile {
   @@id([renewalId, position])
   @@unique([attachmentId, tenantId]) // Un archivo = una renovación
   @@map("vehicle_document_renewal_files")
+}
+
+/// Claves de la API de reportes (Power BI / Excel / OData). Solo lectura y siempre de UNA
+/// empresa. El secreto se muestra una sola vez al crearla; aquí se guarda su SHA-256.
+model ApiKey {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  name        String    @db.VarChar(80) // "Power BI Finanzas"
+  keyId       String    @unique @map("key_id") @db.VarChar(32) // Público: usuario en Power BI (cfk_…)
+  secretHash  String    @map("secret_hash") @db.Char(64)
+  // Conjuntos de datos que puede leer (vacío = todos).
+  datasets    String[]  @default([])
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime? @map("expires_at") @db.Timestamptz(3)
+  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz(3)
+  lastUsedIp  String?   @map("last_used_ip") @db.VarChar(64)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokedById String?   @map("revoked_by_id") @db.Uuid
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy User   @relation("ApiKeyCreatedBy", fields: [createdById, tenantId], references: [id, tenantId], onDelete: NoAction)
+  revokedBy User?  @relation("ApiKeyRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, revokedAt])
+  @@map("api_keys")
 }

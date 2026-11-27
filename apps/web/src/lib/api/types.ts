@@ -512,6 +512,8 @@ export interface Plan {
   taxRate: number;
   maxVehicles: number;
   maxUsers: number;
+  /** Funciones premium del plan, p. ej. "powerbi" (API de reportes). */
+  features?: string[];
   isActive: boolean;
 }
 export interface BillingSummary {
