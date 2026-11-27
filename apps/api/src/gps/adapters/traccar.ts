@@ -1,5 +1,5 @@
 import type { GpsAdapter, GpsConnection, GpsDevice, GpsPosition } from './types';
-import { GpsProviderError, finite, httpJson, knotsToKph, trimSlash, validCoords } from './types';
+import { finite, GpsProviderError, httpJson, knotsToKph, parseAlarms, trimSlash, validCoords } from './types';
 
 interface TraccarDevice {
   id: number;
@@ -104,6 +104,7 @@ export class TraccarAdapter implements GpsAdapter {
       headingDeg: finite(p.course) ? p.course : null,
       odometerKm: meters !== null ? Math.round(meters / 100) / 10 : null,
       ignitionOn: typeof p.attributes?.ignition === 'boolean' ? p.attributes.ignition : null,
+      alarms: parseAlarms(p.attributes?.alarm),
       raw: p,
     };
   }

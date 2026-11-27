@@ -38,7 +38,8 @@ const updateTenantSchema = z
 
 const statusSchema = z.object({ status: z.enum(['ACTIVE', 'SUSPENDED']), reason: optionalText(300) });
 
-const PLAN_FEATURES = ['powerbi'] as const;
+/** Funciones premium que el Superadmin puede incluir en un plan. */
+const PLAN_FEATURES = ['powerbi', 'driver_scoring'] as const;
 
 const planSchema = z.object({
   code: z.string().regex(/^[a-z0-9][a-z0-9_-]{1,39}$/),
@@ -51,7 +52,7 @@ const planSchema = z.object({
   taxRate: z.number().min(0).max(1).default(0.19),
   maxVehicles: z.number().int().min(1),
   maxUsers: z.number().int().min(1),
-  /** Funciones premium: "powerbi" = API de reportes para Power BI / Excel. */
+  /** Funciones premium: "powerbi" = API de reportes para Power BI / Excel; "driver_scoring" = evaluación de conductores. */
   features: z.array(z.enum(PLAN_FEATURES)).max(PLAN_FEATURES.length).optional(),
   isActive: z.boolean().optional(),
 });

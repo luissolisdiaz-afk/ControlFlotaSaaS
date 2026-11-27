@@ -3,6 +3,7 @@ import { Prisma, type GpsIntegration, type GpsProvider } from '@prisma/client';
 import { ApiError, notFound, unprocessable } from '../common/api-error';
 import { assertPublicUrl } from '../common/safe-url';
 import { env } from '../config/env';
+import { DrivingEventsDetector } from '../driver-scoring/driving-events.detector';
 import { PrismaService } from '../prisma/prisma.service';
 import { adapterFor } from './adapters';
 import { GpsProviderError, type GpsAdapter, type GpsConnection, type GpsPosition } from './adapters/types';
@@ -37,7 +38,10 @@ export class GpsService implements OnModuleInit, OnApplicationShutdown {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly drivingEvents: DrivingEventsDetector,
+  ) {}
 
   onModuleInit(): void {
     if (env().DISABLE_JOBS) return;
@@ -309,6 +313,13 @@ export class GpsService implements OnModuleInit, OnApplicationShutdown {
           data: { lastKnownLatitude: p.latitude, lastKnownLongitude: p.longitude, lastKnownAt: p.recordedAt },
         });
       }
+      // Evaluación de conductores: excesos de velocidad y alarmas de manejo (si el plan la incluye).
+      const byVehicle = new Map<string, GpsPosition[]>();
+      for (const p of matched) {
+        const id = byExternal.get(p.externalId)!.id;
+        byVehicle.set(id, [...(byVehicle.get(id) ?? []), p]);
+      }
+      await this.drivingEvents.process(integration.tenantId, [...byVehicle].map(([vehicleId, positions]) => ({ vehicleId, positions })));
       const newest = matched.reduce((a, b) => (b.recordedAt > a ? b.recordedAt : a), matched[0]!.recordedAt);
       await this.prisma.gpsIntegration.updateMany({
         where: { id: integration.id, OR: [{ lastPositionAt: null }, { lastPositionAt: { lt: newest } }] },
