@@ -86,7 +86,7 @@ export function VehicleGroupsDialog({ open, onOpenChange, groups, vehicles, onCh
           {groups && !groups.groups.length ? <EmptyState>{t('groups.empty')}</EmptyState> : null}
           <ul className="grid gap-3">
             {groups?.groups.map((g) => {
-              const members = vehicles.filter((v) => v.groupId === g.id).sort((a, b) => (a.unitNumber ?? 1e9) - (b.unitNumber ?? 1e9));
+              const members = vehicles.filter((v) => v.groupId === g.id).sort((a, b) => (a.unitLabel ?? '\uffff').localeCompare(b.unitLabel ?? '\uffff', undefined, { numeric: true }) || a.identifier.localeCompare(b.identifier));
               return (
                 <li key={g.id} className="rounded-md border border-line p-3">
                   <div className="flex flex-wrap items-center gap-2">
@@ -109,11 +109,23 @@ export function VehicleGroupsDialog({ open, onOpenChange, groups, vehicles, onCh
                     </span>
                   </div>
                   {members.length ? (
-                    <ul className="mt-2 flex flex-wrap gap-2 text-sm">
+                    <ul className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
                       {members.map((v) => (
-                        <li key={v.id} className="flex items-center gap-1.5 rounded border border-line px-2 py-1">
-                          {v.unitNumber ? <span className="font-semibold">{t('groups.unitShort', { n: v.unitNumber })}</span> : null}
+                        <li key={v.id} className="flex items-center gap-2 rounded border border-line px-2 py-1">
                           <Plate size="sm">{v.identifier}</Plate>
+                          {/* El nombre del móvil lo decide el cliente; se guarda al salir del campo. */}
+                          <Input
+                            key={`${v.id}-${v.unitLabel ?? ''}`}
+                            aria-label={`${t('groups.unit')} ${v.identifier}`}
+                            className="h-9 min-w-0 flex-1"
+                            maxLength={40}
+                            placeholder={t('groups.unitPlaceholder')}
+                            defaultValue={v.unitLabel ?? ''}
+                            onBlur={(e) => {
+                              const next = e.target.value.trim() || null;
+                              if (next !== (v.unitLabel ?? null)) void run(() => api.updateVehicle(v.id, { unitLabel: next }), () => undefined);
+                            }}
+                          />
                         </li>
                       ))}
                     </ul>

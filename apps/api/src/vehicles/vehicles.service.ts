@@ -28,7 +28,7 @@ export interface VehicleInput {
   gpsIntegrationId: string | null;
   defaultTemplateId: string | null;
   groupId: string | null;
-  unitNumber: number | null;
+  unitLabel: string | null;
   inspectionRegime: InspectionRegime | null;
   emissionsRegime: InspectionRegime | null;
   notes: string | null;
@@ -52,7 +52,7 @@ export class VehiclesService {
       },
       include: { documents: { orderBy: { expiresAt: 'asc' } } },
       // Dentro de un grupo se ordenan como "Móvil 1, 2, 3…"; los sin número van al final por patente.
-      orderBy: groupId && groupId !== 'none' ? [{ unitNumber: { sort: 'asc', nulls: 'last' } }, { identifier: 'asc' }] : { identifier: 'asc' },
+      orderBy: groupId && groupId !== 'none' ? [{ unitLabel: { sort: 'asc', nulls: 'last' } }, { identifier: 'asc' }] : { identifier: 'asc' },
     });
     return vehicles.map(serializeVehicle);
   }
@@ -94,7 +94,7 @@ export class VehiclesService {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
       const target = String((e.meta as { target?: unknown })?.target ?? '');
       if (target.includes('external_gps') || target.includes('externalGps')) throw conflict('gps_id_taken');
-      if (target.includes('unit_number') || target.includes('unitNumber')) throw conflict('unit_number_taken', 'Ese número de móvil ya existe en el grupo');
+      if (target.includes('unit_label') || target.includes('unitLabel')) throw conflict('unit_label_taken', 'Ese nombre de móvil ya existe en el grupo');
       throw conflict('identifier_taken');
     }
     throw e;
@@ -134,8 +134,8 @@ export class VehiclesService {
     // Cambiar de grupo cambia qué supervisores ven el vehículo: solo lo hace el Admin.
     if (actor.role !== 'ADMIN' && patch.groupId !== undefined && patch.groupId !== vehicle.groupId) throw forbidden();
     const data = await this.checkRefs(actor.tenantId, patch);
-    // Sin grupo no hay número de móvil.
-    if (data.groupId === null && data.unitNumber === undefined) data.unitNumber = null;
+    // Sin grupo no hay nombre de móvil.
+    if (data.groupId === null) data.unitLabel = null;
     if (data.identifier) data.identifier = data.identifier.trim().toUpperCase();
 
     if (status && status !== vehicle.status) {

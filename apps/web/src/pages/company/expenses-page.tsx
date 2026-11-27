@@ -37,6 +37,10 @@ export function ExpensesPage() {
   const [person, setPerson] = useState('');
   /** '' = toda la flota; UUID = un cliente final / grupo; 'none' = sin grupo. */
   const [group, setGroup] = useState('');
+  /** Solo Admin: supervisor (su zona = los vehículos que maneja). */
+  const [supervisor, setSupervisor] = useState('');
+  /** Un móvil elegido en "Gasto por móvil": baja al detalle de sus facturas e historial. */
+  const [unit, setUnit] = useState('');
   const [uploadOpen, setUploadOpen] = useState(false);
   const [queue, setQueue] = useState<ExpenseInvoice[]>([]);
   const [queueTotal, setQueueTotal] = useState(0);
@@ -44,8 +48,9 @@ export function ExpensesPage() {
   const [deleting, setDeleting] = useState<ExpenseInvoice | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const summary = useResource(() => api.getExpenseSummary({ month, uploadedById: person || undefined, groupId: group || undefined }), [month, person, group]);
-  const list = useResource(() => api.listExpenses({ month, uploadedById: person || undefined, groupId: group || undefined }), [month, person, group]);
+  const filters = { uploadedById: person || undefined, groupId: group || undefined, supervisorId: supervisor || undefined, vehicleId: unit || undefined };
+  const summary = useResource(() => api.getExpenseSummary({ month, ...filters }), [month, person, group, supervisor, unit]);
+  const list = useResource(() => api.listExpenses({ month, ...filters }), [month, person, group, supervisor, unit]);
   const vehicles = useResource(() => api.listVehicles(), []);
   const groups = useResource(() => api.listVehicleGroups(), []);
   const groupList = groups.data?.groups ?? [];
@@ -61,6 +66,10 @@ export function ExpensesPage() {
   const prev = s?.months.at(-2);
   const delta = m && prev && prev.total > 0 ? Math.round(((m.total - prev.total) / prev.total) * 100) : null;
   const fleet = vehicles.data?.filter((v) => !v.archivedAt) ?? [];
+  const unitName = (id: string) => {
+    const v = fleet.find((x) => x.id === id);
+    return v ? [v.unitLabel, v.identifier].filter(Boolean).join(' · ') : '';
+  };
   const reviewing = queue[0] ?? editing;
 
   const downloadZip = async () => {
@@ -128,12 +137,28 @@ export function ExpensesPage() {
         {groupList.length ? (
           <Field label={t('groups.group')} className="w-64">
             {(p) => (
-              <Select {...p} value={group} onChange={(e) => setGroup(e.target.value)}>
+              <Select {...p} value={group} onChange={(e) => { setGroup(e.target.value); setUnit(''); }}>
                 <option value="">{t('groups.allGroups')}</option>
                 {groupList.map((g) => (
                   <option key={g.id} value={g.id}>{g.name}</option>
                 ))}
                 <option value="none">{t('groups.generalExpense')}</option>
+              </Select>
+            )}
+          </Field>
+        ) : null}
+        {isAdmin ? (
+          <Field label={t('groups.supervisor')} className="w-64">
+            {(p) => (
+              <Select {...p} value={supervisor} onChange={(e) => { setSupervisor(e.target.value); setUnit(''); }}>
+                <option value="">{t('groups.allSupervisors')}</option>
+                {(users.data ?? [])
+                  .filter((u) => u.role === 'SUBADMIN' && u.isActive)
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.firstName} {u.lastName}
+                    </option>
+                  ))}
               </Select>
             )}
           </Field>
@@ -251,17 +276,43 @@ export function ExpensesPage() {
               {s.byVehicle.length ? (
                 <Card>
                   <CardHeader>
-                    <CardTitle>{t('expenses.byVehicle')}</CardTitle>
+                    <CardTitle>{t('groups.byUnit')}</CardTitle>
                   </CardHeader>
                   <CardBody>
+                    {unit ? (
+                      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+                        <span className="font-semibold">{t('groups.viewingUnit', { name: unitName(unit) })}</span>
+                        <Button size="sm" variant="ghost" onClick={() => setUnit('')}>{t('groups.clearUnit')}</Button>
+                      </div>
+                    ) : (
+                      <p className="mb-3 text-xs text-ink-muted">{t('groups.byUnitHelp')}</p>
+                    )}
                     <BreakdownList
                       currency={s.currency}
-                      items={s.byVehicle.map((v) => ({
-                        key: v.vehicleId ?? 'general',
-                        label: v.identifier ? <Plate size="sm">{v.identifier}</Plate> : t('expenses.general'),
-                        total: v.total,
-                        count: v.count,
-                      }))}
+                      onSelect={unit ? undefined : (key) => key !== 'general' && setUnit(key)}
+                      items={s.byVehicle.map((v) => {
+                        const diff = v.total - (v.previousTotal ?? 0);
+                        return {
+                          key: v.vehicleId ?? 'general',
+                          label: v.identifier ? (
+                            <span className="inline-flex items-center gap-2">
+                              {v.unitLabel ? <span>{v.unitLabel}</span> : null}
+                              <Plate size="sm">{v.identifier}</Plate>
+                            </span>
+                          ) : (
+                            t('expenses.general')
+                          ),
+                          total: v.total,
+                          count: v.count,
+                          detail: !v.previousTotal ? (
+                            <span className="text-ink-muted">{t('groups.newThisMonth')}</span>
+                          ) : (
+                            <span className={diff > 0 ? 'font-semibold text-danger' : 'text-ink-muted'}>
+                              {t('groups.vsPrev', { sign: diff > 0 ? '+' : diff < 0 ? '−' : '', amount: money(Math.abs(diff)) })}
+                            </span>
+                          ),
+                        };
+                      })}
                     />
                   </CardBody>
                 </Card>

@@ -331,9 +331,9 @@ export interface Vehicle {
   lastKnownLongitude: number | null;
   lastKnownAt: ISODate | null;
   defaultTemplateId: UUID | null;
-  /** Grupo B2B (cliente final / zona) y número de móvil dentro del grupo. */
+  /** Grupo B2B (cliente final / zona) y nombre del móvil dentro del grupo (lo pone el cliente). */
   groupId?: UUID | null;
-  unitNumber?: number | null;
+  unitLabel?: string | null;
   /** Excepción a la periodicidad de la empresa (null = según el tipo de vehículo). */
   inspectionRegime?: InspectionRegime | null;
   /** null = según el tipo / igual que la revisión técnica. */

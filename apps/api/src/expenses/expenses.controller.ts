@@ -51,6 +51,8 @@ const listSchema = z.object({
   month: month.optional(),
   vehicleId: uuid.optional(),
   groupId: groupFilter,
+  /** Solo Admin: gastos de los vehículos de ese supervisor (su zona). */
+  supervisorId: uuid.optional(),
   uploadedById: uuid.optional(),
   status: z.enum(['PENDING_REVIEW', 'CONFIRMED']).optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
@@ -61,6 +63,9 @@ const summarySchema = z.object({
   month: month.optional(),
   uploadedById: uuid.optional(),
   groupId: groupFilter,
+  supervisorId: uuid.optional(),
+  /** Un solo móvil: para bajar al detalle cuando el gasto sube. */
+  vehicleId: uuid.optional(),
 });
 
 /**

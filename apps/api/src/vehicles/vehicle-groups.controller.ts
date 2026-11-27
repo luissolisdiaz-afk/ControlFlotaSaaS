@@ -95,23 +95,19 @@ export class VehicleGroupsService {
   }
 
   /**
-   * Pone estos vehículos en el grupo. Los que llegan de otro grupo o sin número reciben el
-   * siguiente número de móvil libre (el Admin puede cambiarlo después en el vehículo).
+   * Pone estos vehículos en el grupo. El nombre del móvil lo decide el cliente después (en el
+   * vehículo o en la lista del grupo); el que traía de otro grupo se quita para no chocar.
    */
   async addVehicles(actor: TenantPrincipal, id: string, vehicleIds: string[]) {
     await this.findActive(actor.tenantId, id);
     const ids = [...new Set(vehicleIds)];
     await this.prisma.$transaction(async (tx) => {
-      // Bloquea el grupo: dos asignaciones simultáneas no reparten el mismo número.
-      await tx.$queryRaw`SELECT id FROM vehicle_groups WHERE id = ${id}::uuid FOR UPDATE`;
       const vehicles = await tx.vehicle.findMany({ where: { tenantId: actor.tenantId, id: { in: ids }, archivedAt: null }, select: { id: true, groupId: true }, orderBy: { identifier: 'asc' } });
       if (vehicles.length !== ids.length) throw unprocessable('invalid_vehicles');
-      const max = await tx.vehicle.aggregate({ where: { tenantId: actor.tenantId, groupId: id, archivedAt: null }, _max: { unitNumber: true } });
-      let next = (max._max.unitNumber ?? 0) + 1;
       const moved: string[] = [];
       for (const v of vehicles) {
         if (v.groupId === id) continue;
-        await tx.vehicle.update({ where: { id: v.id }, data: { groupId: id, unitNumber: next++ } });
+        await tx.vehicle.update({ where: { id: v.id }, data: { groupId: id, unitLabel: null } });
         moved.push(v.id);
       }
       if (moved.length) {
@@ -125,7 +121,7 @@ export class VehicleGroupsService {
   async archive(actor: TenantPrincipal, id: string) {
     const g = await this.findActive(actor.tenantId, id);
     await this.prisma.$transaction(async (tx) => {
-      await tx.vehicle.updateMany({ where: { tenantId: actor.tenantId, groupId: id }, data: { groupId: null, unitNumber: null } });
+      await tx.vehicle.updateMany({ where: { tenantId: actor.tenantId, groupId: id }, data: { groupId: null, unitLabel: null } });
       await tx.$executeRaw`UPDATE users SET group_scope = group_scope - ${id}::text WHERE tenant_id = ${actor.tenantId}::uuid AND group_scope ? ${id}::text`;
       await tx.vehicleGroup.update({ where: { id }, data: { archivedAt: new Date() } });
       await this.audit.log({ tenantId: actor.tenantId, actorId: actor.userId, action: 'vehicle_group.archived', entityType: 'vehicle_group', entityId: id, data: { name: g.name } }, tx);
@@ -160,7 +156,7 @@ export class VehicleGroupsController {
     return this.groups.update(user, id, parse(patchSchema, body));
   }
 
-  /** Agrega vehículos al grupo y les da número de móvil. Para sacar uno, PATCH /vehicles/:id { groupId: null }. */
+  /** Agrega vehículos al grupo (el cliente les pone nombre de móvil después). Para sacar uno, PATCH /vehicles/:id { groupId: null }. */
   @Roles('ADMIN')
   @Post(':id/vehicles')
   addVehicles(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {

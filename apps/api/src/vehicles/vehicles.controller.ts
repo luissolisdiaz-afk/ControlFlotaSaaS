@@ -28,9 +28,9 @@ const vehicleSchema = z.object({
   externalGpsId: optionalText(80),
   gpsIntegrationId: z.string().uuid().nullish().transform((v) => v ?? null),
   defaultTemplateId: z.string().uuid().nullish().transform((v) => v ?? null),
-  /** Grupo (cliente final / zona) y número de móvil dentro del grupo. Solo el Admin cambia el grupo. */
+  /** Grupo (cliente final / zona) y nombre libre del móvil dentro del grupo. Solo el Admin cambia el grupo. */
   groupId: z.string().uuid().nullish().transform((v) => v ?? null),
-  unitNumber: z.number().int().min(1).max(9999).nullish().transform((v) => v ?? null),
+  unitLabel: optionalText(40),
   /** Excepción a la periodicidad de revisión técnica / gases de la empresa (null = según el tipo). */
   inspectionRegime: z.nativeEnum(InspectionRegime).nullish().transform((v) => v ?? null),
   emissionsRegime: z.nativeEnum(InspectionRegime).nullish().transform((v) => v ?? null),

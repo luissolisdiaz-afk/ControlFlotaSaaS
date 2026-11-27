@@ -78,6 +78,8 @@ type Seed = {
 const SEEDS: Seed[] = [
   { monthsAgo: 0, day: 3, who: 'sup', vehicle: SEED_IDS.vehicles.volvo, category: 'MAINTENANCE', supplier: 'taller', items: [{ description: 'Mantención 60.000 km (aceite y filtros)', quantity: 1, unitPrice: 285_000 }, { description: 'Filtro de aire', quantity: 1, unitPrice: 42_000 }] },
   { monthsAgo: 0, day: 8, who: 'sup', vehicle: DEMO_IDS.scania, category: 'TIRES', supplier: 'neumaticos', items: [{ description: 'Neumático 295/80 R22.5', quantity: 2, unitPrice: 238_000 }, { description: 'Alineación y balanceo', quantity: 1, unitPrice: 35_000 }] },
+  // Choque del Móvil Norte 2: explica el alza del mes en la zona norte (Minera Los Andes).
+  { monthsAgo: 0, day: 14, who: 'sup', vehicle: DEMO_IDS.scania, category: 'REPAIR', supplier: 'taller', items: [{ description: 'Reparación por choque: parachoques, radiador y cabina', quantity: 1, unitPrice: 1_480_000 }, { description: 'Grúa desde Calama', quantity: 1, unitPrice: 260_000 }] },
   { monthsAgo: 0, day: 12, who: 'sup', vehicle: DEMO_IDS.hino, category: 'REPAIR', supplier: 'frenos', items: [{ description: 'Cambio de pastillas y discos', quantity: 1, unitPrice: 198_000 }], pending: true },
   { monthsAgo: 0, day: 5, who: 'admin', vehicle: SEED_IDS.vehicles.hilux, category: 'MAINTENANCE', supplier: 'taller', items: [{ description: 'Mantención 20.000 km', quantity: 1, unitPrice: 145_000 }] },
   { monthsAgo: 0, day: 9, who: 'admin', vehicle: null, category: 'WASHING', supplier: 'lavado', items: [{ description: 'Lavado flota completa', quantity: 1, unitPrice: 120_000 }] },
@@ -151,6 +153,16 @@ async function createDemoExpenses(db: MockDb): Promise<MockExpense[]> {
 
 export class MockExpenses {
   constructor(private readonly ctx: Ctx) {}
+
+  /** Igual que la API: vehículos que maneja el supervisor (los de sus grupos más los sueltos). null = todos. */
+  private supervisorVehicles(db: MockDb, tenantId: string, supervisorId: string | undefined): Set<string> | null {
+    if (!supervisorId) return null;
+    const s = db.users.find((u) => u.id === supervisorId && u.tenantId === tenantId && u.role === 'SUBADMIN');
+    if (!s) throw new ApiError('supervisor_not_found', 404);
+    if (!s.groupScope) return s.vehicleScope ? new Set(s.vehicleScope) : null;
+    const inGroups = db.vehicles.filter((v) => v.tenantId === tenantId && v.groupId && s.groupScope!.includes(v.groupId)).map((v) => v.id);
+    return new Set([...(s.vehicleScope ?? []), ...inGroups]);
+  }
 
   private async session() {
     const { db, user } = await this.ctx.me('ADMIN', 'SUBADMIN');
@@ -252,12 +264,14 @@ export class MockExpenses {
 
   list: ApiClient['listExpenses'] = async (filter = {}) => {
     const s = await this.session();
+    const zone = s.user.role === 'ADMIN' ? this.supervisorVehicles(s.db, s.tenant.id, filter.supervisorId) : null;
     return s.all
       .filter(
         (e) =>
           s.mine(e) &&
           (!filter.month || monthOf(e) === filter.month) &&
           (!filter.vehicleId || e.vehicleId === filter.vehicleId) &&
+          (!zone || (!!e.vehicleId && zone.has(e.vehicleId))) &&
           (!filter.groupId || (e.groupId ?? 'none') === filter.groupId) &&
           (!filter.uploadedById || s.user.role !== 'ADMIN' || e.uploadedById === filter.uploadedById) &&
           (!filter.status || e.reviewStatus === filter.status),
@@ -272,9 +286,17 @@ export class MockExpenses {
     const currentMonth = localMonth(s.tenant.timezone);
     const focus = opts.month ?? currentMonth;
     const first = addMonths(focus, -(n - 1));
+    const zone = s.user.role === 'ADMIN' ? this.supervisorVehicles(s.db, s.tenant.id, opts.supervisorId) : null;
     const scoped = s.all.filter(
-      (e) => s.mine(e) && (!opts.uploadedById || s.user.role !== 'ADMIN' || e.uploadedById === opts.uploadedById) && (!opts.groupId || (e.groupId ?? 'none') === opts.groupId),
+      (e) =>
+        s.mine(e) &&
+        (!opts.uploadedById || s.user.role !== 'ADMIN' || e.uploadedById === opts.uploadedById) &&
+        (!opts.groupId || (e.groupId ?? 'none') === opts.groupId) &&
+        (!opts.vehicleId || e.vehicleId === opts.vehicleId) &&
+        (!zone || (!!e.vehicleId && zone.has(e.vehicleId))),
     );
+    const previousMonth = addMonths(focus, -1);
+    const prevByVehicle = new Map<string, number>();
     const zero = (): ExpenseTotals => ({ count: 0, net: 0, exempt: 0, tax: 0, otherTaxes: 0, total: 0 });
     const add = (t: ExpenseTotals, e: MockExpense) => {
       const sign = e.documentType === 'NOTA_CREDITO' ? -1 : 1;
@@ -288,7 +310,7 @@ export class MockExpenses {
     const months = new Map<string, ExpenseTotals>();
     for (let i = 0; i < n; i++) months.set(addMonths(first, i), zero());
     const byCategory = new Map<ExpenseCategory, ExpenseTotals>();
-    const byVehicle = new Map<string, ExpenseTotals & { identifier: string | null }>();
+    const byVehicle = new Map<string, ExpenseTotals & { identifier: string | null; unitLabel: string | null; groupName: string | null; previousTotal: number }>();
     const byUploader = new Map<string, ExpenseTotals & { name: string }>();
     const byGroup = new Map<string, ExpenseTotals & { name: string | null; kind: string | null }>();
     const pending = { count: 0, total: 0 };
@@ -300,11 +322,16 @@ export class MockExpenses {
       }
       const m = e.issueDate!.slice(0, 7);
       if (months.has(m)) add(months.get(m)!, e);
+      if (m === previousMonth) prevByVehicle.set(e.vehicleId ?? '', roundTo((prevByVehicle.get(e.vehicleId ?? '') ?? 0) + (e.documentType === 'NOTA_CREDITO' ? -1 : 1) * (e.totalAmount ?? 0), 2));
       if (m !== focus) continue;
       if (!byCategory.has(e.category)) byCategory.set(e.category, zero());
       add(byCategory.get(e.category)!, e);
       const vk = e.vehicleId ?? '';
-      if (!byVehicle.has(vk)) byVehicle.set(vk, { ...zero(), identifier: e.vehicleIdentifier });
+      if (!byVehicle.has(vk)) {
+        const v = vk ? s.db.vehicles.find((x) => x.id === vk) : undefined;
+        const g = v?.groupId ? s.db.vehicleGroups?.find((x) => x.id === v.groupId) : undefined;
+        byVehicle.set(vk, { ...zero(), identifier: e.vehicleIdentifier, unitLabel: v?.unitLabel ?? null, groupName: g?.name ?? null, previousTotal: 0 });
+      }
       add(byVehicle.get(vk)!, e);
       const gk = e.groupId ?? '';
       const g = gk ? s.db.vehicleGroups?.find((x) => x.id === gk) : undefined;
@@ -313,6 +340,7 @@ export class MockExpenses {
       if (!byUploader.has(e.uploadedById)) byUploader.set(e.uploadedById, { ...zero(), name: e.uploadedByName });
       add(byUploader.get(e.uploadedById)!, e);
     }
+    for (const [k, v] of byVehicle) v.previousTotal = prevByVehicle.get(k) ?? 0;
     const desc = (a: ExpenseTotals, b: ExpenseTotals) => b.total - a.total;
     return {
       currency: s.tenant.countryCode === 'CL' ? 'CLP' : 'USD',

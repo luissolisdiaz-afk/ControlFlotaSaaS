@@ -5,7 +5,8 @@ import type { Response } from 'express';
 import { ApiError, conflict, notFound, unprocessable } from '../common/api-error';
 import { localDateKey } from '../common/geo';
 import { currencyDecimals } from '../common/money';
-import { canSeeGroup, canSeeVehicle, type TenantPrincipal } from '../common/principal';
+import { canSeeGroup, canSeeVehicle, scopeFor, type TenantPrincipal } from '../common/principal';
+import { expandVehicleScope } from '../supervisors/effective-scope';
 import { safeFileName, ZipWriter } from '../common/zip';
 import { PrismaService } from '../prisma/prisma.service';
 import { sniffMime } from '../uploads/file-type';
@@ -58,6 +59,8 @@ export interface UpdateInput {
 export interface ListFilter {
   month?: string;
   vehicleId?: string;
+  /** Solo Admin: gastos de los vehículos que maneja ese supervisor (su zona). */
+  supervisorId?: string;
   /** UUID del grupo, o 'none' = gastos sin grupo. */
   groupId?: string;
   uploadedById?: string;
@@ -159,6 +162,22 @@ export class ExpensesService {
     if (!g || !canSeeGroup(user, g.id)) throw notFound('group_not_found');
   }
 
+  /**
+   * Solo Admin: vehículos que maneja un supervisor (su zona), con los de sus grupos. Sin
+   * restricción = sin filtro. Sirve para ver "qué pasó en la zona norte" y bajar a cada móvil.
+   */
+  private async supervisorWhere(user: TenantPrincipal, supervisorId: string | undefined): Promise<Prisma.ExpenseInvoiceWhereInput> {
+    if (!supervisorId || user.role !== 'ADMIN') return {};
+    const s = await this.prisma.user.findFirst({ where: { id: supervisorId, tenantId: user.tenantId, role: 'SUBADMIN' }, select: { vehicleScope: true, groupScope: true } });
+    if (!s) throw notFound('supervisor_not_found');
+    const groups = scopeFor('SUBADMIN', s.groupScope) ?? [];
+    const rows = groups.length ? await this.prisma.vehicle.findMany({ where: { tenantId: user.tenantId, groupId: { in: groups } }, select: { id: true, groupId: true } }) : [];
+    const map = new Map<string, string[]>();
+    for (const r of rows) map.set(r.groupId!, [...(map.get(r.groupId!) ?? []), r.id]);
+    const ids = expandVehicleScope('SUBADMIN', s.vehicleScope, s.groupScope, map);
+    return ids ? { vehicleId: { in: ids } } : {};
+  }
+
   /** Filtro por grupo: UUID o 'none' (sin grupo). */
   private groupWhere(groupId: string | undefined): Prisma.ExpenseInvoiceWhereInput {
     return groupId ? { groupId: groupId === 'none' ? null : groupId } : {};
@@ -253,8 +272,8 @@ export class ExpensesService {
     const where: Prisma.ExpenseInvoiceWhereInput = {
       tenantId: user.tenantId,
       ...this.ownerFilter(user),
-      ...(f.vehicleId ? { vehicleId: f.vehicleId } : {}),
       ...this.groupWhere(f.groupId),
+      AND: [await this.supervisorWhere(user, f.supervisorId), f.vehicleId ? { vehicleId: f.vehicleId } : {}],
       ...(f.uploadedById && user.role === 'ADMIN' ? { uploadedById: f.uploadedById } : {}),
       ...(f.status ? { reviewStatus: f.status } : {}),
     };
@@ -362,7 +381,7 @@ export class ExpensesService {
    * Gasto mensual (solo facturas CONFIRMED, en la moneda de la empresa; las notas de crédito
    * restan). El mes de una factura es el de su fecha de emisión.
    */
-  async summary(user: TenantPrincipal, opts: { months: number; uploadedById?: string; month?: string; groupId?: string }) {
+  async summary(user: TenantPrincipal, opts: { months: number; uploadedById?: string; month?: string; groupId?: string; supervisorId?: string; vehicleId?: string }) {
     const ctx = await this.tenantContext(user.tenantId);
     const currentMonth = localDateKey(new Date(), ctx.timezone).slice(0, 7);
     const focus = opts.month ?? currentMonth;
@@ -372,6 +391,7 @@ export class ExpensesService {
       ...this.ownerFilter(user),
       ...(opts.uploadedById && user.role === 'ADMIN' ? { uploadedById: opts.uploadedById } : {}),
       ...this.groupWhere(opts.groupId),
+      AND: [await this.supervisorWhere(user, opts.supervisorId), opts.vehicleId ? { vehicleId: opts.vehicleId } : {}],
     };
     const [rows, pending] = await Promise.all([
       this.prisma.expenseInvoice.findMany({
@@ -379,7 +399,7 @@ export class ExpensesService {
         select: {
           issueDate: true, documentType: true, category: true, vehicleId: true, uploadedById: true, groupId: true,
           netAmount: true, exemptAmount: true, taxAmount: true, otherTaxesAmount: true, totalAmount: true,
-          vehicle: { select: { identifier: true } }, uploadedBy: { select: { firstName: true, lastName: true } }, group: { select: { name: true, kind: true } },
+          vehicle: { select: { identifier: true, unitLabel: true, group: { select: { name: true } } } }, uploadedBy: { select: { firstName: true, lastName: true } }, group: { select: { name: true, kind: true } },
         },
         take: 50_000,
       }),
@@ -392,7 +412,9 @@ export class ExpensesService {
     const months = new Map<string, Totals>();
     for (let i = 0; i < opts.months; i++) months.set(addMonths(firstMonth, i), zero());
     const byCategory = new Map<ExpenseCategory, Totals>();
-    const byVehicle = new Map<string, Totals & { identifier: string | null }>();
+    const byVehicle = new Map<string, Totals & { identifier: string | null; unitLabel: string | null; groupName: string | null; previousTotal: number }>();
+    const previousMonth = addMonths(focus, -1);
+    const prevByVehicle = new Map<string, number>();
     const byUploader = new Map<string, Totals & { name: string }>();
     const byGroup = new Map<string, Totals & { name: string | null; kind: string | null }>();
     const add = (t: Totals, row: (typeof rows)[number]) => {
@@ -408,11 +430,15 @@ export class ExpensesService {
       const m = row.issueDate!.toISOString().slice(0, 7);
       const mt = months.get(m);
       if (mt) add(mt, row);
+      if (m === previousMonth) {
+        const sign = row.documentType === 'NOTA_CREDITO' ? -1 : 1;
+        prevByVehicle.set(row.vehicleId ?? '', r((prevByVehicle.get(row.vehicleId ?? '') ?? 0) + sign * Number(row.totalAmount)));
+      }
       if (m !== focus) continue;
       if (!byCategory.has(row.category)) byCategory.set(row.category, zero());
       add(byCategory.get(row.category)!, row);
       const vk = row.vehicleId ?? '';
-      if (!byVehicle.has(vk)) byVehicle.set(vk, { ...zero(), identifier: row.vehicle?.identifier ?? null });
+      if (!byVehicle.has(vk)) byVehicle.set(vk, { ...zero(), identifier: row.vehicle?.identifier ?? null, unitLabel: row.vehicle?.unitLabel ?? null, groupName: row.vehicle?.group?.name ?? null, previousTotal: 0 });
       add(byVehicle.get(vk)!, row);
       const gk = row.groupId ?? '';
       if (!byGroup.has(gk)) byGroup.set(gk, { ...zero(), name: row.group?.name ?? null, kind: row.group?.kind ?? null });
@@ -420,6 +446,8 @@ export class ExpensesService {
       if (!byUploader.has(row.uploadedById)) byUploader.set(row.uploadedById, { ...zero(), name: `${row.uploadedBy.firstName} ${row.uploadedBy.lastName}` });
       add(byUploader.get(row.uploadedById)!, row);
     }
+    // Variación por móvil: cuánto gastó el mes anterior (para ver cuál explica el alza).
+    for (const [k, v] of byVehicle) v.previousTotal = prevByVehicle.get(k) ?? 0;
     const desc = <T extends Totals>(a: T, b: T) => b.total - a.total;
     return {
       currency: ctx.currency,

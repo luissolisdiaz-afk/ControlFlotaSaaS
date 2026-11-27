@@ -66,7 +66,8 @@ export interface ExpenseSummary {
   months: (ExpenseTotals & { month: string })[];
   monthTotals: ExpenseTotals;
   byCategory: (ExpenseTotals & { category: ExpenseCategory })[];
-  byVehicle: (ExpenseTotals & { vehicleId: UUID | null; identifier: string | null })[];
+  /** Gasto del mes por móvil, con lo que gastó el mes anterior (para ver cuál explica un alza). */
+  byVehicle: (ExpenseTotals & { vehicleId: UUID | null; identifier: string | null; unitLabel?: string | null; groupName?: string | null; previousTotal?: number })[];
   /** Gasto del mes por grupo / cliente final (groupId null = sin grupo o gasto general). */
   byGroup?: (ExpenseTotals & { groupId: UUID | null; name: string | null; kind: string | null })[];
   /** Solo para el Admin: gasto de cada persona que sube facturas */
@@ -107,6 +108,8 @@ export interface ExpenseFilter {
   vehicleId?: UUID;
   /** UUID del grupo o 'none' (sin grupo). */
   groupId?: UUID | 'none';
+  /** Solo Admin: gastos de los vehículos que maneja ese supervisor (su zona). */
+  supervisorId?: UUID;
   uploadedById?: UUID;
   status?: ExpenseReviewStatus;
 }

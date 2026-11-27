@@ -180,9 +180,9 @@ export interface VehicleInput {
   externalGpsProvider?: string | null;
   externalGpsId?: string | null;
   defaultTemplateId?: UUID | null;
-  /** Grupo (solo el Admin lo cambia) y número de móvil dentro del grupo. */
+  /** Grupo (solo el Admin lo cambia) y nombre libre del móvil dentro del grupo. */
   groupId?: UUID | null;
-  unitNumber?: number | null;
+  unitLabel?: string | null;
   /** Excepción a la periodicidad de revisión técnica / gases (null = según el tipo de vehículo). */
   inspectionRegime?: Vehicle['inspectionRegime'];
   emissionsRegime?: Vehicle['emissionsRegime'];
@@ -372,7 +372,7 @@ export interface ApiClient {
   updateVehicleGroup(id: UUID, patch: Partial<VehicleGroupInput>): Promise<VehicleGroup>;
   /** DELETE /vehicle-groups/:id (solo ADMIN): los vehículos quedan sin grupo */
   archiveVehicleGroup(id: UUID): Promise<void>;
-  /** POST /vehicle-groups/:id/vehicles { vehicleIds } (solo ADMIN): los agrega con el siguiente número de móvil */
+  /** POST /vehicle-groups/:id/vehicles { vehicleIds } (solo ADMIN): los agrega; el nombre del móvil lo pone el cliente */
   addVehiclesToGroup(id: UUID, vehicleIds: UUID[]): Promise<VehicleGroupList>;
   /** PUT /vehicles/:id/gps-link — null desvincula. */
   linkVehicleGps(vehicleId: UUID, link: { integrationId: UUID; externalId: string } | null): Promise<Vehicle>;
@@ -429,8 +429,8 @@ export interface ApiClient {
   uploadExpense(file: File, input: ExpenseUploadInput): Promise<ExpenseInvoice>;
   /** GET /expenses?month=&vehicleId=&uploadedById=&status= */
   listExpenses(filter?: ExpenseFilter): Promise<ExpenseInvoice[]>;
-  /** GET /expenses/summary?month=&months=&uploadedById=&groupId= */
-  getExpenseSummary(opts?: { month?: string; months?: number; uploadedById?: string; groupId?: string }): Promise<ExpenseSummary>;
+  /** GET /expenses/summary?month=&months=&uploadedById=&groupId=&supervisorId=&vehicleId= */
+  getExpenseSummary(opts?: { month?: string; months?: number; uploadedById?: string; groupId?: string; supervisorId?: string; vehicleId?: string }): Promise<ExpenseSummary>;
   /** PATCH /expenses/:id — corrige y/o confirma (`confirm: true`) */
   updateExpense(id: UUID, patch: ExpensePatch): Promise<ExpenseInvoice>;
   /** DELETE /expenses/:id */
