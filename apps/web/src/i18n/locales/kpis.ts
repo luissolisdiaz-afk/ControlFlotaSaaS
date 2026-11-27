@@ -6,11 +6,11 @@ type Widen<T> = T extends string ? string : { [K in keyof T]: Widen<T[K]> };
 
 export const kpisEs = {
   kpis: {
-    nav: 'KPI',
-    navOwn: 'Mis KPI',
-    title: 'KPI de supervisores',
-    titleOwn: 'Mis KPI',
-    subtitle: 'Tú decides qué medir: crea tus KPI, asígnalos a cada supervisor con su meta y arma el dashboard como quieras verlo.',
+    nav: 'Dashboard',
+    navOwn: 'Dashboard',
+    title: 'Dashboard',
+    titleOwn: 'Dashboard',
+    subtitle: 'KPI de tus supervisores. Tú decides qué medir: crea tus KPI, asígnalos a cada supervisor con su meta y arma el dashboard como quieras verlo.',
     subtitleOwn: 'Los KPI que te asignó el gerente de flota, con tu meta y si la estás cumpliendo.',
     tabs: { dashboard: 'Mi dashboard', delivery: 'Dashboards de supervisores', builder: 'Constructor de KPI', fromManager: 'Dashboard del gerente', mine: 'Mi dashboard' },
     fromManager: 'Lo armó tu gerente de flota con los KPI que te pide.',
@@ -204,11 +204,11 @@ export type KpisMessages = Widen<typeof kpisEs>;
 
 export const kpisEn: KpisMessages = {
   kpis: {
-    nav: 'KPIs',
-    navOwn: 'My KPIs',
-    title: 'Supervisor KPIs',
-    titleOwn: 'My KPIs',
-    subtitle: 'You decide what to measure: create your KPIs, assign them to each supervisor with a target and build the dashboard the way you want to see it.',
+    nav: 'KPI dashboard',
+    navOwn: 'KPI dashboard',
+    title: 'KPI dashboard',
+    titleOwn: 'KPI dashboard',
+    subtitle: 'Your supervisors’ KPIs. You decide what to measure: create your KPIs, assign them to each supervisor with a target and build the dashboard the way you want to see it.',
     subtitleOwn: 'The KPIs your fleet manager assigned to you, with your target and whether you are meeting it.',
     tabs: { dashboard: 'My dashboard', delivery: 'Supervisor dashboards', builder: 'KPI builder', fromManager: 'Manager dashboard', mine: 'My dashboard' },
     fromManager: 'Built by your fleet manager with the KPIs they ask of you.',
@@ -400,11 +400,11 @@ export const kpisEn: KpisMessages = {
 
 export const kpisPt: KpisMessages = {
   kpis: {
-    nav: 'KPIs',
-    navOwn: 'Meus KPIs',
-    title: 'KPIs dos supervisores',
-    titleOwn: 'Meus KPIs',
-    subtitle: 'Você decide o que medir: crie seus KPIs, atribua a cada supervisor com sua meta e monte o dashboard do jeito que quiser.',
+    nav: 'Dashboard',
+    navOwn: 'Dashboard',
+    title: 'Dashboard',
+    titleOwn: 'Dashboard',
+    subtitle: 'KPIs dos seus supervisores. Você decide o que medir: crie seus KPIs, atribua a cada supervisor com sua meta e monte o dashboard do jeito que quiser.',
     subtitleOwn: 'Os KPIs que o gestor de frota atribuiu a você, com sua meta e se você está cumprindo.',
     tabs: { dashboard: 'Meu dashboard', delivery: 'Dashboards dos supervisores', builder: 'Construtor de KPIs', fromManager: 'Dashboard do gestor', mine: 'Meu dashboard' },
     fromManager: 'Montado pelo seu gestor de frota com os KPIs que ele pede.',
