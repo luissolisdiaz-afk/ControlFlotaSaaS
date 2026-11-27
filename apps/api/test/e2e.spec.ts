@@ -1169,7 +1169,6 @@ describe('renovación de documentos: el conductor sube y el supervisor aprueba',
     assert.equal(second.body.dateMismatch, true);
     assert.equal((await api('POST', `/document-renewals/${second.body.id}/cancel`, { token: worker })).status, 200);
     await api('PATCH', '/tenant', { token: admin, body: { documentRules: { renewalWindowDays: 45, emissionsByType: { PICKUP: 'SAME_AS_TECHNICAL' } } } });
-    });
   });
 });
 
