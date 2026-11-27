@@ -1571,6 +1571,8 @@ export class MockApiClient implements ApiClient {
   getKpiDashboard: ApiClient['getKpiDashboard'] = () => this.kpis.dashboard();
   saveKpiDashboard: ApiClient['saveKpiDashboard'] = (widgets) => this.kpis.saveDashboard(widgets);
   resetKpiDashboard: ApiClient['resetKpiDashboard'] = () => this.kpis.resetDashboard();
+  getSupervisorKpiDashboard: ApiClient['getSupervisorKpiDashboard'] = (id) => this.kpis.supervisorDashboard(id);
+  saveSupervisorKpiDashboard: ApiClient['saveSupervisorKpiDashboard'] = (id, input) => this.kpis.saveSupervisorDashboard(id, input);
 
   // --- Archivos y geo ------------------------------------------------------------------------------
   uploadFile: ApiClient['uploadFile'] = async (file, kind) => {

@@ -164,6 +164,8 @@ const es = {
     },
   },
   errors: {
+    custom_dashboard_not_allowed: 'Tu gerente no te habilitó para armar tu propio dashboard.',
+    widget_not_for_supervisor: 'La tabla de supervisores no va en el dashboard de un supervisor.',
     kpi_name_taken: 'Ya existe un KPI con ese nombre.',
     invalid_kpi: 'Esa combinación de métrica, filtros y divisor no es válida.',
     supervisor_not_found: 'Elige un supervisor activo.',

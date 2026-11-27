@@ -116,7 +116,16 @@ export interface KpiHistory {
 
 export interface KpiDashboardLayout {
   widgets: KpiWidget[];
-  /** false = dashboard inicial (la persona aún no lo cambia). */
+  /** false = dashboard inicial (nadie lo armó todavía). */
   custom: boolean;
   updatedAt: string | null;
+  /** Solo supervisores: el gerente le permite armar su propio sub-dashboard. */
+  allowCustom: boolean;
+  /** Su sub-dashboard (null si no está habilitado). */
+  customWidgets: KpiWidget[] | null;
+}
+
+/** Dashboard que el gerente le entrega a un supervisor. */
+export interface KpiSupervisorDashboard extends KpiDashboardLayout {
+  supervisorId: UUID;
 }

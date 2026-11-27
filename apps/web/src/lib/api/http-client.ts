@@ -313,6 +313,8 @@ export class HttpApiClient implements ApiClient {
   getKpiDashboard: ApiClient['getKpiDashboard'] = () => this.get('/kpis/dashboard');
   saveKpiDashboard: ApiClient['saveKpiDashboard'] = (widgets) => this.put('/kpis/dashboard', { widgets });
   resetKpiDashboard: ApiClient['resetKpiDashboard'] = () => this.del('/kpis/dashboard');
+  getSupervisorKpiDashboard: ApiClient['getSupervisorKpiDashboard'] = (id) => this.get(`/kpis/dashboards/${id}`);
+  saveSupervisorKpiDashboard: ApiClient['saveSupervisorKpiDashboard'] = (id, input) => this.put(`/kpis/dashboards/${id}`, input);
 
   // --- Trabajador -------------------------------------------------------------------------------
   getWorkerHome: ApiClient['getWorkerHome'] = () => this.get('/dashboard/worker');

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, type KpiDefinition, type KpiAssignment } from '@prisma/client';
-import { conflict, notFound, unprocessable } from '../common/api-error';
+import { conflict, forbidden, notFound, unprocessable } from '../common/api-error';
 import { localDateKey, startOfLocalDay } from '../common/geo';
 import type { TenantPrincipal } from '../common/principal';
 import { AuditService } from '../audit/audit.service';
@@ -604,20 +604,51 @@ export class KpisService {
 
   // --- Dashboard configurable --------------------------------------------------------------
 
-  async dashboard(p: TenantPrincipal) {
-    const row = await this.prisma.kpiDashboard.findUnique({ where: { ownerId_tenantId: { ownerId: p.userId, tenantId: p.tenantId } } });
-    const role = p.role === 'ADMIN' ? 'ADMIN' : 'SUBADMIN';
-    return { widgets: row ? (row.widgets as unknown as KpiWidget[]) : defaultKpiDashboard(role), custom: !!row, updatedAt: row?.updatedAt.toISOString() ?? null };
+  private dashboardRow(tenantId: string, ownerId: string) {
+    return this.prisma.kpiDashboard.findUnique({ where: { ownerId_tenantId: { ownerId, tenantId } } });
   }
 
-  async saveDashboard(p: TenantPrincipal, widgets: KpiWidget[]) {
+  private validateWidgets(widgets: KpiWidget[], forSupervisor: boolean) {
     const ids = new Set<string>();
     for (const w of widgets) {
       if (ids.has(w.id)) throw unprocessable('duplicate_widget_id');
       ids.add(w.id);
       if ((w.type === 'BAR' || w.type === 'TREND') && w.definitionIds.length === 0) throw unprocessable('widget_needs_kpi', { widgetId: w.id });
+      // El dashboard de un supervisor muestra solo sus KPI: la tabla de supervisores no aplica.
+      if (forSupervisor && w.type === 'SUPERVISOR_TABLE') throw unprocessable('widget_not_for_supervisor', { widgetId: w.id });
     }
-    const json = widgets as unknown as Prisma.InputJsonArray;
+    return (forSupervisor ? widgets.map((w) => ({ ...w, supervisorIds: [] })) : widgets) as unknown as Prisma.InputJsonArray;
+  }
+
+  private layoutOf(row: Awaited<ReturnType<KpisService['dashboardRow']>>, role: 'ADMIN' | 'SUBADMIN') {
+    return {
+      widgets: (row?.widgets as unknown as KpiWidget[] | null) ?? defaultKpiDashboard(role),
+      /** false = dashboard inicial (nadie lo armó todavía). */
+      custom: !!row?.widgets,
+      updatedAt: row?.updatedAt.toISOString() ?? null,
+      /** Solo supervisores: el gerente le permite armar su propio sub-dashboard. */
+      allowCustom: role === 'SUBADMIN' && !!row?.allowCustom,
+      customWidgets: role === 'SUBADMIN' && row?.allowCustom ? ((row.customWidgets as unknown as KpiWidget[] | null) ?? defaultKpiDashboard('SUBADMIN')) : null,
+    };
+  }
+
+  /**
+   * Gerente: su dashboard. Supervisor: el dashboard que le armó el gerente y, si se lo
+   * habilitó, su propio sub-dashboard.
+   */
+  async dashboard(p: TenantPrincipal) {
+    return this.layoutOf(await this.dashboardRow(p.tenantId, p.userId), p.role === 'ADMIN' ? 'ADMIN' : 'SUBADMIN');
+  }
+
+  /** Gerente: guarda su dashboard. Supervisor: guarda su sub-dashboard, solo si el gerente lo habilitó. */
+  async saveDashboard(p: TenantPrincipal, widgets: KpiWidget[]) {
+    if (p.role === 'SUBADMIN') {
+      const row = await this.dashboardRow(p.tenantId, p.userId);
+      if (!row?.allowCustom) throw forbidden('custom_dashboard_not_allowed');
+      await this.prisma.kpiDashboard.update({ where: { id: row.id }, data: { customWidgets: this.validateWidgets(widgets, true) } });
+      return this.dashboard(p);
+    }
+    const json = this.validateWidgets(widgets, false);
     await this.prisma.kpiDashboard.upsert({
       where: { ownerId_tenantId: { ownerId: p.userId, tenantId: p.tenantId } },
       create: { tenantId: p.tenantId, ownerId: p.userId, widgets: json },
@@ -626,9 +657,43 @@ export class KpisService {
     return this.dashboard(p);
   }
 
-  /** Vuelve al dashboard inicial. */
+  /** Vuelve al dashboard inicial (el supervisor, solo su sub-dashboard). */
   async resetDashboard(p: TenantPrincipal) {
-    await this.prisma.kpiDashboard.deleteMany({ where: { ownerId: p.userId, tenantId: p.tenantId } });
+    if (p.role === 'SUBADMIN') {
+      await this.prisma.kpiDashboard.updateMany({ where: { ownerId: p.userId, tenantId: p.tenantId }, data: { customWidgets: Prisma.DbNull } });
+    } else {
+      await this.prisma.kpiDashboard.deleteMany({ where: { ownerId: p.userId, tenantId: p.tenantId } });
+    }
     return this.dashboard(p);
+  }
+
+  // --- Dashboards que el gerente entrega a cada supervisor --------------------------------
+
+  private async assertSupervisor(tenantId: string, supervisorId: string) {
+    const sup = await this.prisma.user.findFirst({ where: { id: supervisorId, tenantId, role: 'SUBADMIN', isActive: true }, select: { id: true } });
+    if (!sup) throw notFound('supervisor_not_found');
+  }
+
+  async supervisorDashboard(p: TenantPrincipal, supervisorId: string) {
+    await this.assertSupervisor(p.tenantId, supervisorId);
+    return { supervisorId, ...this.layoutOf(await this.dashboardRow(p.tenantId, supervisorId), 'SUBADMIN') };
+  }
+
+  /** El gerente arma el dashboard del supervisor y decide si él puede armar el suyo propio. */
+  async saveSupervisorDashboard(p: TenantPrincipal, supervisorId: string, input: { widgets?: KpiWidget[] | null; allowCustom?: boolean }) {
+    await this.assertSupervisor(p.tenantId, supervisorId);
+    const widgets = input.widgets === undefined ? undefined : input.widgets === null ? Prisma.DbNull : this.validateWidgets(input.widgets, true);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.kpiDashboard.upsert({
+        where: { ownerId_tenantId: { ownerId: supervisorId, tenantId: p.tenantId } },
+        create: { tenantId: p.tenantId, ownerId: supervisorId, widgets: widgets ?? Prisma.DbNull, allowCustom: input.allowCustom ?? false },
+        update: { ...(widgets !== undefined ? { widgets } : {}), ...(input.allowCustom !== undefined ? { allowCustom: input.allowCustom } : {}) },
+      });
+      await this.audit.log(
+        { tenantId: p.tenantId, actorId: p.userId, action: 'kpi.dashboard_delivered', entityType: 'user', entityId: supervisorId, data: { widgets: input.widgets === undefined ? undefined : (input.widgets?.length ?? 0), allowCustom: input.allowCustom } },
+        tx,
+      );
+    });
+    return this.supervisorDashboard(p, supervisorId);
   }
 }

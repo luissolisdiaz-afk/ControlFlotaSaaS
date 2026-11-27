@@ -97,6 +97,10 @@ const widgetSchema = z
   })
   .strict();
 const dashboardSchema = z.object({ widgets: z.array(widgetSchema).max(DL.widgets) }).strict();
+const supervisorDashboardSchema = z
+  .object({ widgets: z.array(widgetSchema).max(DL.widgets).nullable().optional(), allowCustom: z.boolean().optional() })
+  .strict()
+  .refine((v) => v.widgets !== undefined || v.allowCustom !== undefined, 'Nada que cambiar');
 
 /**
  * KPI de supervisores. El Admin (gerente de flota) crea los KPI, los asigna con su meta y ve
@@ -182,6 +186,20 @@ export class KpisController {
   @Delete('dashboard')
   resetDashboard(@TenantUser() user: TenantPrincipal) {
     return this.kpis.resetDashboard(user);
+  }
+
+  /** Dashboard que el gerente le entrega a un supervisor (y si él puede armar el suyo). */
+  @Roles('ADMIN')
+  @Get('dashboards/:supervisorId')
+  supervisorDashboard(@TenantUser() user: TenantPrincipal, @Param('supervisorId', ParseUUIDPipe) id: string) {
+    return this.kpis.supervisorDashboard(user, id);
+  }
+
+  /** `{ widgets }` arma su dashboard (null = el inicial), `{ allowCustom }` le permite armar el suyo propio. */
+  @Roles('ADMIN')
+  @Put('dashboards/:supervisorId')
+  saveSupervisorDashboard(@TenantUser() user: TenantPrincipal, @Param('supervisorId', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.kpis.saveSupervisorDashboard(user, id, parse(supervisorDashboardSchema, body));
   }
 }
 

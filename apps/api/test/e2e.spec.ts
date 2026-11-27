@@ -1840,6 +1840,28 @@ describe('KPI de supervisores: el gerente los define, asigna metas y arma su das
     assert.equal((await api('GET', '/kpis/dashboard', { token: sub })).body.custom, false, 'el del supervisor es aparte');
     assert.equal((await api('DELETE', '/kpis/dashboard', { token: adm })).body.custom, false);
 
+    // El gerente arma el dashboard del supervisor y se lo entrega; el supervisor no puede armar el suyo hasta que se lo habilite.
+    const sid = SEED_IDS.users.subadmin;
+    assert.equal((await api('PUT', `/kpis/dashboards/${sid}`, { token: adm, body: { widgets: [{ id: 't', type: 'SUPERVISOR_TABLE' }] } })).status, 422);
+    const delivered = await api('PUT', `/kpis/dashboards/${sid}`, { token: adm, body: { widgets: [{ id: 'bar', type: 'BAR', definitionIds: [budgetId], supervisorIds: [northId] }, { id: 'cards', type: 'SCORECARDS' }] } });
+    assert.equal(delivered.status, 200, JSON.stringify(delivered.body));
+    assert.deepEqual(delivered.body.widgets[0].supervisorIds, [], 'el dashboard del supervisor muestra solo lo suyo');
+    const seen = (await api('GET', '/kpis/dashboard', { token: sub })).body;
+    assert.deepEqual([seen.custom, seen.widgets.map((w: any) => w.type), seen.allowCustom, seen.customWidgets], [true, ['BAR', 'SCORECARDS'], false, null]);
+    const mineBody = { widgets: [{ id: 'sum', type: 'SUMMARY' }] };
+    assert.equal((await api('PUT', '/kpis/dashboard', { token: sub, body: mineBody })).status, 403);
+    assert.equal((await api('PUT', `/kpis/dashboards/${sid}`, { token: sub, body: { allowCustom: true } })).status, 403, 'solo el gerente lo habilita');
+    assert.equal((await api('PUT', `/kpis/dashboards/${sid}`, { token: adm, body: { allowCustom: true } })).body.allowCustom, true);
+    const own = await api('PUT', '/kpis/dashboard', { token: sub, body: mineBody });
+    assert.equal(own.status, 200, JSON.stringify(own.body));
+    assert.deepEqual([own.body.widgets.map((w: any) => w.type), own.body.customWidgets.map((w: any) => w.type)], [['BAR', 'SCORECARDS'], ['SUMMARY']], 'su sub-dashboard no pisa el del gerente');
+    const adminView = (await api('GET', `/kpis/dashboards/${sid}`, { token: adm })).body;
+    assert.deepEqual(adminView.customWidgets.map((w: any) => w.type), ['SUMMARY']);
+    // Al quitarle el permiso deja de ver su sub-dashboard.
+    await api('PUT', `/kpis/dashboards/${sid}`, { token: adm, body: { allowCustom: false, widgets: null } });
+    const back = (await api('GET', '/kpis/dashboard', { token: sub })).body;
+    assert.deepEqual([back.custom, back.allowCustom, back.customWidgets], [false, false, null]);
+
     assert.equal((await api('DELETE', `/kpis/definitions/${budgetId}`, { token: adm })).status, 204);
     const after = (await api('GET', '/kpis/results', { token: adm })).body;
     assert.ok(!after.results.some((r: any) => r.definitionId === budgetId));

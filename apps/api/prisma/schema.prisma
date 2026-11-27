@@ -1638,14 +1638,19 @@ model KpiAssignment {
   @@map("kpi_assignments")
 }
 
-// Dashboard de KPI que cada usuario (gerente o supervisor) arma a su gusto.
+// Dashboard de KPI de cada usuario. El del gerente lo arma él; el de un supervisor lo arma el
+// gerente y se lo entrega. Si el gerente lo habilita (allow_custom), el supervisor además
+// arma su propio sub-dashboard (custom_widgets).
 model KpiDashboard {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  tenantId  String   @map("tenant_id") @db.Uuid
-  ownerId   String   @map("owner_id") @db.Uuid
+  id            String   @id @default(uuid(7)) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  ownerId       String   @map("owner_id") @db.Uuid
   // [{ id, type, title, width, definitionIds, supervisorIds, periods }] (ver kpi-rules.ts).
-  widgets   Json     @db.JsonB
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  // NULL = dashboard inicial.
+  widgets       Json?    @db.JsonB
+  customWidgets Json?    @map("custom_widgets") @db.JsonB
+  allowCustom   Boolean  @default(false) @map("allow_custom")
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   owner  User   @relation(fields: [ownerId, tenantId], references: [id, tenantId], onDelete: Cascade)

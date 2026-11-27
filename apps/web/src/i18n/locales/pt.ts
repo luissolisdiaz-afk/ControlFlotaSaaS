@@ -141,6 +141,8 @@ const pt: Messages = {
     },
   },
   errors: {
+    custom_dashboard_not_allowed: 'Seu gestor não habilitou você a montar o próprio dashboard.',
+    widget_not_for_supervisor: 'A tabela de supervisores não vai no dashboard de um supervisor.',
     kpi_name_taken: 'Já existe um KPI com esse nome.',
     invalid_kpi: 'Essa combinação de métrica, filtros e divisor não é válida.',
     supervisor_not_found: 'Escolha um supervisor ativo.',

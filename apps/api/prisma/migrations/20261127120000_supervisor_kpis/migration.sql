@@ -54,7 +54,9 @@ CREATE TABLE "kpi_dashboards" (
     "id" UUID NOT NULL,
     "tenant_id" UUID NOT NULL,
     "owner_id" UUID NOT NULL,
-    "widgets" JSONB NOT NULL,
+    "widgets" JSONB,
+    "custom_widgets" JSONB,
+    "allow_custom" BOOLEAN NOT NULL DEFAULT false,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
     CONSTRAINT "kpi_dashboards_pkey" PRIMARY KEY ("id")
@@ -118,4 +120,4 @@ CREATE UNIQUE INDEX "kpi_definitions_tenant_name_key" ON "kpi_definitions" ("ten
 CREATE UNIQUE INDEX "kpi_assignments_unique_key" ON "kpi_assignments" ("definition_id", "supervisor_id", COALESCE("group_id", '00000000-0000-0000-0000-000000000000'::uuid));
 ALTER TABLE "kpi_definitions" ADD CONSTRAINT "kpi_definitions_tolerance_chk" CHECK ("tolerance_pct" BETWEEN 0 AND 100);
 ALTER TABLE "kpi_definitions" ADD CONSTRAINT "kpi_definitions_filters_chk" CHECK (jsonb_typeof("filters") = 'object');
-ALTER TABLE "kpi_dashboards" ADD CONSTRAINT "kpi_dashboards_widgets_chk" CHECK (jsonb_typeof("widgets") = 'array');
+ALTER TABLE "kpi_dashboards" ADD CONSTRAINT "kpi_dashboards_widgets_chk" CHECK (("widgets" IS NULL OR jsonb_typeof("widgets") = 'array') AND ("custom_widgets" IS NULL OR jsonb_typeof("custom_widgets") = 'array'));

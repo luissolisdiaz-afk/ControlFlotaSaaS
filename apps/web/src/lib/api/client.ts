@@ -29,7 +29,7 @@ import type {
   ScoringPeriodFilter,
   TrafficFine,
 } from './scoring-types';
-import type { KpiAssignmentInput, KpiCatalog, KpiDashboardLayout, KpiDefinition, KpiDefinitionInput, KpiHistory, KpiResults, KpiWidget } from './kpi-types';
+import type { KpiAssignmentInput, KpiCatalog, KpiDashboardLayout, KpiDefinition, KpiDefinitionInput, KpiHistory, KpiResults, KpiSupervisorDashboard, KpiWidget } from './kpi-types';
 import type {
   AlertSeverity,
   AlertStatus,
@@ -507,8 +507,12 @@ export interface ApiClient {
   getKpiDashboard(): Promise<KpiDashboardLayout>;
   /** PUT /kpis/dashboard */
   saveKpiDashboard(widgets: KpiWidget[]): Promise<KpiDashboardLayout>;
-  /** DELETE /kpis/dashboard — vuelve al dashboard inicial */
+  /** DELETE /kpis/dashboard — vuelve al dashboard inicial (el supervisor, solo su sub-dashboard) */
   resetKpiDashboard(): Promise<KpiDashboardLayout>;
+  /** GET /kpis/dashboards/:supervisorId — el dashboard que el gerente le entrega (solo ADMIN) */
+  getSupervisorKpiDashboard(supervisorId: UUID): Promise<KpiSupervisorDashboard>;
+  /** PUT /kpis/dashboards/:supervisorId — widgets (null = inicial) y si puede armar el suyo (solo ADMIN) */
+  saveSupervisorKpiDashboard(supervisorId: UUID, input: { widgets?: KpiWidget[] | null; allowCustom?: boolean }): Promise<KpiSupervisorDashboard>;
 
   // Trabajador ------------------------------------------------------------------------------
   /** GET /dashboard/worker */

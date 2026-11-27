@@ -33,6 +33,11 @@ interface MockDefinition extends Omit<KpiDefinition, 'assignments' | 'unit'> {
   tenantId: string;
   archivedAt: string | null;
 }
+interface MockDashboard {
+  widgets: KpiWidget[] | null;
+  customWidgets: KpiWidget[] | null;
+  allowCustom: boolean;
+}
 interface MockAssignment {
   id: string;
   tenantId: string;
@@ -61,7 +66,7 @@ interface MockEventLike {
 type DbWithKpis = MockDb & {
   kpiDefinitions?: MockDefinition[];
   kpiAssignments?: MockAssignment[];
-  kpiDashboards?: Record<string, KpiWidget[]>;
+  kpiDashboards?: Record<string, MockDashboard>;
   expenses?: MockExpense[];
   trafficFines?: MockFineLike[];
   drivingEvents?: MockEventLike[];
@@ -487,29 +492,82 @@ export class MockKpis {
 
   // --- Dashboard -----------------------------------------------------------------------------
 
-  dashboard: ApiClient['getKpiDashboard'] = async () => {
-    const { db, user } = await this.session();
-    const saved = db.kpiDashboards![user.id];
-    return { widgets: clone(saved ?? defaultKpiDashboard(user.role === 'ADMIN' ? 'ADMIN' : 'SUBADMIN')), custom: !!saved, updatedAt: null };
-  };
+  private layoutOf(row: MockDashboard | KpiWidget[] | undefined, role: 'ADMIN' | 'SUBADMIN') {
+    // Demos guardadas con la versión anterior (solo la lista de bloques).
+    const r: MockDashboard | undefined = Array.isArray(row) ? { widgets: row, customWidgets: null, allowCustom: false } : row;
+    const sup = role === 'SUBADMIN';
+    return {
+      widgets: clone(r?.widgets ?? defaultKpiDashboard(role)),
+      custom: !!r?.widgets,
+      updatedAt: null,
+      allowCustom: sup && !!r?.allowCustom,
+      customWidgets: sup && r?.allowCustom ? clone(r.customWidgets ?? defaultKpiDashboard('SUBADMIN')) : null,
+    };
+  }
 
-  saveDashboard: ApiClient['saveKpiDashboard'] = async (widgets) => {
-    const { db, user } = await this.session();
+  private validateWidgets(widgets: KpiWidget[], forSupervisor: boolean): KpiWidget[] {
     const ids = new Set<string>();
     for (const w of widgets) {
       if (ids.has(w.id)) throw new ApiError('duplicate_widget_id', 422);
       ids.add(w.id);
       if ((w.type === 'BAR' || w.type === 'TREND') && !w.definitionIds.length) throw new ApiError('widget_needs_kpi', 422);
+      if (forSupervisor && w.type === 'SUPERVISOR_TABLE') throw new ApiError('widget_not_for_supervisor', 422);
     }
-    db.kpiDashboards![user.id] = clone(widgets);
+    return clone(forSupervisor ? widgets.map((w) => ({ ...w, supervisorIds: [] })) : widgets);
+  }
+
+  private rowOf(db: DbWithKpis, userId: string): MockDashboard {
+    const r = db.kpiDashboards![userId] as MockDashboard | KpiWidget[] | undefined;
+    const row = Array.isArray(r) ? { widgets: r, customWidgets: null, allowCustom: false } : (r ?? { widgets: null, customWidgets: null, allowCustom: false });
+    db.kpiDashboards![userId] = row;
+    return row;
+  }
+
+  dashboard: ApiClient['getKpiDashboard'] = async () => {
+    const { db, user } = await this.session();
+    return this.layoutOf(db.kpiDashboards![user.id], user.role === 'ADMIN' ? 'ADMIN' : 'SUBADMIN');
+  };
+
+  saveDashboard: ApiClient['saveKpiDashboard'] = async (widgets) => {
+    const { db, user } = await this.session();
+    const row = this.rowOf(db, user.id);
+    if (user.role === 'SUBADMIN') {
+      if (!row.allowCustom) throw new ApiError('custom_dashboard_not_allowed', 403);
+      row.customWidgets = this.validateWidgets(widgets, true);
+    } else {
+      row.widgets = this.validateWidgets(widgets, false);
+    }
     await this.ctx.persist();
     return this.dashboard();
   };
 
   resetDashboard: ApiClient['resetKpiDashboard'] = async () => {
     const { db, user } = await this.session();
-    delete db.kpiDashboards![user.id];
+    const row = this.rowOf(db, user.id);
+    if (user.role === 'SUBADMIN') row.customWidgets = null;
+    else row.widgets = null;
     await this.ctx.persist();
     return this.dashboard();
+  };
+
+  private assertSupervisor(db: DbWithKpis, tenantId: string, id: string) {
+    if (!db.users.some((u) => u.id === id && u.tenantId === tenantId && u.role === 'SUBADMIN' && u.isActive)) throw new ApiError('supervisor_not_found', 404);
+  }
+
+  supervisorDashboard: ApiClient['getSupervisorKpiDashboard'] = async (supervisorId) => {
+    const { db, user } = await this.session('ADMIN');
+    this.assertSupervisor(db, user.tenantId!, supervisorId);
+    return { supervisorId, ...this.layoutOf(db.kpiDashboards![supervisorId], 'SUBADMIN') };
+  };
+
+  saveSupervisorDashboard: ApiClient['saveSupervisorKpiDashboard'] = async (supervisorId, input) => {
+    const { db, user } = await this.session('ADMIN');
+    this.assertSupervisor(db, user.tenantId!, supervisorId);
+    const row = this.rowOf(db, supervisorId);
+    if (input.widgets !== undefined) row.widgets = input.widgets === null ? null : this.validateWidgets(input.widgets, true);
+    if (input.allowCustom !== undefined) row.allowCustom = input.allowCustom;
+    this.ctx.audit(db, user, { action: 'kpi.dashboard_delivered', entityType: 'user', entityId: supervisorId, data: { allowCustom: input.allowCustom } });
+    await this.ctx.persist();
+    return this.supervisorDashboard(supervisorId);
   };
 }

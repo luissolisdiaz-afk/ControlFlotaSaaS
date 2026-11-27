@@ -9,7 +9,7 @@ import { Field } from '@/components/ui/field';
 import { Checkbox, Input, Select } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
-import { api, type KpiDashboardLayout, type KpiWidget, type KpiWidgetType } from '@/lib/api';
+import type { KpiWidget, KpiWidgetType } from '@/lib/api';
 
 interface Option {
   id: string;
@@ -44,22 +44,31 @@ function MultiPick({ legend, options, value, onChange, allLabel }: { legend: str
  * supervisores muestra cada uno. Se guarda por usuario.
  */
 export function KpiDashboardEditor({
-  layout,
+  initial,
   kpis,
   supervisors,
   manager,
-  onDone,
+  title,
+  help,
+  onSave,
+  onReset,
+  onCancel,
 }: {
-  layout: KpiDashboardLayout;
+  initial: KpiWidget[];
   kpis: Option[];
   supervisors: Option[];
+  /** true = dashboard con varios supervisores (tabla y filtro por supervisor). */
   manager: boolean;
-  onDone(saved: KpiDashboardLayout | null): void;
+  title?: string;
+  help?: string;
+  onSave(widgets: KpiWidget[]): Promise<void>;
+  onReset(): Promise<void>;
+  onCancel?(): void;
 }) {
   const { t } = useTranslation();
   const toast = useToast();
   const errorMessage = useErrorMessage();
-  const [widgets, setWidgets] = useState<KpiWidget[]>(() => structuredClone(layout.widgets));
+  const [widgets, setWidgets] = useState<KpiWidget[]>(() => structuredClone(initial));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const types = KPI_WIDGET_TYPES.filter((x) => manager || x !== 'SUPERVISOR_TABLE');
@@ -78,9 +87,8 @@ export function KpiDashboardEditor({
     setBusy(true);
     setError(null);
     try {
-      const saved = await api.saveKpiDashboard(widgets.map((w) => ({ ...w, title: w.title?.trim() || null })));
+      await onSave(widgets.map((w) => ({ ...w, title: w.title?.trim() || null })));
       toast(t('kpis.editor.saved'));
-      onDone(saved);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -90,9 +98,8 @@ export function KpiDashboardEditor({
   const reset = async () => {
     setBusy(true);
     try {
-      const saved = await api.resetKpiDashboard();
+      await onReset();
       toast(t('kpis.editor.resetDone'));
-      onDone(saved);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -103,8 +110,8 @@ export function KpiDashboardEditor({
   return (
     <Card className="mb-6 border-2 border-ink">
       <CardHeader>
-        <CardTitle>{t('kpis.editor.title')}</CardTitle>
-        <p className="text-sm text-ink-muted">{t('kpis.editor.help')}</p>
+        <CardTitle>{title ?? t('kpis.editor.title')}</CardTitle>
+        <p className="text-sm text-ink-muted">{help ?? t('kpis.editor.help')}</p>
       </CardHeader>
       <CardBody className="grid gap-4">
         {error ? <Callout tone="danger" role="alert">{error}</Callout> : null}
@@ -208,7 +215,7 @@ export function KpiDashboardEditor({
             {t('kpis.editor.reset')}
           </Button>
           <span className="flex gap-2">
-            <Button variant="outline" onClick={() => onDone(null)}>{t('kpis.editor.cancel')}</Button>
+            {onCancel ? <Button variant="outline" onClick={onCancel}>{t('kpis.editor.cancel')}</Button> : null}
             <Button disabled={busy || !widgets.length} onClick={() => void save()}>{busy ? t('common.saving') : t('kpis.editor.save')}</Button>
           </span>
         </div>
