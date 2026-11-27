@@ -28,6 +28,7 @@ import { MockExpenses } from './expenses-mock';
 import { MockRenewals } from './renewals-mock';
 import { CURRENT_TERMS_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockSubstitution, type MockUser } from './seed-data';
 import { MockReporting } from './reporting-mock';
+import { MockScoring } from './scoring-mock';
 
 const DB_KEY = 'cf_mock_db';
 const SESSION_KEY = 'cf_mock_session';
@@ -66,6 +67,14 @@ export class MockApiClient implements ApiClient {
   /** Claves de la API de reportes (Power BI). */
   private readonly reporting = new MockReporting({ me: (...roles) => this.me(...roles), persist: () => this.persist() });
 
+  /** Evaluación de conductores: eventos de manejo, multas y puntaje. */
+  private readonly scoring = new MockScoring({
+    me: (...roles) => this.me(...roles),
+    persist: () => this.persist(),
+    access: (db, user) => this.accessOf(db, user),
+    audit: (db, user, entry) => this.audit(db, user, entry),
+  });
+
   /** Renovaciones de documentos que suben los conductores (revisión técnica, gases…). */
   private readonly renewals = new MockRenewals({
     me: (...roles) => this.me(...roles),
@@ -80,8 +89,8 @@ export class MockApiClient implements ApiClient {
   private async load(): Promise<MockDb> {
     if (!this.db) {
       const stored = await kv.get<MockDb>(DB_KEY);
-      this.db = stored?.version === 9 ? stored : createSeedDb();
-      if (!stored || stored.version !== 9) await this.persist();
+      this.db = stored?.version === 10 ? stored : createSeedDb();
+      if (!stored || stored.version !== 10) await this.persist();
     }
     return this.db;
   }
@@ -1435,6 +1444,18 @@ export class MockApiClient implements ApiClient {
   getReporting: ApiClient['getReporting'] = () => this.reporting.overview();
   createApiKey: ApiClient['createApiKey'] = (input) => this.reporting.create(input);
   revokeApiKey: ApiClient['revokeApiKey'] = (id) => this.reporting.revoke(id);
+
+  // --- Evaluación de conductores ------------------------------------------------------------
+  getDriverScoring: ApiClient['getDriverScoring'] = (filter) => this.scoring.overview(filter);
+  getDriverScoringSettings: ApiClient['getDriverScoringSettings'] = () => this.scoring.settings();
+  updateDriverScoringSettings: ApiClient['updateDriverScoringSettings'] = (rules) => this.scoring.updateSettings(rules);
+  getDriverScore: ApiClient['getDriverScore'] = (id, filter) => this.scoring.driver(id, filter);
+  listDrivingEvents: ApiClient['listDrivingEvents'] = (filter) => this.scoring.events(filter);
+  updateDrivingEvent: ApiClient['updateDrivingEvent'] = (id, patch) => this.scoring.updateEvent(id, patch);
+  listFines: ApiClient['listFines'] = (filter) => this.scoring.fines(filter);
+  suggestFineDriver: ApiClient['suggestFineDriver'] = (vehicleId, at) => this.scoring.suggestDriver(vehicleId, at);
+  createFine: ApiClient['createFine'] = (input) => this.scoring.createFine(input);
+  updateFine: ApiClient['updateFine'] = (id, patch) => this.scoring.updateFine(id, patch);
 
   // --- Archivos y geo ------------------------------------------------------------------------------
   uploadFile: ApiClient['uploadFile'] = async (file, kind) => {

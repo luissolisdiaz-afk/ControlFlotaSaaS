@@ -1,9 +1,9 @@
-# ControlFlota: instalación completa con Docker Compose (Raspberry Pi 4 o VPS).
+# ControlFlota: instalación completa con Docker Compose en Ubuntu Server (amd64 o arm64).
 # Uso:  cd deploy && ./preparar.sh && docker compose up -d --build
-# Guía: docs/instalacion/raspberry-pi.md
+# Guía: docs/instalacion/ubuntu-server.md
 #
-# Límites de memoria pensados para una Raspberry Pi 4 de 4 GB (~1,2 GB en total en
-# funcionamiento). En un servidor con más RAM se pueden subir en deploy/.env.
+# Límites de memoria pensados para un equipo de 4 GB, como una Raspberry Pi 4 (~1,2 GB en
+# total en funcionamiento). En un servidor con más RAM se pueden subir en deploy/.env.
 name: controlflota
 
 services:

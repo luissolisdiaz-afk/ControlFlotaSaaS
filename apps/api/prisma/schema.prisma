@@ -324,6 +324,55 @@ enum ExpenseReviewStatus {
 // Tenant (Empresa)
 // -----------------------------------------------------------------------------
 
+enum DrivingEventType {
+  SPEEDING
+  HARSH_BRAKING
+  HARSH_ACCELERATION
+  HARSH_CORNERING
+
+  @@map("driving_event_type")
+}
+
+enum DrivingEventSource {
+  GPS_SPEED // Calculado por ControlFlota con la velocidad de las posiciones
+  PROVIDER_ALARM // Alarma que informa la plataforma GPS (Traccar, webhook…)
+
+  @@map("driving_event_source")
+}
+
+// Clasificación de la Ley de Tránsito (Ley 18.290).
+enum TrafficFineSeverity {
+  GRAVISIMA
+  GRAVE
+  MENOS_GRAVE
+  LEVE
+
+  @@map("traffic_fine_severity")
+}
+
+enum TrafficFineCategory {
+  SPEEDING
+  RED_LIGHT
+  PHONE
+  SEATBELT
+  ALCOHOL
+  PARKING
+  TOLL
+  DOCUMENTS
+  OTHER
+
+  @@map("traffic_fine_category")
+}
+
+enum TrafficFineStatus {
+  PENDING
+  PAID
+  APPEALED
+  ANNULLED // No cuenta para el puntaje
+
+  @@map("traffic_fine_status")
+}
+
 model Tenant {
   id          String       @id @default(uuid(7)) @db.Uuid
   name        String       @db.VarChar(160)
@@ -397,6 +446,8 @@ model Tenant {
   documentRenewals     VehicleDocumentRenewal[]
   substitutions        SupervisorSubstitution[]
   auditLogs            AuditLog[]
+  drivingEvents        DrivingEvent[]
+  trafficFines         TrafficFine[]
   planRef              Plan                     @relation(fields: [plan], references: [code], onDelete: Restrict, onUpdate: Cascade)
   cancelRequestedBy    User?                    @relation("TenantCancelRequestedBy", fields: [cancelRequestedById], references: [id], onDelete: SetNull)
   apiKeys              ApiKey[]
@@ -473,6 +524,10 @@ model User {
   auditLogs                    AuditLog[]
   apiKeysCreated               ApiKey[]                   @relation("ApiKeyCreatedBy")
   apiKeysRevoked               ApiKey[]                   @relation("ApiKeyRevokedBy")
+  drivingEvents                DrivingEvent[]             @relation("DrivingEventDriver")
+  drivingEventsDismissed       DrivingEvent[]             @relation("DrivingEventDismissedBy")
+  trafficFines                 TrafficFine[]              @relation("TrafficFineDriver")
+  trafficFinesCreated          TrafficFine[]              @relation("TrafficFineCreatedBy")
 
   // Destino de las FK compuestas (id, tenant_id) desde tablas del tenant.
   @@unique([id, tenantId])
@@ -552,6 +607,8 @@ model Vehicle {
   telemetryReadings TelemetryReading[]
   expenseInvoices   ExpenseInvoice[]
   documentRenewals  VehicleDocumentRenewal[]
+  drivingEvents     DrivingEvent[]
+  trafficFines      TrafficFine[]
 
   @@unique([id, tenantId])
   @@unique([tenantId, identifier])
@@ -778,6 +835,7 @@ model Trip {
   preTripSubmission  ChecklistSubmission  @relation("TripPreChecklist", fields: [preTripSubmissionId, tenantId], references: [id, tenantId], onDelete: Restrict)
   postTripSubmission ChecklistSubmission? @relation("TripPostChecklist", fields: [postTripSubmissionId, tenantId], references: [id, tenantId], onDelete: Restrict)
   maintenanceAlerts  MaintenanceAlert[]
+  drivingEvents      DrivingEvent[]
 
   @@unique([id, tenantId])
   @@unique([preTripSubmissionId, tenantId]) // Un checklist abre como máximo una ruta
@@ -1341,4 +1399,82 @@ model ApiKey {
 
   @@index([tenantId, revokedAt])
   @@map("api_keys")
+}
+
+// -----------------------------------------------------------------------------
+// Evaluación de conductores (función premium "driver_scoring" del plan)
+// -----------------------------------------------------------------------------
+
+// Episodio de manejo riesgoso detectado al recibir posiciones GPS. Se atribuye al conductor
+// de la ruta en curso (o al único conductor asignado al vehículo). Un exceso de velocidad
+// agrupa lecturas consecutivas sobre el límite: guarda la máxima y el límite vigente, y la
+// gravedad se calcula al evaluar (src/driver-scoring/scoring.ts). Nunca se borra: el
+// supervisor puede descartarlo con motivo (p. ej. emergencia) y deja de contar.
+model DrivingEvent {
+  id          String             @id @default(uuid(7)) @db.Uuid
+  tenantId    String             @map("tenant_id") @db.Uuid
+  vehicleId   String             @map("vehicle_id") @db.Uuid
+  driverId    String?            @map("driver_id") @db.Uuid
+  tripId      String?            @map("trip_id") @db.Uuid
+  type        DrivingEventType
+  source      DrivingEventSource
+  startedAt   DateTime           @map("started_at") @db.Timestamptz(3)
+  endedAt     DateTime           @map("ended_at") @db.Timestamptz(3)
+  latitude    Float
+  longitude   Float
+  maxSpeedKph Float?             @map("max_speed_kph")
+  limitKph    Int?               @map("limit_kph") @db.SmallInt
+  readings    Int                @default(1)
+
+  dismissedAt   DateTime? @map("dismissed_at") @db.Timestamptz(3)
+  dismissedById String?   @map("dismissed_by_id") @db.Uuid
+  dismissReason String?   @map("dismiss_reason") @db.VarChar(300)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant      Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vehicle     Vehicle @relation(fields: [vehicleId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  driver      User?   @relation("DrivingEventDriver", fields: [driverId, tenantId], references: [id, tenantId], onDelete: NoAction)
+  trip        Trip?   @relation(fields: [tripId, tenantId], references: [id, tenantId], onDelete: NoAction)
+  dismissedBy User?   @relation("DrivingEventDismissedBy", fields: [dismissedById], references: [id], onDelete: SetNull)
+
+  @@unique([vehicleId, type, startedAt]) // Idempotencia ante reenvíos del proveedor
+  @@index([tenantId, driverId, startedAt(sort: Desc)])
+  @@index([tenantId, startedAt(sort: Desc)])
+  @@map("driving_events")
+}
+
+// Multa de tránsito (parte, fotorradar, TAG…). La registra el Admin o un supervisor con el
+// vehículo en su alcance; si no indica conductor, se atribuye al de la ruta de ese momento.
+model TrafficFine {
+  id                 String              @id @default(uuid(7)) @db.Uuid
+  tenantId           String              @map("tenant_id") @db.Uuid
+  vehicleId          String              @map("vehicle_id") @db.Uuid
+  driverId           String?             @map("driver_id") @db.Uuid
+  occurredAt         DateTime            @map("occurred_at") @db.Timestamptz(3)
+  category           TrafficFineCategory
+  severity           TrafficFineSeverity
+  status             TrafficFineStatus   @default(PENDING)
+  ticketNumber       String?             @map("ticket_number") @db.VarChar(60) // Rol / folio
+  authority          String?             @db.VarChar(120) // Juzgado de Policía Local, municipalidad…
+  location           String?             @db.VarChar(200)
+  amount             Decimal?            @db.Decimal(12, 2)
+  currency           String              @default("CLP") @db.Char(3)
+  description        String?             @db.VarChar(500)
+  // true si el conductor lo propuso el sistema (ruta en curso) y nadie lo cambió.
+  driverAutoAssigned Boolean             @default(false) @map("driver_auto_assigned")
+  createdById        String              @map("created_by_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vehicle   Vehicle @relation(fields: [vehicleId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  driver    User?   @relation("TrafficFineDriver", fields: [driverId, tenantId], references: [id, tenantId], onDelete: NoAction)
+  createdBy User    @relation("TrafficFineCreatedBy", fields: [createdById, tenantId], references: [id, tenantId], onDelete: NoAction)
+
+  @@index([tenantId, driverId, occurredAt(sort: Desc)])
+  @@index([tenantId, occurredAt(sort: Desc)])
+  @@map("traffic_fines")
 }

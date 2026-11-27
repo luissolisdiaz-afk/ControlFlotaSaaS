@@ -2,6 +2,7 @@
 import { expensesEs } from './expenses';
 import { documentsEs } from './documents';
 import { reportingEs } from './reporting';
+import { scoringEs } from './scoring';
 import { extraEs } from './extra';
 import { vacationsEs } from './vacations';
 
@@ -11,6 +12,7 @@ const es = {
   ...documentsEs,
   ...vacationsEs,
   ...reportingEs,
+  ...scoringEs,
   common: {
     appName: 'ControlFlota',
     save: 'Guardar',
@@ -143,6 +145,7 @@ const es = {
       'users.write': 'Editar datos de sus conductores',
       'templates.write': 'Editar plantillas',
       'documents.review': 'Revisar y aprobar documentos renovados',
+      'drivers.scoring': 'Ver la evaluación de conductores y registrar multas',
     },
     legalDoc: {
       TERMS_OF_SERVICE: 'Términos y Condiciones',

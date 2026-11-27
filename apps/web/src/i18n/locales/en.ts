@@ -2,6 +2,7 @@ import type { Messages } from './es';
 import { expensesEn } from './expenses';
 import { documentsEn } from './documents';
 import { reportingEn } from './reporting';
+import { scoringEn } from './scoring';
 import { extraEn } from './extra';
 import { vacationsEn } from './vacations';
 
@@ -11,6 +12,7 @@ const en: Messages = {
   ...documentsEn,
   ...vacationsEn,
   ...reportingEn,
+  ...scoringEn,
   common: {
     appName: 'ControlFlota',
     save: 'Save',
@@ -120,6 +122,7 @@ const en: Messages = {
       'users.write': "Edit their drivers' details",
       'templates.write': 'Edit templates',
       'documents.review': 'Review and approve renewed documents',
+      'drivers.scoring': 'View driver scoring and record traffic fines',
     },
     legalDoc: {
       TERMS_OF_SERVICE: 'Terms and Conditions',

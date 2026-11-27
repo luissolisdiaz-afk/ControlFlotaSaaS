@@ -9,6 +9,7 @@ import { optionalText, parse } from '../common/zod';
 import { verifyWebhookToken } from './credentials';
 import { AlertNotifier } from '../alerts/alert-notifier.service';
 import { AlertsModule } from '../alerts/alerts.controller';
+import { DriverScoringModule } from '../driver-scoring/driver-scoring.controller';
 import { PrismaService } from '../prisma/prisma.service';
 import { GpsService } from './gps.service';
 import { MovementMonitor } from './movement-monitor.service';
@@ -115,7 +116,7 @@ export class GpsWebhookController {
 }
 
 @Module({
-  imports: [AlertsModule],
+  imports: [AlertsModule, DriverScoringModule],
   controllers: [GpsController, VehicleGpsLinkController, GpsWebhookController],
   providers: [GpsService, { provide: MovementMonitor, useFactory: (prisma: PrismaService, notifier: AlertNotifier) => new MovementMonitor(prisma, notifier), inject: [PrismaService, AlertNotifier] }],
   exports: [GpsService],

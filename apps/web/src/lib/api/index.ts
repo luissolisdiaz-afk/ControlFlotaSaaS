@@ -7,6 +7,7 @@ export * from './types';
 export * from './expense-types';
 export * from './renewal-types';
 export * from './reporting-types';
+export * from './scoring-types';
 
 /**
  * Cliente único de la app. VITE_DATA_SOURCE=http usa la API real (VITE_API_URL);

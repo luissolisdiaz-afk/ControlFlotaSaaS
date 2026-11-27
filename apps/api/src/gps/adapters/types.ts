@@ -25,7 +25,38 @@ export interface GpsPosition {
   headingDeg?: number | null;
   odometerKm?: number | null;
   ignitionOn?: boolean | null;
+  /** Alarmas de manejo que informa la plataforma en esta posición (evaluación de conductores). */
+  alarms?: DrivingAlarm[];
   raw?: unknown;
+}
+
+export type DrivingAlarm = 'SPEEDING' | 'HARSH_BRAKING' | 'HARSH_ACCELERATION' | 'HARSH_CORNERING';
+
+/** Nombres de alarma de Traccar y equivalentes habituales → alarma de manejo. */
+const ALARM_NAMES: Record<string, DrivingAlarm> = {
+  overspeed: 'SPEEDING',
+  speeding: 'SPEEDING',
+  hardbraking: 'HARSH_BRAKING',
+  harshbraking: 'HARSH_BRAKING',
+  braking: 'HARSH_BRAKING',
+  hardacceleration: 'HARSH_ACCELERATION',
+  harshacceleration: 'HARSH_ACCELERATION',
+  acceleration: 'HARSH_ACCELERATION',
+  hardcornering: 'HARSH_CORNERING',
+  harshcornering: 'HARSH_CORNERING',
+  cornering: 'HARSH_CORNERING',
+};
+
+/** Lee alarmas como "hardBraking", "HARSH_BRAKING" o "overspeed,hardCornering" (Traccar las separa con coma). */
+export function parseAlarms(value: unknown): DrivingAlarm[] {
+  const list = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [];
+  const out = new Set<DrivingAlarm>();
+  for (const v of list) {
+    if (typeof v !== 'string') continue;
+    const a = ALARM_NAMES[v.trim().toLowerCase().replace(/[^a-z]/g, '')];
+    if (a) out.add(a);
+  }
+  return [...out];
 }
 
 /**

@@ -17,6 +17,7 @@ import bcrypt from 'bcryptjs';
 import { SEED_IDS } from '../prisma/seed/ids';
 import { buildDemoInvoicePdf, buildSimplePdf } from '../src/expenses/simple-pdf';
 import { documentRulesOf, regimeFor, suggestDueDate } from '../src/documents/prt-rules';
+import { computeDriverScore, DEFAULT_DRIVER_SCORING_RULES } from '../src/driver-scoring/scoring';
 import { MovementMonitor } from '../src/gps/movement-monitor.service';
 import type { MailMessage, MailService } from '../src/mail/mail.service';
 import { DataRetentionService } from '../src/tenant/data-retention.service';
@@ -1372,8 +1373,209 @@ describe('API de reportes para Power BI (OData)', () => {
       assert.equal(res.body.code, 'feature_not_in_plan');
       assert.equal((await api('GET', '/tenant/reporting', { token: admin })).body.enabled, false);
     } finally {
-      await prisma.plan.update({ where: { code: 'professional' }, data: { features: ['powerbi'] } });
+      await prisma.plan.update({ where: { code: 'professional' }, data: { features: ['powerbi', 'driver_scoring'] } });
       await api('DELETE', `/tenant/reporting/keys/${created.body.key.id}`, { token: admin });
+    }
+  });
+});
+
+describe('evaluación de conductores (puntaje 1-100)', () => {
+  let admin: string;
+  let worker: string;
+  let webhookUrl: string;
+  let tripId: string;
+  let tripStart: number;
+  const IMEI = 'IMEI-SCORING-NAVARA';
+
+  const post = (positions: unknown[]) => fetch(webhookUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ positions }) });
+  const rowOf = async (token: string, driverId = SEED_IDS.users.worker1) => {
+    const res = await api('GET', '/driver-scoring', { token });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    return { res, row: res.body.drivers?.find((d: any) => d.driverId === driverId) };
+  };
+
+  before(async () => {
+    admin = (await login('admin@transportes-andinos.example')).accessToken;
+    worker = (await login('conductor1@transportes-andinos.example')).accessToken;
+    await prisma.drivingEvent.deleteMany({ where: { tenantId: SEED_IDS.tenant } });
+    await prisma.trafficFine.deleteMany({ where: { tenantId: SEED_IDS.tenant } });
+    await prisma.tenant.update({ where: { id: SEED_IDS.tenant }, data: { settings: { ...((await prisma.tenant.findUniqueOrThrow({ where: { id: SEED_IDS.tenant } })).settings as object), driverScoring: undefined } } });
+    await prisma.trip.updateMany({ where: { OR: [{ driverId: SEED_IDS.users.worker1 }, { vehicleId: SEED_IDS.vehicles.navara }], status: 'IN_PROGRESS' }, data: { status: 'CANCELLED', endedAt: new Date() } });
+    await prisma.maintenanceAlert.updateMany({ where: { vehicleId: SEED_IDS.vehicles.navara, status: { notIn: ['RESOLVED', 'DISMISSED'] } }, data: { status: 'DISMISSED', resolvedAt: new Date() } });
+    await prisma.vehicle.update({ where: { id: SEED_IDS.vehicles.navara }, data: { status: 'OPERATIONAL' } });
+    const integration = await api('POST', '/integrations/gps', { token: admin, body: { provider: 'GENERIC_WEBHOOK', name: 'Evaluación e2e' } });
+    assert.equal(integration.status, 201);
+    webhookUrl = integration.body.webhookUrl;
+    assert.equal((await api('PUT', `/vehicles/${SEED_IDS.vehicles.navara}/gps-link`, { token: admin, body: { integrationId: integration.body.id, externalId: IMEI } })).status, 204);
+  });
+
+  it('detecta excesos de velocidad y frenadas bruscas desde el GPS, sin duplicar reenvíos', async () => {
+    const navara = await prisma.vehicle.findUniqueOrThrow({ where: { id: SEED_IDS.vehicles.navara } });
+    const odo = navara.currentOdometerKm + 5;
+    const opened = await api('POST', '/checklist-submissions', {
+      token: worker,
+      body: {
+        clientSubmissionId: randomUUID(),
+        templateId: SEED_IDS.templates.tenantLightVehicle,
+        templateVersion: 1,
+        vehicleId: navara.id,
+        kind: 'PRE_TRIP',
+        answers: await passingAnswers(worker, odo),
+        start: geo(10),
+        end: geo(2),
+        capturedOffline: false,
+        deviceInfo: { platform: 'test', appVersion: '1.0.0' },
+      },
+    });
+    assert.equal(opened.status, 200, JSON.stringify(opened.body));
+    tripId = opened.body.trip.id;
+    // La ruta empezó hace 10 minutos (las posiciones de abajo ya ocurrieron).
+    tripStart = Date.now() - 10 * 60_000;
+    await prisma.trip.update({ where: { id: tripId }, data: { startedAt: new Date(tripStart) } });
+    const at = (s: number) => new Date(tripStart + s * 1000).toISOString();
+    // Camioneta: límite 100 km/h + 5 de tolerancia. Tres lecturas seguidas sobre 105 = un episodio (máx. 125: grave).
+    const batch = [
+      { imei: IMEI, latitude: -33.40, longitude: -70.60, timestamp: at(30), speedKph: 112 },
+      { imei: IMEI, latitude: -33.41, longitude: -70.61, timestamp: at(90), speedKph: 125 },
+      { imei: IMEI, latitude: -33.42, longitude: -70.62, timestamp: at(150), speedKph: 108 },
+      { imei: IMEI, latitude: -33.43, longitude: -70.63, timestamp: at(210), speedKph: 60, alarm: 'hardBraking' },
+    ];
+    assert.equal((await post(batch)).status, 200);
+    assert.equal((await post(batch)).status, 200); // reenvío del proveedor
+    // El episodio continúa en el lote siguiente si vuelve a acelerar enseguida… pero aquí hubo una lectura normal: episodio nuevo.
+    assert.equal((await post([{ imei: IMEI, latitude: -33.44, longitude: -70.64, timestamp: at(240), speedKph: 104 }])).status, 200);
+
+    const events = await prisma.drivingEvent.findMany({ where: { vehicleId: navara.id }, orderBy: { startedAt: 'asc' } });
+    assert.deepEqual(events.map((e) => e.type), ['SPEEDING', 'HARSH_BRAKING']);
+    assert.equal(events[0]!.maxSpeedKph, 125);
+    assert.equal(events[0]!.limitKph, 100);
+    assert.equal(events[0]!.readings, 3);
+    assert.ok(events.every((e) => e.driverId === SEED_IDS.users.worker1 && e.tripId === tripId), 'atribuidos al conductor de la ruta');
+
+    const ended = await api('POST', `/trips/${tripId}/end`, { token: worker, body: { odometerKm: odo + 150, end: geo(0) } });
+    assert.equal(ended.status, 200, JSON.stringify(ended.body));
+  });
+
+  it('el ranking calcula el puntaje con los pesos de la empresa y explica cada factor', async () => {
+    const { res, row } = await rowOf(admin);
+    assert.equal(res.body.enabled, true);
+    assert.ok(row.gpsKm >= 150, `km con GPS: ${row.gpsKm}`);
+    assert.equal(row.factors.speeding.count, 1);
+    assert.equal(row.speedingByLevel.SEVERE, 1);
+    assert.equal(row.factors.harsh.count, 1);
+    assert.equal(row.maxSpeedKph, 125);
+    const expected = computeDriverScore({ gpsKm: row.gpsKm, totalKm: row.totalKm, speeding: [{ maxSpeedKph: 125, limitKph: 100 }], harshCount: 1, fines: [] }, DEFAULT_DRIVER_SCORING_RULES);
+    assert.equal(row.score, expected.score);
+    assert.ok(row.score < 100 && row.score >= 1);
+    // El otro conductor no manejó con GPS en el período: sin puntaje, al final de la lista.
+    const other = res.body.drivers.find((d: any) => d.driverId === SEED_IDS.users.worker2);
+    assert.equal(other.score, null);
+    assert.equal(other.reason, 'insufficient_km');
+    assert.equal(res.body.drivers.at(-1).score, null);
+
+    const detail = await api('GET', `/driver-scoring/drivers/${SEED_IDS.users.worker1}`, { token: admin });
+    assert.equal(detail.status, 200, JSON.stringify(detail.body));
+    assert.equal(detail.body.score.score, row.score);
+    assert.equal(detail.body.trend.length, 6);
+    assert.equal(detail.body.events[0].type, 'HARSH_BRAKING');
+    assert.equal(detail.body.events[1].level, 'SEVERE');
+  });
+
+  it('una multa sin conductor se atribuye al de la ruta de ese momento y baja el puntaje', async () => {
+    const before = (await rowOf(admin)).row.score;
+    const occurredAt = new Date(tripStart + 60_000).toISOString();
+    const suggestion = await api('GET', `/driver-scoring/fines/suggest-driver?vehicleId=${SEED_IDS.vehicles.navara}&at=${encodeURIComponent(occurredAt)}`, { token: admin });
+    assert.equal(suggestion.status, 200, JSON.stringify(suggestion.body));
+    assert.deepEqual([suggestion.body.driverId, suggestion.body.source], [SEED_IDS.users.worker1, 'trip']);
+
+    const fine = await api('POST', '/driver-scoring/fines', {
+      token: admin,
+      body: { vehicleId: SEED_IDS.vehicles.navara, occurredAt, category: 'SPEEDING', severity: 'GRAVE', ticketNumber: 'ROL-1234-2026', authority: 'JPL de Santiago', amount: 105000 },
+    });
+    assert.equal(fine.status, 201, JSON.stringify(fine.body));
+    assert.equal(fine.body.driverId, SEED_IDS.users.worker1);
+    assert.equal(fine.body.driverAutoAssigned, true);
+    assert.equal(fine.body.amount, 105000);
+    const after = (await rowOf(admin)).row;
+    assert.equal(after.factors.fines.score, 75);
+    assert.ok(after.score < before);
+
+    // Anulada (p. ej. la ganó en el juzgado) deja de contar.
+    const annulled = await api('PATCH', `/driver-scoring/fines/${fine.body.id}`, { token: admin, body: { status: 'ANNULLED' } });
+    assert.equal(annulled.status, 200);
+    assert.equal((await rowOf(admin)).row.score, before);
+    await api('PATCH', `/driver-scoring/fines/${fine.body.id}`, { token: admin, body: { status: 'PENDING' } });
+    assert.equal((await api('POST', '/driver-scoring/fines', { token: admin, body: { vehicleId: SEED_IDS.vehicles.navara, occurredAt: new Date(Date.now() + 86_400_000).toISOString(), category: 'OTHER', severity: 'LEVE' } })).body.code, 'fine_in_future');
+  });
+
+  it('un evento descartado con motivo deja de contar y queda auditado', async () => {
+    const speeding = await prisma.drivingEvent.findFirstOrThrow({ where: { vehicleId: SEED_IDS.vehicles.navara, type: 'SPEEDING' } });
+    const noReason = await api('PATCH', `/driver-scoring/events/${speeding.id}`, { token: admin, body: { dismissed: true } });
+    assert.equal(noReason.status, 422);
+    assert.equal(noReason.body.code, 'dismiss_reason_required');
+    const ok = await api('PATCH', `/driver-scoring/events/${speeding.id}`, { token: admin, body: { dismissed: true, reason: 'Traslado de un herido a urgencias' } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.ok(ok.body.dismissedAt);
+    assert.equal((await rowOf(admin)).row.factors.speeding.count, 0);
+    const logs = await api('GET', `/audit-logs?entityType=driving_event&entityId=${speeding.id}`, { token: admin });
+    assert.ok(logs.body.some((l: any) => l.action === 'driving_event.dismissed'));
+    assert.equal((await api('PATCH', `/driver-scoring/events/${speeding.id}`, { token: admin, body: { dismissed: false } })).status, 200);
+    assert.equal((await rowOf(admin)).row.factors.speeding.count, 1);
+  });
+
+  it('el Admin ajusta los pesos; la configuración se valida', async () => {
+    const current = await api('GET', '/driver-scoring/settings', { token: admin });
+    assert.deepEqual(current.body.rules, DEFAULT_DRIVER_SCORING_RULES);
+    const onlyFines = { ...DEFAULT_DRIVER_SCORING_RULES, weights: { speeding: 0, harsh: 0, fines: 100 } };
+    const put = await api('PUT', '/driver-scoring/settings', { token: admin, body: onlyFines });
+    assert.equal(put.status, 200, JSON.stringify(put.body));
+    const row = (await rowOf(admin)).row;
+    assert.equal(row.score, 75); // solo la multa grave
+    assert.equal(row.factors.speeding.score, null);
+    // El otro conductor, sin km pero sin multas, ahora sí tiene puntaje.
+    assert.equal((await rowOf(admin, SEED_IDS.users.worker2)).row.score, 100);
+
+    const zero = await api('PUT', '/driver-scoring/settings', { token: admin, body: { ...DEFAULT_DRIVER_SCORING_RULES, weights: { speeding: 0, harsh: 0, fines: 0 } } });
+    assert.equal(zero.status, 422);
+    assert.equal(zero.body.code, 'weights_all_zero');
+    const sub = (await login('supervisor@transportes-andinos.example')).accessToken;
+    assert.equal((await api('PUT', '/driver-scoring/settings', { token: sub, body: DEFAULT_DRIVER_SCORING_RULES })).status, 403);
+    assert.equal((await api('PUT', '/driver-scoring/settings', { token: admin, body: DEFAULT_DRIVER_SCORING_RULES })).status, 200);
+  });
+
+  it('el supervisor necesita el permiso y solo ve a los conductores de su alcance', async () => {
+    const sub = (await login('supervisor@transportes-andinos.example')).accessToken;
+    const saved = await prisma.user.findUniqueOrThrow({ where: { id: SEED_IDS.users.subadmin }, select: { permissions: true, driverScope: true, vehicleScope: true } });
+    try {
+      await prisma.user.update({ where: { id: SEED_IDS.users.subadmin }, data: { permissions: ['dashboard.view'], driverScope: Prisma.DbNull, vehicleScope: Prisma.DbNull } });
+      assert.equal((await api('GET', '/driver-scoring', { token: sub })).status, 403);
+      await prisma.user.update({ where: { id: SEED_IDS.users.subadmin }, data: { permissions: ['drivers.scoring'], driverScope: [SEED_IDS.users.worker2] } });
+      const list = await api('GET', '/driver-scoring', { token: sub });
+      assert.equal(list.status, 200);
+      assert.deepEqual(list.body.drivers.map((d: any) => d.driverId), [SEED_IDS.users.worker2]);
+      assert.equal((await api('GET', `/driver-scoring/drivers/${SEED_IDS.users.worker1}`, { token: sub })).status, 404);
+      const fines = await api('GET', '/driver-scoring/fines', { token: sub });
+      assert.equal(fines.body.length, 0);
+      const outOfScope = await api('POST', '/driver-scoring/fines', { token: sub, body: { vehicleId: SEED_IDS.vehicles.navara, driverId: SEED_IDS.users.worker1, occurredAt: new Date().toISOString(), category: 'PARKING', severity: 'LEVE' } });
+      assert.equal(outOfScope.status, 403);
+    } finally {
+      await prisma.user.update({ where: { id: SEED_IDS.users.subadmin }, data: { permissions: saved.permissions ?? Prisma.DbNull, driverScope: saved.driverScope ?? Prisma.DbNull, vehicleScope: saved.vehicleScope ?? Prisma.DbNull } });
+    }
+  });
+
+  it('sin la función en el plan no hay datos ni detección', async () => {
+    const plan = await prisma.plan.findUniqueOrThrow({ where: { code: 'professional' } });
+    await prisma.plan.update({ where: { code: 'professional' }, data: { features: plan.features.filter((f) => f !== 'driver_scoring') } });
+    try {
+      const res = await api('GET', '/driver-scoring', { token: admin });
+      assert.equal(res.status, 200);
+      assert.equal(res.body.enabled, false);
+      assert.equal(res.body.drivers, undefined);
+      const fine = await api('GET', '/driver-scoring/fines', { token: admin });
+      assert.equal(fine.status, 403);
+      assert.equal(fine.body.code, 'feature_not_in_plan');
+    } finally {
+      await prisma.plan.update({ where: { code: 'professional' }, data: { features: plan.features } });
     }
   });
 });

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Crea deploy/.env con secretos aleatorios y la dirección de este equipo.
+# Crea deploy/.env con secretos aleatorios y la dirección de este servidor Ubuntu.
 #   ./preparar.sh                       -> usa la IP local (https://<ip>, certificado propio)
 #   ./preparar.sh flota.midominio.cl    -> usa ese dominio con Let's Encrypt
 set -euo pipefail
@@ -10,6 +10,7 @@ if [ -f .env ]; then
   exit 0
 fi
 command -v openssl >/dev/null || { echo "Falta openssl: sudo apt install -y openssl"; exit 1; }
+command -v docker >/dev/null || echo "Aviso: falta Docker (ver paso 3 de docs/instalacion/ubuntu-server.md)."
 
 rand() { openssl rand -base64 48 | tr -d '\n/+=' | cut -c1-48; }
 
