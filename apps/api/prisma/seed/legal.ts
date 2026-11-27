@@ -21,7 +21,8 @@ const LEGAL_DIR = join(__dirname, '..', '..', '..', '..', 'docs', 'legal');
 const DOCUMENTS = [
   { id: SEED_IDS.legal.terms, type: LegalDocumentType.TERMS_OF_SERVICE, version: '2026-11-25', file: 'versiones/terminos-y-condiciones.2026-11-25.md', title: 'Términos y Condiciones', url: '/legal/terminos' },
   { id: SEED_IDS.legal.termsV2, type: LegalDocumentType.TERMS_OF_SERVICE, version: '2026-11-27', file: 'terminos-y-condiciones.md', title: 'Términos y Condiciones', url: '/legal/terminos' },
-  { id: SEED_IDS.legal.privacy, type: LegalDocumentType.PRIVACY_POLICY, version: '2026-11-25', file: 'politica-de-privacidad.md', title: 'Política de Privacidad', url: '/legal/privacidad' },
+  { id: SEED_IDS.legal.privacy, type: LegalDocumentType.PRIVACY_POLICY, version: '2026-11-25', file: 'versiones/politica-de-privacidad.2026-11-25.md', title: 'Política de Privacidad', url: '/legal/privacidad' },
+  { id: SEED_IDS.legal.privacyV2, type: LegalDocumentType.PRIVACY_POLICY, version: '2026-11-27', file: 'politica-de-privacidad.md', title: 'Política de Privacidad', url: '/legal/privacidad' },
   { id: SEED_IDS.legal.cookies, type: LegalDocumentType.COOKIE_POLICY, version: '2026-11-25', file: 'politica-de-cookies.md', title: 'Política de Cookies', url: '/legal/cookies' },
 ] as const;
 

@@ -29,7 +29,7 @@ import type {
 
 export const MOCK_PASSWORD = 'Demo1234!';
 export const CURRENT_LEGAL_VERSION = '2026-11-25';
-/** Términos 2026-11-27: conservación de 6 meses al cancelar o suspender. */
+/** Términos y Privacidad 2026-11-27: conservación de 6 meses al cancelar o suspender. */
 export const CURRENT_TERMS_VERSION = '2026-11-27';
 
 export interface MockUser extends User {

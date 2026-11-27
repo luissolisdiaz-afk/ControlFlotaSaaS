@@ -1,6 +1,6 @@
 # Política de Privacidad de ControlFlota
 
-**Versión:** 2026-11-25 · **Vigente desde:** [FECHA DE LANZAMIENTO]
+**Versión:** 2026-11-27 · **Vigente desde:** [FECHA DE LANZAMIENTO]
 
 > ⚠️ **Borrador para revisión legal.** Este texto fue preparado como base técnica y debe
 > ser revisado por un abogado antes de publicarse. Los campos entre corchetes
@@ -123,10 +123,15 @@ se transfieren allí. Protegemos esas transferencias con:
 
 ## 7. Cuánto tiempo los conservamos
 
-Conservamos los datos mientras el Cliente mantenga su contrato y, después, solo el
-tiempo necesario para cumplir obligaciones legales o defender reclamaciones. Al
-cancelar un plan, el Cliente puede exportar sus datos durante **[30] días**; luego los
-eliminamos de la plataforma, y de los respaldos cuando estos rotan.
+Conservamos los datos mientras el Cliente mantenga su contrato. Después de la fecha
+efectiva de cancelación, o si la cuenta se suspende por falta de pago, los conservamos
+durante **6 meses**. Al inicio de ese plazo enviamos al administrador un enlace para
+descargar toda su información (planillas, datos y archivos), válido hasta el final del
+plazo. Si el Cliente vuelve a contratar antes, no se borra nada. Cumplido el plazo,
+eliminamos de forma definitiva los datos y archivos de la plataforma, y de los
+respaldos cuando estos rotan, salvo los que la ley nos obliga a conservar (facturación
+del servicio y registro de aceptación de los Términos y de esta Política). Es el mismo
+plazo de la sección 8 de los [Términos y Condiciones](terminos-y-condiciones.md).
 
 [PLAZOS CONCRETOS POR CATEGORÍA: pendientes de definir antes del lanzamiento.]
 
