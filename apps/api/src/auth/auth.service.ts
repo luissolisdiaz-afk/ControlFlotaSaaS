@@ -55,6 +55,7 @@ export class AuthService {
         permissions: [...access.permissions],
         vehicleScope: access.vehicleScope,
         driverScope: access.driverScope,
+        groupScope: access.groupScope,
         coveringFor: access.coveringFor,
       },
     };

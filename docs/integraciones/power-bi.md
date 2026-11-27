@@ -18,6 +18,7 @@ aplican en nuestro servidor (actualización incremental).
    Excel → Datos → Obtener datos → Desde otras fuentes → Desde fuente OData.
 3. URL: `https://<tu-api>/api/v1/odata`. Autenticación **Básica**: usuario y contraseña de la clave.
 4. Marca las tablas y relaciónalas por los campos `…Id` (por ejemplo `Gastos.VehiculoId → Vehiculos.Id`,
+   `Gastos.GrupoId → Grupos.Id` para el gasto por cliente final,
    `Rutas.ConductorId → Personas.Id`).
 
 En Power BI Service (actualización programada) se usan las mismas credenciales Básicas.
@@ -26,13 +27,14 @@ En Power BI Service (actualización programada) se usan las mismas credenciales 
 
 | Tabla | Contenido | Fecha para actualización incremental |
 |---|---|---|
-| Vehiculos | Flota, estado, kilometraje, última posición GPS | Actualizado |
+| Vehiculos | Flota, estado, grupo / cliente final y número de móvil, kilometraje, última posición GPS | Actualizado |
+| Grupos | Clientes finales (B2B) o zonas a los que se asignan vehículos | Actualizado |
 | Personas | Conductores, supervisores y admins con **Rut** (cruce con remuneraciones) | Actualizado |
 | Asignaciones | Conductor de cada vehículo, desde/hasta | AsignadoEl |
 | Checklists | Un registro por checklist: resultado, km, combustible, ubicación | Completado |
 | Rutas | Viajes con duración y km recorridos | Inicio |
 | Alertas | Fallas, incidencias, vencimientos y GPS con horas de resolución | Actualizado |
-| Gastos | Facturas: neto, exento, IVA, otros impuestos, total; columnas `…ConSigno` restan notas de crédito | Actualizado |
+| Gastos | Facturas: neto, exento, IVA, otros impuestos, total, y `GrupoId` del cliente final al que se imputa; columnas `…ConSigno` restan notas de crédito | Actualizado |
 | DocumentosVehiculo | Permiso de circulación, SOAP, revisión técnica… con vencimiento | Actualizado |
 | LecturasGps | Posiciones GPS (tabla grande: filtra por fecha) | Registrado |
 

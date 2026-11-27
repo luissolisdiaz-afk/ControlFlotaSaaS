@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, type InspectionRegime, type VehicleDocumentType, type VehicleStatus, type VehicleType } from '@prisma/client';
-import { ApiError, conflict, notFound, unprocessable } from '../common/api-error';
+import { ApiError, conflict, forbidden, notFound, unprocessable } from '../common/api-error';
 import { canSeeVehicle, vehicleFilter, type TenantPrincipal } from '../common/principal';
 import { serializeVehicle } from '../common/serialize';
 import { PrismaService } from '../prisma/prisma.service';
@@ -27,6 +27,8 @@ export interface VehicleInput {
   externalGpsId: string | null;
   gpsIntegrationId: string | null;
   defaultTemplateId: string | null;
+  groupId: string | null;
+  unitNumber: number | null;
   inspectionRegime: InspectionRegime | null;
   emissionsRegime: InspectionRegime | null;
   notes: string | null;
@@ -40,11 +42,17 @@ const MANUAL_STATUSES: VehicleStatus[] = ['OPERATIONAL', 'IN_MAINTENANCE', 'OUT_
 export class VehiclesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async list(p: TenantPrincipal, includeArchived = false) {
+  async list(p: TenantPrincipal, includeArchived = false, groupId?: string) {
     const vehicles = await this.prisma.vehicle.findMany({
-      where: { tenantId: p.tenantId, id: vehicleFilter(p), ...(includeArchived ? {} : { archivedAt: null }) },
+      where: {
+        tenantId: p.tenantId,
+        id: vehicleFilter(p),
+        ...(includeArchived ? {} : { archivedAt: null }),
+        ...(groupId ? { groupId: groupId === 'none' ? null : groupId } : {}),
+      },
       include: { documents: { orderBy: { expiresAt: 'asc' } } },
-      orderBy: { identifier: 'asc' },
+      // Dentro de un grupo se ordenan como "Móvil 1, 2, 3…"; los sin número van al final por patente.
+      orderBy: groupId && groupId !== 'none' ? [{ unitNumber: { sort: 'asc', nulls: 'last' } }, { identifier: 'asc' }] : { identifier: 'asc' },
     });
     return vehicles.map(serializeVehicle);
   }
@@ -62,6 +70,10 @@ export class VehiclesService {
     if (input.defaultTemplateId) {
       const tpl = await this.prisma.checklistTemplate.findFirst({ where: { id: input.defaultTemplateId, tenantId }, select: { id: true } });
       if (!tpl) throw unprocessable('invalid_template', undefined, 'La plantilla no pertenece a la empresa');
+    }
+    if (input.groupId) {
+      const g = await this.prisma.vehicleGroup.findFirst({ where: { id: input.groupId, tenantId, archivedAt: null }, select: { id: true } });
+      if (!g) throw unprocessable('invalid_group', undefined, 'El grupo no existe');
     }
     if (input.gpsIntegrationId) {
       const integ = await this.prisma.gpsIntegration.findFirst({ where: { id: input.gpsIntegrationId, tenantId }, select: { provider: true } });
@@ -82,6 +94,7 @@ export class VehiclesService {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
       const target = String((e.meta as { target?: unknown })?.target ?? '');
       if (target.includes('external_gps') || target.includes('externalGps')) throw conflict('gps_id_taken');
+      if (target.includes('unit_number') || target.includes('unitNumber')) throw conflict('unit_number_taken', 'Ese número de móvil ya existe en el grupo');
       throw conflict('identifier_taken');
     }
     throw e;
@@ -118,7 +131,11 @@ export class VehiclesService {
   async update(actor: TenantPrincipal, id: string, { documents, status, ...patch }: Partial<VehicleInput> & { status?: VehicleStatus }) {
     const vehicle = canSeeVehicle(actor, id) ? await this.prisma.vehicle.findFirst({ where: { id, tenantId: actor.tenantId, archivedAt: null } }) : null;
     if (!vehicle) throw notFound();
+    // Cambiar de grupo cambia qué supervisores ven el vehículo: solo lo hace el Admin.
+    if (actor.role !== 'ADMIN' && patch.groupId !== undefined && patch.groupId !== vehicle.groupId) throw forbidden();
     const data = await this.checkRefs(actor.tenantId, patch);
+    // Sin grupo no hay número de móvil.
+    if (data.groupId === null && data.unitNumber === undefined) data.unitNumber = null;
     if (data.identifier) data.identifier = data.identifier.trim().toUpperCase();
 
     if (status && status !== vehicle.status) {

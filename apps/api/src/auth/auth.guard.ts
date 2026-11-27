@@ -91,6 +91,7 @@ export class AuthGuard implements CanActivate {
         permissions: true,
         vehicleScope: true,
         driverScope: true,
+        groupScope: true,
         tenant: { select: { status: true, settings: true, timezone: true } },
       },
     });

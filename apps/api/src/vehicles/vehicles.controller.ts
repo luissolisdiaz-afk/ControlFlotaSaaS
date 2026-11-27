@@ -28,12 +28,18 @@ const vehicleSchema = z.object({
   externalGpsId: optionalText(80),
   gpsIntegrationId: z.string().uuid().nullish().transform((v) => v ?? null),
   defaultTemplateId: z.string().uuid().nullish().transform((v) => v ?? null),
+  /** Grupo (cliente final / zona) y número de móvil dentro del grupo. Solo el Admin cambia el grupo. */
+  groupId: z.string().uuid().nullish().transform((v) => v ?? null),
+  unitNumber: z.number().int().min(1).max(9999).nullish().transform((v) => v ?? null),
   /** Excepción a la periodicidad de revisión técnica / gases de la empresa (null = según el tipo). */
   inspectionRegime: z.nativeEnum(InspectionRegime).nullish().transform((v) => v ?? null),
   emissionsRegime: z.nativeEnum(InspectionRegime).nullish().transform((v) => v ?? null),
   notes: optionalText(2000),
   documents: z.array(documentSchema).max(30).optional(),
 });
+
+/** `?groupId=<uuid>` filtra por grupo; `?groupId=none` lista los vehículos sin grupo. */
+const uuidOrNone = z.union([z.literal('none'), z.string().uuid()]);
 
 const patchSchema = vehicleSchema.partial().extend({ status: z.nativeEnum(VehicleStatus).optional() }).strict();
 
@@ -43,8 +49,8 @@ export class VehiclesController {
   constructor(private readonly vehicles: VehiclesService) {}
 
   @Get()
-  list(@TenantUser() user: TenantPrincipal, @Query('includeArchived') includeArchived?: string) {
-    return this.vehicles.list(user, includeArchived === 'true');
+  list(@TenantUser() user: TenantPrincipal, @Query('includeArchived') includeArchived?: string, @Query('groupId') groupId?: string) {
+    return this.vehicles.list(user, includeArchived === 'true', groupId ? parse(uuidOrNone, groupId) : undefined);
   }
 
   @Get(':id')

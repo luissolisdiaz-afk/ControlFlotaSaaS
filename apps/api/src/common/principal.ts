@@ -36,6 +36,11 @@ export interface Principal {
   vehicleScope: readonly string[] | null;
   /** Solo SUBADMIN: conductores que maneja. NULL = todos los de la empresa. */
   driverScope: readonly string[] | null;
+  /**
+   * Solo SUBADMIN: grupos (cliente final / zona) que maneja. NULL = sin restricción por grupo.
+   * Sus vehículos ya vienen sumados en `vehicleScope`; esto sirve para filtrar el gasto y los listados por grupo.
+   */
+  groupScope: readonly string[] | null;
   /** Solo SUBADMIN: titulares a los que reemplaza hoy (modo vacaciones). */
   coveringFor: readonly CoveringFor[];
 }
@@ -95,6 +100,11 @@ export function canSeeDriver(p: Pick<Principal, 'driverScope'>, driverId: string
  */
 export function vehicleFilter(p: Pick<Principal, 'vehicleScope'>): { in: string[] } | undefined {
   return p.vehicleScope ? { in: [...p.vehicleScope] } : undefined;
+}
+
+/** El supervisor con grupos solo ve esos grupos; el resto, todos los de la empresa. */
+export function canSeeGroup(p: Pick<Principal, 'groupScope'>, groupId: string): boolean {
+  return !p.groupScope || p.groupScope.includes(groupId);
 }
 
 export function canSeeVehicle(p: Pick<Principal, 'vehicleScope'>, vehicleId: string): boolean {

@@ -78,18 +78,22 @@ const EXPENSE_CATEGORY = {
 };
 const EXPENSE_DOC = { FACTURA: 'Factura', FACTURA_EXENTA: 'Factura exenta', BOLETA: 'Boleta', NOTA_CREDITO: 'Nota de crédito', OTHER: 'Otro documento' };
 const EXPENSE_REVIEW = { PENDING_REVIEW: 'Por revisar', CONFIRMED: 'Confirmada' };
+const GROUP_KIND = { CLIENT: 'Cliente final', ZONE: 'Zona', OTHER: 'Otro' };
 
 export const DATASETS: readonly DatasetDef[] = [
   {
     name: 'Vehiculos',
     entityType: 'Vehiculo',
     title: 'Vehículos',
-    description: 'Flota con patente, tipo, estado, kilometraje y última posición GPS.',
-    from: 'vehicles t',
+    description: 'Flota con patente, tipo, estado, grupo (cliente final), kilometraje y última posición GPS.',
+    from: 'vehicles t LEFT JOIN vehicle_groups g ON g.id = t.group_id',
     incrementalColumn: 'Actualizado',
     columns: [
       req('Id', 'Edm.Guid', 't.id', 'Id del vehículo (relaciona con las demás tablas).'),
       req('Patente', 'Edm.String', 't.identifier', 'Patente / placa.'),
+      c('GrupoId', 'Edm.Guid', 't.group_id', 'Grupo / cliente final (relaciona con Grupos).'),
+      c('Grupo', 'Edm.String', 'g.name', 'Nombre del grupo / cliente final.'),
+      c('Movil', 'Edm.Int32', 't.unit_number', 'Número de móvil dentro del grupo.'),
       c('Vin', 'Edm.String', 't.vin', 'Número de chasis (VIN).'),
       req('Marca', 'Edm.String', 't.brand', 'Marca.'),
       req('Modelo', 'Edm.String', 't.model', 'Modelo.'),
@@ -108,6 +112,24 @@ export const DATASETS: readonly DatasetDef[] = [
       c('UltimaPosicion', 'Edm.DateTimeOffset', 't.last_known_at', 'Hora de la última posición GPS.'),
       req('Archivado', 'Edm.Boolean', '(t.archived_at IS NOT NULL)', 'Dado de baja (conserva historial).'),
       c('ArchivadoEl', 'Edm.DateTimeOffset', 't.archived_at', 'Fecha de baja.'),
+      req('Creado', 'Edm.DateTimeOffset', 't.created_at', 'Fecha de alta.'),
+      req('Actualizado', 'Edm.DateTimeOffset', 't.updated_at', 'Última modificación.'),
+    ],
+  },
+  {
+    name: 'Grupos',
+    entityType: 'Grupo',
+    title: 'Grupos / clientes finales',
+    description: 'Clientes finales (B2B) o zonas a los que la flota asigna vehículos. Sirve para ver el gasto por cliente.',
+    from: 'vehicle_groups t',
+    incrementalColumn: 'Actualizado',
+    columns: [
+      req('Id', 'Edm.Guid', 't.id', 'Id del grupo.'),
+      req('Nombre', 'Edm.String', 't.name', 'Nombre del cliente final o zona.'),
+      code('TipoCodigo', 't.kind', 'Código del tipo de grupo.'),
+      label('Tipo', 't.kind', GROUP_KIND, 'Cliente final, zona u otro.'),
+      c('RutCliente', 'Edm.String', 't.client_tax_id', 'RUT del cliente final.'),
+      req('Archivado', 'Edm.Boolean', '(t.archived_at IS NOT NULL)', 'Grupo dado de baja.'),
       req('Creado', 'Edm.DateTimeOffset', 't.created_at', 'Fecha de alta.'),
       req('Actualizado', 'Edm.DateTimeOffset', 't.updated_at', 'Última modificación.'),
     ],
@@ -258,12 +280,14 @@ export const DATASETS: readonly DatasetDef[] = [
     entityType: 'Gasto',
     title: 'Gastos (facturas)',
     description: 'Facturas de gastos con neto, exento, IVA y total. Las notas de crédito restan en las columnas "ConSigno".',
-    from: 'expense_invoices t LEFT JOIN vehicles v ON v.id = t.vehicle_id JOIN users u ON u.id = t.uploaded_by_id',
+    from: 'expense_invoices t LEFT JOIN vehicles v ON v.id = t.vehicle_id JOIN users u ON u.id = t.uploaded_by_id LEFT JOIN vehicle_groups g ON g.id = t.group_id',
     incrementalColumn: 'Actualizado',
     columns: [
       req('Id', 'Edm.Guid', 't.id', 'Id del gasto.'),
       c('VehiculoId', 'Edm.Guid', 't.vehicle_id', 'Vehículo (vacío = gasto general de la flota).'),
       c('Patente', 'Edm.String', 'v.identifier', 'Patente.'),
+      c('GrupoId', 'Edm.Guid', 't.group_id', 'Grupo / cliente final al que se imputa el gasto (relaciona con Grupos).'),
+      c('Grupo', 'Edm.String', 'g.name', 'Nombre del grupo / cliente final.'),
       req('SubidoPorId', 'Edm.Guid', 't.uploaded_by_id', 'Quién subió la factura.'),
       c('SubidoPor', 'Edm.String', fullName('u'), 'Nombre de quien la subió.'),
       code('CategoriaCodigo', 't.category', 'Código de la categoría.'),

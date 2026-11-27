@@ -26,6 +26,19 @@ interface ScopeOwner {
   permissions: unknown;
   vehicleScope: unknown;
   driverScope: unknown;
+  groupScope?: unknown;
+}
+
+/**
+ * Vehículos que ve un supervisor según sus grupos: si tiene grupos (aunque sea una lista
+ * vacía), ve los vehículos de esos grupos más los que se le asignaron uno a uno. Sin grupos,
+ * manda `vehicle_scope` tal cual (NULL = todos). `groupVehicles` = vehículos por grupo, de la BD.
+ */
+export function expandVehicleScope(role: UserRole, vehicleScope: unknown, groupScope: unknown, groupVehicles: ReadonlyMap<string, readonly string[]>): string[] | null {
+  const own = scopeFor(role, vehicleScope);
+  const groups = scopeFor(role, groupScope);
+  if (!groups) return own;
+  return [...new Set([...(own ?? []), ...groups.flatMap((g) => groupVehicles.get(g) ?? [])])];
 }
 
 export interface CoveredSupervisor extends Omit<ScopeOwner, 'role'> {
@@ -42,19 +55,21 @@ export interface CoveredSupervisor extends Omit<ScopeOwner, 'role'> {
  * otro (modo vacaciones), también el del titular. Se calcula en cada petición, por eso
  * al terminar el periodo el reemplazante vuelve solo a su alcance original.
  */
-export function effectiveScope(user: ScopeOwner, tenantSettings: unknown, covering: readonly CoveredSupervisor[]) {
+export function effectiveScope(user: ScopeOwner, tenantSettings: unknown, covering: readonly CoveredSupervisor[], groupVehicles: ReadonlyMap<string, readonly string[]> = new Map()) {
   const own = {
     permissions: permissionsFor(user.role, tenantSettings, user.permissions),
-    vehicleScope: scopeFor(user.role, user.vehicleScope),
+    vehicleScope: expandVehicleScope(user.role, user.vehicleScope, user.groupScope, groupVehicles),
     driverScope: scopeFor(user.role, user.driverScope),
+    groupScope: scopeFor(user.role, user.groupScope),
   };
   if (user.role !== 'SUBADMIN' || covering.length === 0) return { ...own, coveringFor: [] as CoveringFor[] };
   const permissions = new Set<Permission>(own.permissions);
   for (const c of covering) for (const p of permissionsFor('SUBADMIN', tenantSettings, c.permissions)) permissions.add(p);
   return {
     permissions: permissions as ReadonlySet<Permission>,
-    vehicleScope: mergeScopes([own.vehicleScope, ...covering.map((c) => scopeFor('SUBADMIN', c.vehicleScope))]),
+    vehicleScope: mergeScopes([own.vehicleScope, ...covering.map((c) => expandVehicleScope('SUBADMIN', c.vehicleScope, c.groupScope, groupVehicles))]),
     driverScope: mergeScopes([own.driverScope, ...covering.map((c) => scopeFor('SUBADMIN', c.driverScope))]),
+    groupScope: mergeScopes([own.groupScope, ...covering.map((c) => scopeFor('SUBADMIN', c.groupScope))]),
     coveringFor: covering.map((c) => ({
       substitutionId: c.substitutionId,
       kind: c.kind,

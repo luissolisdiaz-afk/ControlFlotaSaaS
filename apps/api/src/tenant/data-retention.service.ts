@@ -328,6 +328,7 @@ export class DataRetentionService implements OnModuleInit, OnApplicationShutdown
         await tx.vehicleAssignment.deleteMany({ where });
         await tx.vehicleDocument.deleteMany({ where });
         await tx.vehicle.deleteMany({ where });
+        await tx.vehicleGroup.deleteMany({ where });
         await tx.checklistTemplate.deleteMany({ where }); // versiones en cascada
         await tx.gpsIntegration.deleteMany({ where });
         await tx.tenant.update({ where: { id: tenantId }, data: { cancelRequestedById: null } });

@@ -448,6 +448,7 @@ model Tenant {
   auditLogs            AuditLog[]
   drivingEvents        DrivingEvent[]
   trafficFines         TrafficFine[]
+  vehicleGroups        VehicleGroup[]
   planRef              Plan                     @relation(fields: [plan], references: [code], onDelete: Restrict, onUpdate: Cascade)
   cancelRequestedBy    User?                    @relation("TenantCancelRequestedBy", fields: [cancelRequestedById], references: [id], onDelete: SetNull)
   apiKeys              ApiKey[]
@@ -486,6 +487,9 @@ model User {
   permissions  Json? @db.JsonB
   vehicleScope Json? @map("vehicle_scope") @db.JsonB
   driverScope  Json? @map("driver_scope") @db.JsonB
+  // Grupos (cliente final / zona) que maneja: ve todos sus vehículos, también los que se
+  // agreguen después. NULL = sin restricción por grupo (manda vehicle_scope).
+  groupScope   Json? @map("group_scope") @db.JsonB
 
   isActive    Boolean   @default(true) @map("is_active")
   lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(3)
@@ -590,6 +594,11 @@ model Vehicle {
   // Plantilla de checklist que se usa por defecto para este vehículo.
   defaultTemplateId String? @map("default_template_id") @db.Uuid
 
+  // Grupo B2B (cliente final al que presta servicio, o zona) y número de móvil dentro de él.
+  // Un vehículo está en un solo grupo, así el gasto por cliente nunca se cuenta dos veces.
+  groupId    String? @map("group_id") @db.Uuid
+  unitNumber Int?    @map("unit_number") // "Móvil 7": único dentro del grupo (índice parcial en la migración)
+
   notes      String?
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3) // Baja lógica: conserva historial
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -598,6 +607,7 @@ model Vehicle {
   tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   defaultTemplate ChecklistTemplate? @relation(fields: [defaultTemplateId], references: [id], onDelete: SetNull)
   gpsIntegration  GpsIntegration?    @relation(fields: [gpsIntegrationId, tenantId], references: [id, tenantId], onDelete: NoAction)
+  group           VehicleGroup?      @relation(fields: [groupId, tenantId], references: [id, tenantId], onDelete: NoAction)
 
   documents         VehicleDocument[]
   assignments       VehicleAssignment[]
@@ -615,6 +625,7 @@ model Vehicle {
   @@unique([tenantId, externalGpsProvider, externalGpsId]) // Un equipo GPS por vehículo dentro de la empresa
   @@index([gpsIntegrationId])
   @@index([tenantId, status])
+  @@index([groupId])
   @@map("vehicles")
 }
 
@@ -1195,6 +1206,9 @@ model ExpenseInvoice {
   id           String  @id @default(uuid(7)) @db.Uuid
   tenantId     String  @map("tenant_id") @db.Uuid
   vehicleId    String? @map("vehicle_id") @db.Uuid // NULL = gasto general de la flota
+  // Grupo / cliente final al que se imputa. Se copia del vehículo al subir y no cambia si el
+  // vehículo pasa después a otro grupo (el historial por cliente no se reescribe).
+  groupId      String? @map("group_id") @db.Uuid
   uploadedById String  @map("uploaded_by_id") @db.Uuid
   attachmentId String  @map("attachment_id") @db.Uuid // El PDF
 
@@ -1228,6 +1242,7 @@ model ExpenseInvoice {
 
   tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   vehicle    Vehicle?   @relation(fields: [vehicleId, tenantId], references: [id, tenantId], onDelete: NoAction)
+  group      VehicleGroup? @relation(fields: [groupId, tenantId], references: [id, tenantId], onDelete: NoAction)
   uploadedBy User       @relation("ExpenseUploader", fields: [uploadedById, tenantId], references: [id, tenantId], onDelete: NoAction)
   reviewedBy User?      @relation("ExpenseReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   attachment Attachment @relation(fields: [attachmentId, tenantId], references: [id, tenantId], onDelete: Restrict)
@@ -1240,6 +1255,7 @@ model ExpenseInvoice {
   @@index([tenantId, issueDate])
   @@index([tenantId, uploadedById, issueDate])
   @@index([vehicleId])
+  @@index([tenantId, groupId, issueDate])
   @@map("expense_invoices")
 }
 
@@ -1477,4 +1493,36 @@ model TrafficFine {
   @@index([tenantId, driverId, occurredAt(sort: Desc)])
   @@index([tenantId, occurredAt(sort: Desc)])
   @@map("traffic_fines")
+}
+
+/// Grupo de vehículos de la empresa: el cliente final al que presta servicio (B2B, ej.
+/// "Verduras Pedrito") o una zona ("Zona Norte"). Sirve para numerar móviles, acotar
+/// supervisores y separar el gasto por cliente.
+model VehicleGroup {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  tenantId    String         @map("tenant_id") @db.Uuid
+  name        String         @db.VarChar(80)
+  kind        VehicleGroupKind @default(CLIENT)
+  clientTaxId String?        @map("client_tax_id") @db.VarChar(20) // RUT del cliente final (opcional)
+  notes       String?
+  archivedAt  DateTime?      @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vehicles Vehicle[]
+  expenses ExpenseInvoice[]
+
+  // Además, en la migración: nombre único por empresa sin distinguir mayúsculas (solo activos).
+  @@unique([id, tenantId])
+  @@index([tenantId])
+  @@map("vehicle_groups")
+}
+
+enum VehicleGroupKind {
+  CLIENT // Cliente final al que se presta el servicio
+  ZONE // Zona o sucursal
+  OTHER
+
+  @@map("vehicle_group_kind")
 }

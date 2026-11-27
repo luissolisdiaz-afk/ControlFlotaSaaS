@@ -19,12 +19,15 @@ const amount = z.number().min(0).max(999_999_999_999).nullable().optional();
 const uploadSchema = z.object({
   category: z.enum(CATEGORIES),
   vehicleId: z.preprocess((v) => (v === '' ? null : v), uuid.nullish()).transform((v) => v ?? null),
+  /** Cliente final / grupo de un gasto sin vehículo (con vehículo se usa el grupo del vehículo). */
+  groupId: z.preprocess((v) => (v === '' ? null : v), uuid.nullish()).transform((v) => v ?? null),
   notes: optionalText(1000),
 });
 
 const updateSchema = z
   .object({
     vehicleId: uuid.nullable().optional(),
+    groupId: uuid.nullable().optional(),
     category: z.enum(CATEGORIES).optional(),
     documentType: z.enum(DOC_TYPES).optional(),
     documentNumber: z.string().trim().regex(/^\d{1,20}$/, 'Solo números').nullable().optional(),
@@ -41,9 +44,13 @@ const updateSchema = z
   })
   .strict();
 
+/** UUID del grupo o `none` (gastos sin grupo). */
+const groupFilter = z.union([z.literal('none'), uuid]).optional();
+
 const listSchema = z.object({
   month: month.optional(),
   vehicleId: uuid.optional(),
+  groupId: groupFilter,
   uploadedById: uuid.optional(),
   status: z.enum(['PENDING_REVIEW', 'CONFIRMED']).optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
@@ -53,6 +60,7 @@ const summarySchema = z.object({
   months: z.coerce.number().int().min(1).max(24).default(12),
   month: month.optional(),
   uploadedById: uuid.optional(),
+  groupId: groupFilter,
 });
 
 /**
@@ -78,7 +86,7 @@ export class ExpensesController {
     return this.expenses.list(user, parse(listSchema, q));
   }
 
-  /** Gasto por mes (neto, IVA y total), por categoría, vehículo y supervisor. */
+  /** Gasto por mes (neto, IVA y total), por categoría, vehículo, grupo / cliente final y supervisor. `?groupId=` acota a un cliente. */
   @Get('summary')
   summary(@TenantUser() user: TenantPrincipal, @Query() q: unknown) {
     return this.expenses.summary(user, parse(summarySchema, q));
@@ -87,8 +95,8 @@ export class ExpensesController {
   /** ZIP con los PDF del mes y un resumen.csv. */
   @Get('export.zip')
   async exportZip(@TenantUser() user: TenantPrincipal, @Query() q: unknown, @Res() res: Response) {
-    const { month: m, uploadedById } = parse(z.object({ month, uploadedById: uuid.optional() }), q);
-    await this.expenses.streamMonthZip(user, m, res, uploadedById);
+    const { month: m, uploadedById, groupId } = parse(z.object({ month, uploadedById: uuid.optional(), groupId: groupFilter }), q);
+    await this.expenses.streamMonthZip(user, m, res, uploadedById, groupId);
   }
 
   @Get(':id')
