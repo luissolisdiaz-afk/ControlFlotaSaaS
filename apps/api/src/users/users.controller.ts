@@ -22,6 +22,8 @@ const userSchema = z.object({
   vehicleScope: z.array(z.string().uuid()).max(5000).nullish().transform((v) => v ?? null),
   /** Solo SUBADMIN. NULL = maneja todos los conductores, incluidos los que se creen después. */
   driverScope: z.array(z.string().uuid()).max(5000).nullish().transform((v) => v ?? null),
+  /** Solo SUBADMIN. Grupos (cliente final / zona) que maneja; ve todos sus vehículos. NULL = sin restricción por grupo. */
+  groupScope: z.array(z.string().uuid()).max(500).nullish().transform((v) => v ?? null),
 });
 
 const patchSchema = userSchema.partial().extend({ isActive: z.boolean().optional() }).strict();

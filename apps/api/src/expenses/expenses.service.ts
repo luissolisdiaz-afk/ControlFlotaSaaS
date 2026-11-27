@@ -5,7 +5,7 @@ import type { Response } from 'express';
 import { ApiError, conflict, notFound, unprocessable } from '../common/api-error';
 import { localDateKey } from '../common/geo';
 import { currencyDecimals } from '../common/money';
-import { canSeeVehicle, type TenantPrincipal } from '../common/principal';
+import { canSeeGroup, canSeeVehicle, type TenantPrincipal } from '../common/principal';
 import { safeFileName, ZipWriter } from '../common/zip';
 import { PrismaService } from '../prisma/prisma.service';
 import { sniffMime } from '../uploads/file-type';
@@ -30,11 +30,15 @@ const DOCTYPE_ES: Record<ExpenseDocumentType, string> = {
 export interface UploadInput {
   category: ExpenseCategory;
   vehicleId: string | null;
+  /** Solo para gastos sin vehículo; con vehículo se usa el grupo del vehículo. */
+  groupId?: string | null;
   notes: string | null;
 }
 
 export interface UpdateInput {
   vehicleId?: string | null;
+  /** Cliente final / grupo al que se imputa. Si cambia el vehículo y no viene, se toma el del vehículo. */
+  groupId?: string | null;
   category?: ExpenseCategory;
   documentType?: ExpenseDocumentType;
   documentNumber?: string | null;
@@ -54,6 +58,8 @@ export interface UpdateInput {
 export interface ListFilter {
   month?: string;
   vehicleId?: string;
+  /** UUID del grupo, o 'none' = gastos sin grupo. */
+  groupId?: string;
   uploadedById?: string;
   status?: 'PENDING_REVIEW' | 'CONFIRMED';
   limit: number;
@@ -61,6 +67,7 @@ export interface ListFilter {
 
 const include = {
   vehicle: { select: { identifier: true } },
+  group: { select: { name: true } },
   uploadedBy: { select: { firstName: true, lastName: true } },
   attachment: { select: { storageKey: true, sizeBytes: true } },
 } satisfies Prisma.ExpenseInvoiceInclude;
@@ -73,6 +80,8 @@ export function serializeExpense(e: Row) {
     id: e.id,
     vehicleId: e.vehicleId,
     vehicleIdentifier: e.vehicle?.identifier ?? null,
+    groupId: e.groupId,
+    groupName: e.group?.name ?? null,
     uploadedById: e.uploadedById,
     uploadedByName: `${e.uploadedBy.firstName} ${e.uploadedBy.lastName}`,
     category: e.category,
@@ -136,10 +145,23 @@ export class ExpensesService {
     return user.role === 'SUBADMIN' ? { uploadedById: user.userId } : {};
   }
 
-  private async assertVehicle(user: TenantPrincipal, vehicleId: string | null | undefined) {
-    if (!vehicleId) return;
-    const v = await this.prisma.vehicle.findFirst({ where: { id: vehicleId, tenantId: user.tenantId }, select: { id: true } });
+  /** Valida el vehículo y devuelve su grupo (NULL si no tiene vehículo o grupo). */
+  private async assertVehicle(user: TenantPrincipal, vehicleId: string | null | undefined): Promise<string | null> {
+    if (!vehicleId) return null;
+    const v = await this.prisma.vehicle.findFirst({ where: { id: vehicleId, tenantId: user.tenantId }, select: { id: true, groupId: true } });
     if (!v || !canSeeVehicle(user, v.id)) throw notFound('vehicle_not_found');
+    return v.groupId;
+  }
+
+  private async assertGroup(user: TenantPrincipal, groupId: string | null | undefined) {
+    if (!groupId) return;
+    const g = await this.prisma.vehicleGroup.findFirst({ where: { id: groupId, tenantId: user.tenantId, archivedAt: null }, select: { id: true } });
+    if (!g || !canSeeGroup(user, g.id)) throw notFound('group_not_found');
+  }
+
+  /** Filtro por grupo: UUID o 'none' (sin grupo). */
+  private groupWhere(groupId: string | undefined): Prisma.ExpenseInvoiceWhereInput {
+    return groupId ? { groupId: groupId === 'none' ? null : groupId } : {};
   }
 
   private async findOwned(user: TenantPrincipal, id: string): Promise<Row> {
@@ -158,7 +180,9 @@ export class ExpensesService {
    */
   async upload(user: TenantPrincipal, file: { buffer: Buffer; size: number }, input: UploadInput) {
     if (sniffMime(file.buffer)?.mime !== 'application/pdf') throw new ApiError('pdf_required', 415, 'La factura debe ser un PDF');
-    await this.assertVehicle(user, input.vehicleId);
+    const vehicleGroup = await this.assertVehicle(user, input.vehicleId);
+    if (!input.vehicleId) await this.assertGroup(user, input.groupId);
+    const groupId = input.vehicleId ? vehicleGroup : (input.groupId ?? null);
     const sha256 = createHash('sha256').update(file.buffer).digest('hex');
     const sameFile = await this.duplicateBy(user.tenantId, { fileSha256: sha256 });
     if (sameFile) throw new ApiError('duplicate_invoice', 409, 'Esta factura ya fue subida', { expenseId: sameFile.id });
@@ -188,6 +212,7 @@ export class ExpensesService {
           data: {
             tenantId: user.tenantId,
             vehicleId: input.vehicleId,
+            groupId,
             uploadedById: user.userId,
             attachmentId: att.id,
             category: input.category,
@@ -229,6 +254,7 @@ export class ExpensesService {
       tenantId: user.tenantId,
       ...this.ownerFilter(user),
       ...(f.vehicleId ? { vehicleId: f.vehicleId } : {}),
+      ...this.groupWhere(f.groupId),
       ...(f.uploadedById && user.role === 'ADMIN' ? { uploadedById: f.uploadedById } : {}),
       ...(f.status ? { reviewStatus: f.status } : {}),
     };
@@ -253,7 +279,8 @@ export class ExpensesService {
   async update(user: TenantPrincipal, id: string, input: UpdateInput) {
     const current = await this.findOwned(user, id);
     const ctx = await this.tenantContext(user.tenantId);
-    if (input.vehicleId !== undefined) await this.assertVehicle(user, input.vehicleId);
+    const vehicleGroup = input.vehicleId !== undefined ? await this.assertVehicle(user, input.vehicleId) : undefined;
+    if (input.groupId !== undefined) await this.assertGroup(user, input.groupId);
 
     let supplierTaxId = input.supplierTaxId;
     if (supplierTaxId && ctx.chile) {
@@ -267,6 +294,8 @@ export class ExpensesService {
       if (input[k] !== undefined) (data as Record<string, unknown>)[k] = v;
     };
     set('vehicleId', input.vehicleId);
+    if (input.groupId !== undefined) data.groupId = input.groupId;
+    else if (input.vehicleId !== undefined && input.vehicleId !== current.vehicleId) data.groupId = vehicleGroup ?? null;
     set('category', input.category);
     set('documentType', input.documentType);
     set('documentNumber', input.documentNumber);
@@ -333,7 +362,7 @@ export class ExpensesService {
    * Gasto mensual (solo facturas CONFIRMED, en la moneda de la empresa; las notas de crédito
    * restan). El mes de una factura es el de su fecha de emisión.
    */
-  async summary(user: TenantPrincipal, opts: { months: number; uploadedById?: string; month?: string }) {
+  async summary(user: TenantPrincipal, opts: { months: number; uploadedById?: string; month?: string; groupId?: string }) {
     const ctx = await this.tenantContext(user.tenantId);
     const currentMonth = localDateKey(new Date(), ctx.timezone).slice(0, 7);
     const focus = opts.month ?? currentMonth;
@@ -342,14 +371,15 @@ export class ExpensesService {
       tenantId: user.tenantId,
       ...this.ownerFilter(user),
       ...(opts.uploadedById && user.role === 'ADMIN' ? { uploadedById: opts.uploadedById } : {}),
+      ...this.groupWhere(opts.groupId),
     };
     const [rows, pending] = await Promise.all([
       this.prisma.expenseInvoice.findMany({
         where: { ...base, reviewStatus: 'CONFIRMED', currency: ctx.currency, issueDate: { gte: monthRange(firstMonth).gte, lt: monthRange(focus).lt } },
         select: {
-          issueDate: true, documentType: true, category: true, vehicleId: true, uploadedById: true,
+          issueDate: true, documentType: true, category: true, vehicleId: true, uploadedById: true, groupId: true,
           netAmount: true, exemptAmount: true, taxAmount: true, otherTaxesAmount: true, totalAmount: true,
-          vehicle: { select: { identifier: true } }, uploadedBy: { select: { firstName: true, lastName: true } },
+          vehicle: { select: { identifier: true } }, uploadedBy: { select: { firstName: true, lastName: true } }, group: { select: { name: true, kind: true } },
         },
         take: 50_000,
       }),
@@ -364,6 +394,7 @@ export class ExpensesService {
     const byCategory = new Map<ExpenseCategory, Totals>();
     const byVehicle = new Map<string, Totals & { identifier: string | null }>();
     const byUploader = new Map<string, Totals & { name: string }>();
+    const byGroup = new Map<string, Totals & { name: string | null; kind: string | null }>();
     const add = (t: Totals, row: (typeof rows)[number]) => {
       const sign = row.documentType === 'NOTA_CREDITO' ? -1 : 1;
       t.count += 1;
@@ -383,6 +414,9 @@ export class ExpensesService {
       const vk = row.vehicleId ?? '';
       if (!byVehicle.has(vk)) byVehicle.set(vk, { ...zero(), identifier: row.vehicle?.identifier ?? null });
       add(byVehicle.get(vk)!, row);
+      const gk = row.groupId ?? '';
+      if (!byGroup.has(gk)) byGroup.set(gk, { ...zero(), name: row.group?.name ?? null, kind: row.group?.kind ?? null });
+      add(byGroup.get(gk)!, row);
       if (!byUploader.has(row.uploadedById)) byUploader.set(row.uploadedById, { ...zero(), name: `${row.uploadedBy.firstName} ${row.uploadedBy.lastName}` });
       add(byUploader.get(row.uploadedById)!, row);
     }
@@ -396,19 +430,22 @@ export class ExpensesService {
       monthTotals: months.get(focus) ?? zero(),
       byCategory: [...byCategory].map(([category, t]) => ({ category, ...t })).sort(desc),
       byVehicle: [...byVehicle].map(([vehicleId, t]) => ({ vehicleId: vehicleId || null, ...t })).sort(desc),
+      // Gasto del mes por cliente final / grupo (groupId null = sin grupo o gasto general).
+      byGroup: [...byGroup].map(([groupId, t]) => ({ groupId: groupId || null, ...t })).sort(desc),
       byUploader: user.role === 'ADMIN' ? [...byUploader].map(([userId, t]) => ({ userId, ...t })).sort(desc) : [],
       pendingReview: { count: pending._count, total: num(pending._sum.totalAmount) ?? 0 },
     };
   }
 
   /** ZIP del mes con todos los PDF y un resumen CSV (para el contador o la rendición). */
-  async streamMonthZip(user: TenantPrincipal, month: string, res: Response, uploadedById?: string) {
+  async streamMonthZip(user: TenantPrincipal, month: string, res: Response, uploadedById?: string, groupId?: string) {
     const range = monthRange(month);
     const rows = await this.prisma.expenseInvoice.findMany({
       where: {
         tenantId: user.tenantId,
         ...this.ownerFilter(user),
         ...(uploadedById && user.role === 'ADMIN' ? { uploadedById } : {}),
+        ...this.groupWhere(groupId),
         OR: [{ issueDate: range }, { issueDate: null, createdAt: range }],
       },
       include,
@@ -424,7 +461,7 @@ export class ExpensesService {
     const zip = new ZipWriter(res);
     try {
       const csv: string[] = [
-        ['Fecha', 'Proveedor', 'RUT', 'Tipo', 'Folio', 'Vehículo', 'Categoría', 'Neto', 'Exento', 'IVA', 'Otros impuestos', 'Total', 'Estado', 'Subida por', 'Archivo'].join(';'),
+        ['Fecha', 'Proveedor', 'RUT', 'Tipo', 'Folio', 'Vehículo', 'Grupo / cliente', 'Categoría', 'Neto', 'Exento', 'IVA', 'Otros impuestos', 'Total', 'Estado', 'Subida por', 'Archivo'].join(';'),
       ];
       for (const [i, e] of rows.entries()) {
         const date = e.issueDate?.toISOString().slice(0, 10) ?? 'sin-fecha';
@@ -438,7 +475,7 @@ export class ExpensesService {
         };
         csv.push(
           [
-            date, e.supplierName, e.supplierTaxId, DOCTYPE_ES[e.documentType], e.documentNumber, e.vehicle?.identifier, CATEGORY_ES[e.category],
+            date, e.supplierName, e.supplierTaxId, DOCTYPE_ES[e.documentType], e.documentNumber, e.vehicle?.identifier, e.group?.name, CATEGORY_ES[e.category],
             num(e.netAmount), num(e.exemptAmount), num(e.taxAmount), num(e.otherTaxesAmount), num(e.totalAmount),
             e.reviewStatus === 'CONFIRMED' ? 'Confirmada' : 'Por revisar', `${e.uploadedBy.firstName} ${e.uploadedBy.lastName}`, name,
           ].map(cell).join(';'),

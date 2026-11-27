@@ -16,6 +16,9 @@ export interface ExpenseInvoice {
   id: UUID;
   vehicleId: UUID | null;
   vehicleIdentifier: string | null;
+  /** Grupo / cliente final al que se imputa (se copia del vehículo al subir). */
+  groupId?: UUID | null;
+  groupName?: string | null;
   uploadedById: UUID;
   uploadedByName: string;
   category: ExpenseCategory;
@@ -64,6 +67,8 @@ export interface ExpenseSummary {
   monthTotals: ExpenseTotals;
   byCategory: (ExpenseTotals & { category: ExpenseCategory })[];
   byVehicle: (ExpenseTotals & { vehicleId: UUID | null; identifier: string | null })[];
+  /** Gasto del mes por grupo / cliente final (groupId null = sin grupo o gasto general). */
+  byGroup?: (ExpenseTotals & { groupId: UUID | null; name: string | null; kind: string | null })[];
   /** Solo para el Admin: gasto de cada persona que sube facturas */
   byUploader: (ExpenseTotals & { userId: UUID; name: string })[];
   pendingReview: { count: number; total: number };
@@ -72,6 +77,8 @@ export interface ExpenseSummary {
 export interface ExpenseUploadInput {
   category: ExpenseCategory;
   vehicleId: UUID | null;
+  /** Solo para un gasto sin vehículo: cliente final / grupo al que se imputa. */
+  groupId?: UUID | null;
   notes?: string | null;
 }
 
@@ -79,6 +86,7 @@ export type ExpensePatch = Partial<
   Pick<
     ExpenseInvoice,
     | 'vehicleId'
+    | 'groupId'
     | 'category'
     | 'documentType'
     | 'documentNumber'
@@ -97,6 +105,8 @@ export type ExpensePatch = Partial<
 export interface ExpenseFilter {
   month?: string;
   vehicleId?: UUID;
+  /** UUID del grupo o 'none' (sin grupo). */
+  groupId?: UUID | 'none';
   uploadedById?: UUID;
   status?: ExpenseReviewStatus;
 }

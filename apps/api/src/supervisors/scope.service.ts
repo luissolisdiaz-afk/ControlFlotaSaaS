@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { scopeFor } from '../common/principal';
 import { activeSubstitutionWhere, effectiveScope, todayIn, type CoveredSupervisor } from './effective-scope';
 
 export interface ScopeSubject {
@@ -10,6 +11,7 @@ export interface ScopeSubject {
   permissions: unknown;
   vehicleScope: unknown;
   driverScope: unknown;
+  groupScope: unknown;
   tenant: { settings: unknown; timezone: string } | null;
 }
 
@@ -20,7 +22,18 @@ export class ScopeService {
 
   async resolve(user: ScopeSubject) {
     const covering = user.role === 'SUBADMIN' && user.tenantId && user.tenant ? await this.coveredBy(user.id, user.tenantId, user.tenant.timezone) : [];
-    return effectiveScope(user, user.tenant?.settings, covering);
+    return effectiveScope(user, user.tenant?.settings, covering, await this.groupVehicles(user, covering));
+  }
+
+  /** Vehículos de los grupos que manejan el supervisor y sus titulares (se leen en cada petición). */
+  private async groupVehicles(user: ScopeSubject, covering: readonly CoveredSupervisor[]): Promise<Map<string, string[]>> {
+    const map = new Map<string, string[]>();
+    if (user.role !== 'SUBADMIN' || !user.tenantId) return map;
+    const ids = [...new Set([user, ...covering].flatMap((o) => scopeFor('SUBADMIN', o.groupScope) ?? []))];
+    if (!ids.length) return map;
+    const rows = await this.prisma.vehicle.findMany({ where: { tenantId: user.tenantId, groupId: { in: ids } }, select: { id: true, groupId: true } });
+    for (const r of rows) map.set(r.groupId!, [...(map.get(r.groupId!) ?? []), r.id]);
+    return map;
   }
 
   /** Titulares (supervisores activos) a los que este supervisor reemplaza hoy. */
@@ -31,7 +44,7 @@ export class ScopeService {
         id: true,
         kind: true,
         endsOn: true,
-        absent: { select: { id: true, firstName: true, lastName: true, permissions: true, vehicleScope: true, driverScope: true } },
+        absent: { select: { id: true, firstName: true, lastName: true, permissions: true, vehicleScope: true, driverScope: true, groupScope: true } },
       },
       orderBy: { endsOn: 'asc' },
     });

@@ -305,8 +305,15 @@ async function main(): Promise<void> {
       }
 
       // ---------------------------------------------------------------------
-      // 6. Vehículos
+      // 6. Grupos (clientes finales B2B) y vehículos
       // ---------------------------------------------------------------------
+      for (const g of [
+        { id: SEED_IDS.groups.pedrito, name: 'Verduras Pedrito', kind: 'CLIENT' as const, clientTaxId: '76123456-0', notes: 'Reparto de verduras en Santiago' },
+        { id: SEED_IDS.groups.minera, name: 'Minera Los Andes', kind: 'CLIENT' as const, clientTaxId: null, notes: null },
+      ]) {
+        const { id, ...data } = g;
+        await tx.vehicleGroup.upsert({ where: { id }, create: { id, tenantId: tenant.id, ...data }, update: { ...data, archivedAt: null } });
+      }
       const vehicles = [
         {
           id: SEED_IDS.vehicles.hilux,
@@ -322,6 +329,8 @@ async function main(): Promise<void> {
           defaultTemplateId: tenantTemplateIds.LIGHT_VEHICLE,
           externalGpsProvider: null,
           externalGpsId: null,
+          groupId: SEED_IDS.groups.pedrito,
+          unitNumber: 1,
         },
         {
           id: SEED_IDS.vehicles.navara,
@@ -337,6 +346,8 @@ async function main(): Promise<void> {
           defaultTemplateId: tenantTemplateIds.LIGHT_VEHICLE,
           externalGpsProvider: null,
           externalGpsId: null,
+          groupId: null,
+          unitNumber: null,
         },
         {
           id: SEED_IDS.vehicles.volvo,
@@ -352,6 +363,8 @@ async function main(): Promise<void> {
           defaultTemplateId: tenantTemplateIds.CARGO_TRUCK,
           externalGpsProvider: 'traccar',
           externalGpsId: '357073291234567', // IMEI del equipo GPS
+          groupId: SEED_IDS.groups.minera,
+          unitNumber: 1,
         },
       ];
 

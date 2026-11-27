@@ -1579,3 +1579,125 @@ describe('evaluación de conductores (puntaje 1-100)', () => {
     }
   });
 });
+
+describe('grupos de vehículos por cliente final (B2B)', () => {
+  let adm: string;
+  let groupId: string;
+  const run = String(Date.now()).slice(-7);
+  const pdf = (folio: string, unitPrice: number) =>
+    buildDemoInvoicePdf({
+      supplierName: 'Neumáticos del Norte SpA', supplierGiro: 'Venta de neumáticos', supplierAddress: 'Av. Argentina 55, Antofagasta',
+      supplierTaxId: '76.543.210-3', documentNumber: folio, issueDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date()),
+      customerName: 'Transportes Andinos SpA', customerTaxId: '76.123.456-7', items: [{ description: 'Neumático', quantity: 1, unitPrice }],
+    });
+  const send = (token: string, folio: string, fields: Record<string, string>) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
+    form.append('file', new Blob([pdf(folio, 50_000 + Number(folio.slice(-1)))], { type: 'application/pdf' }), 'factura.pdf');
+    return api('POST', '/expenses', { token, form });
+  };
+
+  before(async () => {
+    adm = (await login('admin@transportes-andinos.example')).accessToken;
+  });
+
+  it('el Admin crea un grupo, le agrega vehículos con número de móvil y no repite números ni nombres', async () => {
+    const list = await api('GET', '/vehicle-groups', { token: adm });
+    assert.equal(list.status, 200, JSON.stringify(list.body));
+    const pedrito = list.body.groups.find((g: any) => g.id === SEED_IDS.groups.pedrito);
+    assert.equal(pedrito.name, 'Verduras Pedrito');
+    assert.equal(pedrito.vehicleCount, 1);
+
+    const created = await api('POST', '/vehicle-groups', { token: adm, body: { name: `Encomiendas ${run}`, kind: 'CLIENT', clientTaxId: '76.543.210-3' } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.clientTaxId, '76543210-3');
+    groupId = created.body.id;
+    const dup = await api('POST', '/vehicle-groups', { token: adm, body: { name: `encomiendas ${run}` } });
+    assert.equal(dup.status, 409);
+    assert.equal(dup.body.code, 'group_name_taken');
+
+    const added = await api('POST', `/vehicle-groups/${groupId}/vehicles`, { token: adm, body: { vehicleIds: [SEED_IDS.vehicles.navara] } });
+    assert.equal(added.status, 201, JSON.stringify(added.body));
+    const navara = (await api('GET', `/vehicles/${SEED_IDS.vehicles.navara}`, { token: adm })).body;
+    assert.deepEqual([navara.groupId, navara.unitNumber], [groupId, 1]);
+    const inGroup = await api('GET', `/vehicles?groupId=${groupId}`, { token: adm });
+    assert.deepEqual(inGroup.body.map((v: any) => v.id), [SEED_IDS.vehicles.navara]);
+
+    // "Móvil 1" ya existe en el grupo.
+    const clash = await api('PATCH', `/vehicles/${SEED_IDS.vehicles.hilux}`, { token: adm, body: { groupId, unitNumber: 1 } });
+    assert.equal(clash.status, 409);
+    assert.equal(clash.body.code, 'unit_number_taken');
+
+    // El supervisor no cambia el grupo de un vehículo.
+    const sub = (await login('supervisor@transportes-andinos.example')).accessToken;
+    assert.equal((await api('PATCH', `/vehicles/${SEED_IDS.vehicles.hilux}`, { token: sub, body: { groupId } })).status, 403);
+    assert.equal((await api('POST', '/vehicle-groups', { token: sub, body: { name: 'X' } })).status, 403);
+  });
+
+  it('un supervisor acotado a un grupo ve solo sus vehículos, también los que se agregan después', async () => {
+    const patched = await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, { token: adm, body: { groupScope: [SEED_IDS.groups.minera], vehicleScope: [] } });
+    assert.equal(patched.status, 200, JSON.stringify(patched.body));
+    assert.deepEqual(patched.body.groupScope, [SEED_IDS.groups.minera]);
+    try {
+      const sub = (await login('supervisor@transportes-andinos.example')).accessToken;
+      assert.deepEqual((await api('GET', '/vehicles', { token: sub })).body.map((v: any) => v.id), [SEED_IDS.vehicles.volvo]);
+      const groups = await api('GET', '/vehicle-groups', { token: sub });
+      assert.deepEqual(groups.body.groups.map((g: any) => g.id), [SEED_IDS.groups.minera]);
+      const me = await api('GET', '/auth/me', { token: sub });
+      assert.deepEqual(me.body.access.groupScope, [SEED_IDS.groups.minera]);
+
+      // Se agrega la Hilux a la minera: el supervisor la ve sin tocar su alcance.
+      await api('PATCH', `/vehicles/${SEED_IDS.vehicles.hilux}`, { token: adm, body: { groupId: SEED_IDS.groups.minera, unitNumber: 2 } });
+      const now = (await api('GET', '/vehicles', { token: sub })).body.map((v: any) => v.id).sort();
+      assert.deepEqual(now, [SEED_IDS.vehicles.hilux, SEED_IDS.vehicles.volvo].sort());
+      assert.equal((await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, { token: adm, body: { groupScope: [randomUUID()] } })).status, 422);
+    } finally {
+      await api('PATCH', `/vehicles/${SEED_IDS.vehicles.hilux}`, { token: adm, body: { groupId: SEED_IDS.groups.pedrito, unitNumber: 1 } });
+      await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, { token: adm, body: { groupScope: null, vehicleScope: null } });
+    }
+  });
+
+  it('el gasto se imputa al grupo del vehículo y se ve total de la flota y por cliente', async () => {
+    const withVehicle = await send(adm, `${run}71`, { category: 'TIRES', vehicleId: SEED_IDS.vehicles.volvo });
+    assert.equal(withVehicle.status, 201, JSON.stringify(withVehicle.body));
+    assert.deepEqual([withVehicle.body.groupId, withVehicle.body.groupName], [SEED_IDS.groups.minera, 'Minera Los Andes']);
+    // Gasto general (sin vehículo) imputado a mano a un cliente.
+    const general = await send(adm, `${run}72`, { category: 'OTHER', groupId: SEED_IDS.groups.pedrito });
+    assert.equal(general.status, 201, JSON.stringify(general.body));
+    assert.equal(general.body.groupId, SEED_IDS.groups.pedrito);
+    for (const e of [withVehicle.body, general.body]) {
+      const ok = await api('PATCH', `/expenses/${e.id}`, { token: adm, body: { confirm: true } });
+      assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    }
+    try {
+      const fleet = (await api('GET', '/expenses/summary', { token: adm })).body;
+      const minera = fleet.byGroup.find((g: any) => g.groupId === SEED_IDS.groups.minera);
+      assert.ok(minera && minera.total >= withVehicle.body.totalAmount, JSON.stringify(fleet.byGroup));
+      assert.equal(fleet.byGroup.reduce((n: number, g: any) => n + g.total, 0), fleet.monthTotals.total);
+
+      const only = (await api('GET', `/expenses/summary?groupId=${SEED_IDS.groups.minera}`, { token: adm })).body;
+      assert.equal(only.monthTotals.total, minera.total);
+      const list = (await api('GET', `/expenses?groupId=${SEED_IDS.groups.pedrito}`, { token: adm })).body;
+      assert.ok(list.some((x: any) => x.id === general.body.id) && !list.some((x: any) => x.id === withVehicle.body.id));
+
+      // Cambiar el vehículo de la factura toma el grupo del nuevo vehículo.
+      const moved = await api('PATCH', `/expenses/${withVehicle.body.id}`, { token: adm, body: { vehicleId: SEED_IDS.vehicles.hilux } });
+      assert.equal(moved.body.groupId, SEED_IDS.groups.pedrito);
+    } finally {
+      for (const e of [withVehicle.body, general.body]) await api('DELETE', `/expenses/${e.id}`, { token: adm });
+    }
+  });
+
+  it('eliminar un grupo deja sus vehículos sin grupo y lo saca del alcance de los supervisores', async () => {
+    await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, { token: adm, body: { groupScope: [groupId] } });
+    assert.equal((await api('DELETE', `/vehicle-groups/${groupId}`, { token: adm })).status, 204);
+    const navara = (await api('GET', `/vehicles/${SEED_IDS.vehicles.navara}`, { token: adm })).body;
+    assert.deepEqual([navara.groupId, navara.unitNumber], [null, null]);
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: SEED_IDS.users.subadmin }, select: { groupScope: true } });
+    assert.deepEqual(user.groupScope, []);
+    await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, { token: adm, body: { groupScope: null } });
+    assert.ok(!(await api('GET', '/vehicle-groups', { token: adm })).body.groups.some((g: any) => g.id === groupId));
+    const logs = await api('GET', '/audit-logs?entityType=vehicle_group', { token: adm });
+    assert.ok(logs.body.some((l: any) => l.action === 'vehicle_group.archived' && l.entityId === groupId));
+  });
+});

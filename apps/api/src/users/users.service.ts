@@ -22,9 +22,10 @@ export interface UserInput {
   permissions: string[] | null;
   vehicleScope: string[] | null;
   driverScope: string[] | null;
+  groupScope: string[] | null;
 }
 
-type ScopeInput = Pick<Partial<UserInput>, 'permissions' | 'vehicleScope' | 'driverScope'>;
+type ScopeInput = Pick<Partial<UserInput>, 'permissions' | 'vehicleScope' | 'driverScope' | 'groupScope'>;
 type JsonOrNull = Prisma.InputJsonValue | typeof Prisma.DbNull;
 
 const toDate = (d: string | null | undefined) => (d === undefined ? undefined : d === null ? null : new Date(`${d}T00:00:00Z`));
@@ -53,10 +54,10 @@ export class UsersService {
    * al SUBADMIN. Devuelve los valores a guardar (Prisma.DbNull = "todos" / "por defecto").
    */
   private async scopeData(actor: TenantPrincipal, role: string, input: ScopeInput) {
-    const touched = input.permissions !== undefined || input.vehicleScope !== undefined || input.driverScope !== undefined;
+    const touched = input.permissions !== undefined || input.vehicleScope !== undefined || input.driverScope !== undefined || input.groupScope !== undefined;
     if (touched && actor.role !== 'ADMIN') throw forbidden();
-    if (role !== 'SUBADMIN') return { permissions: Prisma.DbNull, vehicleScope: Prisma.DbNull, driverScope: Prisma.DbNull };
-    const out: { permissions?: JsonOrNull; vehicleScope?: JsonOrNull; driverScope?: JsonOrNull } = {};
+    if (role !== 'SUBADMIN') return { permissions: Prisma.DbNull, vehicleScope: Prisma.DbNull, driverScope: Prisma.DbNull, groupScope: Prisma.DbNull };
+    const out: { permissions?: JsonOrNull; vehicleScope?: JsonOrNull; driverScope?: JsonOrNull; groupScope?: JsonOrNull } = {};
     if (input.permissions !== undefined) out.permissions = input.permissions ?? Prisma.DbNull;
     if (input.vehicleScope !== undefined) {
       if (input.vehicleScope) {
@@ -74,6 +75,14 @@ export class UsersService {
         out.driverScope = ids;
       } else out.driverScope = Prisma.DbNull;
     }
+    if (input.groupScope !== undefined) {
+      if (input.groupScope) {
+        const ids = [...new Set(input.groupScope)];
+        const found = await this.prisma.vehicleGroup.count({ where: { tenantId: actor.tenantId, archivedAt: null, id: { in: ids } } });
+        if (found !== ids.length) throw unprocessable('invalid_group_scope');
+        out.groupScope = ids;
+      } else out.groupScope = Prisma.DbNull;
+    }
     return out;
   }
 
@@ -82,7 +91,7 @@ export class UsersService {
     if (user.role !== 'SUBADMIN') return;
     const after: Record<string, Prisma.InputJsonValue | null> = {};
     const prev: Record<string, Prisma.InputJsonValue | null> = {};
-    for (const k of ['permissions', 'vehicleScope', 'driverScope'] as const) {
+    for (const k of ['permissions', 'vehicleScope', 'driverScope', 'groupScope'] as const) {
       if (input[k] === undefined) continue;
       const was = before?.[k] ?? null;
       const now = input[k] ?? null;
@@ -97,10 +106,10 @@ export class UsersService {
     );
   }
 
-  async create(actor: TenantPrincipal, { permissions, vehicleScope, driverScope, ...input }: UserInput) {
+  async create(actor: TenantPrincipal, { permissions, vehicleScope, driverScope, groupScope, ...input }: UserInput) {
     // Altas: exclusivas del Admin de la empresa (el controlador ya lo exige).
     if (actor.role !== 'ADMIN') throw forbidden();
-    const scope = await this.scopeData(actor, input.role, { permissions, vehicleScope, driverScope });
+    const scope = await this.scopeData(actor, input.role, { permissions, vehicleScope, driverScope, groupScope });
     const email = input.email.trim().toLowerCase();
     const passwordHash = await unusablePasswordHash();
 
@@ -124,7 +133,7 @@ export class UsersService {
           { tenantId: actor.tenantId, actorId: actor.userId, action: 'user.created', entityType: 'user', entityId: created.id, data: { name: `${created.firstName} ${created.lastName}`, role: created.role } },
           tx,
         );
-        await this.auditScope(actor, created, null, { permissions, vehicleScope, driverScope }, tx);
+        await this.auditScope(actor, created, null, { permissions, vehicleScope, driverScope, groupScope }, tx);
         return created;
       } catch (e) {
         if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw conflict('email_taken');
@@ -135,7 +144,7 @@ export class UsersService {
     return serializeUser(user);
   }
 
-  async update(actor: TenantPrincipal, id: string, { permissions, vehicleScope, driverScope, ...patch }: Partial<UserInput> & { isActive?: boolean }) {
+  async update(actor: TenantPrincipal, id: string, { permissions, vehicleScope, driverScope, groupScope, ...patch }: Partial<UserInput> & { isActive?: boolean }) {
     const target = await this.prisma.user.findFirst({ where: { id, tenantId: actor.tenantId } });
     if (!target) throw notFound();
     // Nadie modifica a un Admin desde aquí. El supervisor solo edita los datos de los
@@ -146,7 +155,7 @@ export class UsersService {
       if ((patch.role && patch.role !== 'WORKER') || patch.isActive !== undefined) throw forbidden();
     }
 
-    const scope = await this.scopeData(actor, patch.role ?? target.role, { permissions, vehicleScope, driverScope });
+    const scope = await this.scopeData(actor, patch.role ?? target.role, { permissions, vehicleScope, driverScope, groupScope });
     const reactivating = patch.isActive === true && !target.isActive;
     try {
       const updated = await this.prisma.$transaction(async (tx) => {
@@ -168,8 +177,8 @@ export class UsersService {
             driverLicenseExpiresAt: toDate(patch.driverLicenseExpiresAt),
           },
         });
-        const before = { permissions: target.permissions, vehicleScope: target.vehicleScope, driverScope: target.driverScope } as ScopeInput;
-        await this.auditScope(actor, saved, before, { permissions, vehicleScope, driverScope }, tx);
+        const before = { permissions: target.permissions, vehicleScope: target.vehicleScope, driverScope: target.driverScope, groupScope: target.groupScope } as ScopeInput;
+        await this.auditScope(actor, saved, before, { permissions, vehicleScope, driverScope, groupScope }, tx);
         return saved;
       });
       if (patch.isActive === false) await this.tokens.revokeAllForUser(id);

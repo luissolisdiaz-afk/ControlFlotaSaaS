@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { effectiveScope, substitutionStatus, todayIn } from './effective-scope';
+import { expandVehicleScope, effectiveScope, substitutionStatus, todayIn } from './effective-scope';
 
 const settings = { subadminPermissions: ['dashboard.view'] };
 const sub = (over: Partial<Parameters<typeof effectiveScope>[0]> = {}) => ({ role: 'SUBADMIN' as const, permissions: null, vehicleScope: ['v1'], driverScope: ['d1'], ...over });
@@ -51,4 +51,17 @@ test('"hoy" depende de la zona horaria de la empresa', () => {
   const instant = new Date('2026-12-01T02:00:00Z'); // 23:00 del 30-nov en Santiago (UTC-3)
   assert.equal(todayIn('America/Santiago', instant).toISOString().slice(0, 10), '2026-11-30');
   assert.equal(todayIn('UTC', instant).toISOString().slice(0, 10), '2026-12-01');
+});
+
+test('con grupos ve los vehículos de esos grupos más los sueltos; sin grupos manda vehicle_scope', () => {
+  const groups = new Map([['g1', ['v7', 'v8']], ['g2', ['v9']]]);
+  assert.deepEqual(expandVehicleScope('SUBADMIN', ['v1'], ['g1'], groups), ['v1', 'v7', 'v8']);
+  // "Todos" (NULL) con grupos = solo los de los grupos: el grupo restringe.
+  assert.deepEqual(expandVehicleScope('SUBADMIN', null, ['g2'], groups), ['v9']);
+  assert.equal(expandVehicleScope('SUBADMIN', null, null, groups), null);
+  assert.equal(expandVehicleScope('ADMIN', ['v1'], ['g1'], groups), null);
+  // En modo vacaciones también se heredan los grupos del titular.
+  const s = effectiveScope(sub({ vehicleScope: [], groupScope: ['g1'] }), settings, [covered({ vehicleScope: [], groupScope: ['g2'] })], groups);
+  assert.deepEqual([...(s.vehicleScope ?? [])].sort(), ['v7', 'v8', 'v9']);
+  assert.deepEqual(s.groupScope, ['g1', 'g2']);
 });

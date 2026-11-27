@@ -23,6 +23,11 @@ export const SEED_IDS = {
     navara: '019a0000-0000-7000-8000-000000000302',
     volvo: '019a0000-0000-7000-8000-000000000303',
   },
+  /** Grupos B2B: clientes finales de la flota demo. */
+  groups: {
+    pedrito: '019a0000-0000-7000-8000-000000001201',
+    minera: '019a0000-0000-7000-8000-000000001202',
+  },
   documents: {
     hiluxInsurance: '019a0000-0000-7000-8000-000000000401',
     hiluxInspection: '019a0000-0000-7000-8000-000000000402',

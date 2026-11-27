@@ -1,9 +1,10 @@
-import { MapPin, Pencil, Plus, Satellite, Trash2 } from 'lucide-react';
+import { Layers, MapPin, Pencil, Plus, Satellite, Trash2 } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth, useSession } from '@/auth/auth-context';
 import { Plate } from '@/components/domain/plate';
 import { VehicleStatusBadge } from '@/components/domain/status';
+import { VehicleGroupsDialog } from '@/components/domain/vehicle-groups-dialog';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
@@ -52,6 +53,9 @@ interface VehicleForm {
   externalGpsProvider: string;
   externalGpsId: string;
   defaultTemplateId: string;
+  /** Grupo B2B ('' = sin grupo) y número de móvil dentro del grupo. */
+  groupId: string;
+  unitNumber: string;
   /** '' = según el tipo de vehículo (configuración de la empresa) */
   inspectionRegime: InspectionRegime | '';
   emissionsRegime: InspectionRegime | '';
@@ -75,6 +79,10 @@ export function FleetPage() {
   const vehicles = useResource(() => api.listVehicles(), []);
   const templates = useResource(() => api.listTemplates('tenant'), []);
   const [filter, setFilter] = useState<VehicleStatus | ''>('');
+  const groups = useResource(() => api.listVehicleGroups(), []);
+  const [groupFilter, setGroupFilter] = useState<string>('');
+  const [groupsOpen, setGroupsOpen] = useState(false);
+  const groupName = (id: string | null | undefined) => groups.data?.groups.find((g) => g.id === id)?.name ?? null;
   const [editing, setEditing] = useState<Vehicle | 'new' | null>(null);
   const [form, setForm] = useState<VehicleForm | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -86,14 +94,21 @@ export function FleetPage() {
   const gpsDevices = useResource(() => (gpsIntegration ? api.listGpsDevices(gpsIntegration.id) : Promise.resolve([])), [gpsIntegration?.id]);
   const providerName = (p: string) => (GPS_PROVIDERS.includes(p.toUpperCase() as GpsProvider) ? t(`integrations.provider.${p.toUpperCase() as GpsProvider}.name`) : p);
 
-  const visible = useMemo(() => (vehicles.data ?? []).filter((v) => !filter || v.status === filter), [vehicles.data, filter]);
+  const visible = useMemo(
+    () =>
+      (vehicles.data ?? [])
+        .filter((v) => (!filter || v.status === filter) && (!groupFilter || (v.groupId ?? 'none') === groupFilter))
+        // Dentro de un grupo, en orden de móvil.
+        .sort((a, b) => (groupFilter && groupFilter !== 'none' ? (a.unitNumber ?? 1e9) - (b.unitNumber ?? 1e9) : 0) || a.identifier.localeCompare(b.identifier)),
+    [vehicles.data, filter, groupFilter],
+  );
 
   const open = (v: Vehicle | 'new') => {
     setFormError(null);
     setEditing(v);
     setForm(
       v === 'new'
-        ? { identifier: '', brand: '', model: '', year: String(new Date().getFullYear()), type: 'PICKUP', color: '', vin: '', odometer: '0', fuelCapacity: '', externalGpsProvider: '', externalGpsId: '', defaultTemplateId: '', inspectionRegime: '', emissionsRegime: '', notes: '', documents: [] }
+        ? { identifier: '', brand: '', model: '', year: String(new Date().getFullYear()), type: 'PICKUP', color: '', vin: '', odometer: '0', fuelCapacity: '', externalGpsProvider: '', externalGpsId: '', defaultTemplateId: '', groupId: groupFilter && groupFilter !== 'none' ? groupFilter : '', unitNumber: '', inspectionRegime: '', emissionsRegime: '', notes: '', documents: [] }
         : {
             identifier: v.identifier,
             brand: v.brand,
@@ -107,6 +122,8 @@ export function FleetPage() {
             externalGpsProvider: v.externalGpsProvider ?? '',
             externalGpsId: v.externalGpsId ?? '',
             defaultTemplateId: v.defaultTemplateId ?? '',
+            groupId: v.groupId ?? '',
+            unitNumber: v.unitNumber ? String(v.unitNumber) : '',
             inspectionRegime: v.inspectionRegime ?? '',
             emissionsRegime: v.emissionsRegime ?? '',
             notes: v.notes ?? '',
@@ -135,6 +152,9 @@ export function FleetPage() {
       externalGpsProvider: form.externalGpsProvider.trim() || null,
       externalGpsId: form.externalGpsId.trim() || null,
       defaultTemplateId: form.defaultTemplateId || null,
+      // El grupo solo lo cambia el Admin (la API rechaza el cambio de un supervisor).
+      ...(isAdmin ? { groupId: form.groupId || null } : {}),
+      unitNumber: form.groupId && form.unitNumber ? Number(form.unitNumber) : null,
       inspectionRegime: form.inspectionRegime || null,
       emissionsRegime: form.emissionsRegime || null,
       notes: form.notes.trim() || null,
@@ -146,6 +166,7 @@ export function FleetPage() {
       toast(t('common.saved'));
       setEditing(null);
       void vehicles.reload();
+      void groups.reload();
     } catch (err) {
       setFormError(errorMessage(err));
     } finally {
@@ -183,14 +204,36 @@ export function FleetPage() {
         actions={
           // Dar de alta vehículos es exclusivo del Admin de la empresa.
           isAdmin ? (
-            <Button onClick={() => open('new')}>
-              <Plus aria-hidden="true" />
-              {t('fleet.newVehicle')}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setGroupsOpen(true)}>
+                <Layers aria-hidden="true" />
+                {t('groups.manage')}
+              </Button>
+              <Button onClick={() => open('new')}>
+                <Plus aria-hidden="true" />
+                {t('fleet.newVehicle')}
+              </Button>
+            </div>
           ) : null
         }
       />
-      <div className="mb-4 max-w-xs">
+      <div className="mb-4 flex flex-wrap gap-4">
+        {groups.data?.groups.length ? (
+          <div className="w-full max-w-xs">
+            <Field label={t('groups.group')}>
+              {(p) => (
+                <Select {...p} value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
+                  <option value="">{t('groups.allGroups')}</option>
+                  {groups.data!.groups.map((g) => (
+                    <option key={g.id} value={g.id}>{g.name} ({g.vehicleCount ?? 0})</option>
+                  ))}
+                  <option value="none">{t('groups.noGroup')}</option>
+                </Select>
+              )}
+            </Field>
+          </div>
+        ) : null}
+        <div className="w-full max-w-xs">
         <Field label={t('fleet.filter')}>
           {(p) => (
             <Select {...p} value={filter} onChange={(e) => setFilter(e.target.value as VehicleStatus | '')}>
@@ -201,6 +244,7 @@ export function FleetPage() {
             </Select>
           )}
         </Field>
+        </div>
       </div>
       {vehicles.loading && !vehicles.data ? <Spinner /> : null}
       {vehicles.data?.length === 0 ? <EmptyState>{t('fleet.empty')}</EmptyState> : null}
@@ -222,6 +266,12 @@ export function FleetPage() {
               <Tr key={v.id}>
                 <Td>
                   <Plate>{v.identifier}</Plate>
+                  {v.groupId ? (
+                    <span className="mt-1 block text-xs font-semibold">
+                      {groupName(v.groupId)}
+                      {v.unitNumber ? ` · ${t('groups.unitShort', { n: v.unitNumber })}` : ''}
+                    </span>
+                  ) : null}
                   {v.externalGpsId ? (
                     <span className="mt-1 flex items-center gap-1 text-xs text-ink-muted">
                       <Satellite aria-hidden="true" className="size-3.5" />
@@ -330,6 +380,19 @@ export function FleetPage() {
             <Field label={t('fleet.fuelCapacity', { unit: volUnit })}>
               {(p) => <Input {...p} type="number" min={0} inputMode="decimal" value={form.fuelCapacity} onChange={(e) => set('fuelCapacity', e.target.value)} />}
             </Field>
+            <Field label={t('groups.group')} hint={isAdmin ? undefined : t('groups.groupOnlyAdmin')}>
+              {(p) => (
+                <Select {...p} value={form.groupId} disabled={!isAdmin} onChange={(e) => set('groupId', e.target.value)}>
+                  <option value="">{t('groups.noGroup')}</option>
+                  {groups.data?.groups.map((g) => (
+                    <option key={g.id} value={g.id}>{g.name}</option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label={t('groups.unit')} hint={t('groups.unitHint')}>
+              {(p) => <Input {...p} type="number" min={1} max={9999} inputMode="numeric" disabled={!form.groupId} value={form.unitNumber} onChange={(e) => set('unitNumber', e.target.value)} />}
+            </Field>
             <Field label={t('fleet.template')}>
               {(p) => (
                 <Select {...p} value={form.defaultTemplateId} onChange={(e) => set('defaultTemplateId', e.target.value)}>
@@ -421,6 +484,19 @@ export function FleetPage() {
           </form>
         ) : null}
       </Dialog>
+
+      {isAdmin ? (
+        <VehicleGroupsDialog
+          open={groupsOpen}
+          onOpenChange={setGroupsOpen}
+          groups={groups.data ?? null}
+          vehicles={vehicles.data ?? []}
+          onChanged={() => {
+            void groups.reload();
+            void vehicles.reload();
+          }}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={archiveTarget !== null}

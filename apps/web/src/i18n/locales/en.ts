@@ -1,5 +1,6 @@
 import type { Messages } from './es';
 import { expensesEn } from './expenses';
+import { groupsEn } from './groups';
 import { documentsEn } from './documents';
 import { reportingEn } from './reporting';
 import { scoringEn } from './scoring';
@@ -9,6 +10,7 @@ import { vacationsEn } from './vacations';
 const en: Messages = {
   ...extraEn,
   ...expensesEn,
+  ...groupsEn,
   ...documentsEn,
   ...vacationsEn,
   ...reportingEn,

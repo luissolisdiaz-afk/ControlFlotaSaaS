@@ -212,6 +212,11 @@ export class HttpApiClient implements ApiClient {
   createVehicle: ApiClient['createVehicle'] = (input) => this.post('/vehicles', input);
   updateVehicle: ApiClient['updateVehicle'] = (id, patch) => this.patch(`/vehicles/${id}`, patch);
   archiveVehicle: ApiClient['archiveVehicle'] = (id) => this.del(`/vehicles/${id}`);
+  listVehicleGroups: ApiClient['listVehicleGroups'] = () => this.get('/vehicle-groups');
+  createVehicleGroup: ApiClient['createVehicleGroup'] = (input) => this.post('/vehicle-groups', input);
+  updateVehicleGroup: ApiClient['updateVehicleGroup'] = (id, patch) => this.patch(`/vehicle-groups/${id}`, patch);
+  archiveVehicleGroup: ApiClient['archiveVehicleGroup'] = (id) => this.del(`/vehicle-groups/${id}`);
+  addVehiclesToGroup: ApiClient['addVehiclesToGroup'] = (id, vehicleIds) => this.post(`/vehicle-groups/${id}/vehicles`, { vehicleIds });
   listAssignments: ApiClient['listAssignments'] = () => this.get('/assignments?active=true');
   assignVehicle: ApiClient['assignVehicle'] = (input) => this.post('/assignments', input);
   unassignVehicle: ApiClient['unassignVehicle'] = (id) => this.del(`/assignments/${id}`);
@@ -243,6 +248,7 @@ export class HttpApiClient implements ApiClient {
     const form = new FormData();
     form.append('category', input.category);
     if (input.vehicleId) form.append('vehicleId', input.vehicleId);
+    else if (input.groupId) form.append('groupId', input.groupId);
     if (input.notes) form.append('notes', input.notes);
     form.append('file', file, file.name || 'factura.pdf');
     return this.request('POST', '/expenses', form);
@@ -259,8 +265,8 @@ export class HttpApiClient implements ApiClient {
   };
   updateExpense: ApiClient['updateExpense'] = (id, patch) => this.patch(`/expenses/${id}`, patch);
   deleteExpense: ApiClient['deleteExpense'] = (id) => this.del(`/expenses/${id}`);
-  downloadExpensesZip: ApiClient['downloadExpensesZip'] = (month, uploadedById) =>
-    this.request<Blob>('GET', `/expenses/export.zip?month=${month}${uploadedById ? `&uploadedById=${uploadedById}` : ''}`, undefined, { blob: true });
+  downloadExpensesZip: ApiClient['downloadExpensesZip'] = (month, uploadedById, groupId) =>
+    this.request<Blob>('GET', `/expenses/export.zip?month=${month}${uploadedById ? `&uploadedById=${uploadedById}` : ''}${groupId ? `&groupId=${groupId}` : ''}`, undefined, { blob: true });
 
   // --- Renovación de documentos ---------------------------------------------------------------
   listRenewals: ApiClient['listRenewals'] = (filter = {}) => {
