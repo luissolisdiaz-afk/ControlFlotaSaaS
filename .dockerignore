@@ -1,0 +1,13 @@
+# Contexto de build de Docker (deploy/compose.yaml): solo el código fuente.
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+!**/.env.example
+.git
+apps/api/var
+apps/web/android
+apps/web/ios
+deploy/.env
