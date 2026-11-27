@@ -78,6 +78,8 @@ export const SUBADMIN_PERMISSIONS = [
   'templates.write',
   /** Revisar y aprobar las renovaciones de documentos que suben los conductores. */
   'documents.review',
+  /** Ver la evaluación de conductores de su alcance, registrar multas y descartar eventos. */
+  'drivers.scoring',
 ] as const;
 export type SubadminPermission = (typeof SUBADMIN_PERMISSIONS)[number];
 

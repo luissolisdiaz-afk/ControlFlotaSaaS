@@ -2,6 +2,7 @@ import type { Messages } from './es';
 import { expensesPt } from './expenses';
 import { documentsPt } from './documents';
 import { reportingPt } from './reporting';
+import { scoringPt } from './scoring';
 import { extraPt } from './extra';
 import { vacationsPt } from './vacations';
 
@@ -11,6 +12,7 @@ const pt: Messages = {
   ...documentsPt,
   ...vacationsPt,
   ...reportingPt,
+  ...scoringPt,
   common: {
     appName: 'ControlFlota',
     save: 'Salvar',
@@ -120,6 +122,7 @@ const pt: Messages = {
       'users.write': 'Editar dados dos seus motoristas',
       'templates.write': 'Editar modelos',
       'documents.review': 'Revisar e aprovar documentos renovados',
+      'drivers.scoring': 'Ver a avaliação de motoristas e registrar multas',
     },
     legalDoc: {
       TERMS_OF_SERVICE: 'Termos e Condições',

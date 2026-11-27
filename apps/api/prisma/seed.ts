@@ -210,6 +210,7 @@ async function main(): Promise<void> {
             'assignments.write',
             'vehicles.write',
             'documents.review',
+            'drivers.scoring',
           ],
         },
         suspendedAt: null,

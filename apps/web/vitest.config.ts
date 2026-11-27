@@ -9,6 +9,7 @@ export default defineConfig({
       '@seed': fileURLToPath(new URL('../api/prisma/seed', import.meta.url)),
       '@documents': fileURLToPath(new URL('../api/src/documents', import.meta.url)),
       '@reporting': fileURLToPath(new URL('../api/src/reporting', import.meta.url)),
+      '@scoring': fileURLToPath(new URL('../api/src/driver-scoring', import.meta.url)),
     },
   },
   test: { environment: 'node', include: ['src/**/*.test.ts'] },
