@@ -64,8 +64,8 @@ git clone https://github.com/luissolisdiaz-afk/ControlFlotaSaaS.git
 cd ControlFlotaSaaS
 ```
 
-Mientras los cambios no estén unidos a `main`, usa la rama de la instalación:
-`git checkout claude/project-thread-wmbfg5`.
+Todo está en la rama `main` (la que se descarga por defecto). Para actualizar más
+adelante: `git pull` dentro de la carpeta y volver a levantar los contenedores.
 
 ## 5. Configurar
 
