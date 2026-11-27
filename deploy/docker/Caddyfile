@@ -1,0 +1,32 @@
+# PUBLIC_HOST y TLS_MODE vienen de deploy/.env:
+#   Raspberry Pi en la LAN:  PUBLIC_HOST=192.168.1.50        TLS_MODE="tls internal"  (certificado propio)
+#   Servidor con dominio:    PUBLIC_HOST=flota.midominio.cl  TLS_MODE=                (Let's Encrypt automático)
+{
+	admin off
+	# Los navegadores no envían el nombre (SNI) cuando se entra por IP: sin esto Caddy
+	# no sabría qué certificado usar y la conexión fallaría.
+	default_sni {$PUBLIC_HOST}
+}
+
+https://{$PUBLIC_HOST} {
+	{$TLS_MODE}
+
+	encode zstd gzip
+
+	# Fotos de checklists y facturas PDF.
+	request_body {
+		max_size 25MB
+	}
+
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+
+	handle {
+		root * /srv
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+}

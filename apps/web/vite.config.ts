@@ -17,6 +17,8 @@ export default defineConfig({
       '@expenses': fileURLToPath(new URL('../api/src/expenses', import.meta.url)),
       // Reglas de revisión técnica y gases (PRT Chile) compartidas con la API
       '@documents': fileURLToPath(new URL('../api/src/documents', import.meta.url)),
+      // Catálogo de tablas de la API de reportes (Power BI), igual en demo y API
+      '@reporting': fileURLToPath(new URL('../api/src/reporting', import.meta.url)),
     },
   },
   server: {

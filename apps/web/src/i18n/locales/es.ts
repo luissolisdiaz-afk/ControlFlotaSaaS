@@ -1,6 +1,7 @@
 /** Español (idioma fuente). en.ts y pt.ts deben tener exactamente las mismas claves. */
 import { expensesEs } from './expenses';
 import { documentsEs } from './documents';
+import { reportingEs } from './reporting';
 import { extraEs } from './extra';
 import { vacationsEs } from './vacations';
 
@@ -9,6 +10,7 @@ const es = {
   ...expensesEs,
   ...documentsEs,
   ...vacationsEs,
+  ...reportingEs,
   common: {
     appName: 'ControlFlota',
     save: 'Guardar',
