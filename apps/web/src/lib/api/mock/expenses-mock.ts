@@ -92,7 +92,7 @@ const SEEDS: Seed[] = [
   { monthsAgo: 5, day: 13, who: 'sup', vehicle: DEMO_IDS.scania, category: 'MAINTENANCE', supplier: 'taller', items: [{ description: 'Mantención 100.000 km', quantity: 1, unitPrice: 340_000 }] },
 ];
 
-async function createDemoExpenses(db: MockDb): Promise<MockExpense[]> {
+export async function createDemoExpenses(db: MockDb): Promise<MockExpense[]> {
   const tenant = db.tenants.find((t) => t.id === SEED_IDS.tenant);
   if (!tenant) return [];
   const thisMonth = localMonth(tenant.timezone);

@@ -21,6 +21,8 @@ export default defineConfig({
       '@reporting': fileURLToPath(new URL('../api/src/reporting', import.meta.url)),
       // Puntaje de conductores (evaluación) compartido con la API
       '@scoring': fileURLToPath(new URL('../api/src/driver-scoring', import.meta.url)),
+      // KPI de supervisores: catálogo, períodos y evaluación compartidos con la API
+      '@kpis': fileURLToPath(new URL('../api/src/kpis', import.meta.url)),
     },
   },
   server: {

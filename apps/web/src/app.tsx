@@ -31,6 +31,7 @@ const VacationsPage = named(() => import('@/pages/company/vacations-page'), 'Vac
 const SettingsPage = named(() => import('@/pages/company/settings-page'), 'SettingsPage');
 const ExpensesPage = named(() => import('@/pages/company/expenses-page'), 'ExpensesPage');
 const DriverScoringPage = named(() => import('@/pages/company/driver-scoring-page'), 'DriverScoringPage');
+const KpisPage = named(() => import('@/pages/company/kpis-page'), 'KpisPage');
 const DocumentsPage = named(() => import('@/pages/company/documents-page'), 'DocumentsPage');
 const IntegrationsPage = named(() => import('@/pages/company/integrations-page'), 'IntegrationsPage');
 const DriverHomePage = named(() => import('@/pages/driver/driver-home-page'), 'DriverHomePage');
@@ -86,6 +87,7 @@ export function App() {
                   <Route path="/company/documents" element={guard(company, <DocumentsPage />)} />
                   <Route path="/company/expenses" element={guard(company, <ExpensesPage />)} />
                   <Route path="/company/driver-scoring" element={guard(company, <DriverScoringPage />)} />
+                  <Route path="/company/kpis" element={guard(company, <KpisPage />)} />
                   <Route path="/company/vacations" element={guard(['ADMIN'], <VacationsPage />)} />
                   <Route path="/company/integrations" element={guard(['ADMIN'], <IntegrationsPage />)} />
                   <Route path="/company/settings" element={guard(['ADMIN'], <SettingsPage />)} />

@@ -4,6 +4,7 @@ import { groupsEs } from './groups';
 import { documentsEs } from './documents';
 import { reportingEs } from './reporting';
 import { scoringEs } from './scoring';
+import { kpisEs } from './kpis';
 import { extraEs } from './extra';
 import { vacationsEs } from './vacations';
 
@@ -15,6 +16,7 @@ const es = {
   ...vacationsEs,
   ...reportingEs,
   ...scoringEs,
+  ...kpisEs,
   common: {
     appName: 'ControlFlota',
     save: 'Guardar',
@@ -162,6 +164,11 @@ const es = {
     },
   },
   errors: {
+    kpi_name_taken: 'Ya existe un KPI con ese nombre.',
+    invalid_kpi: 'Esa combinación de métrica, filtros y divisor no es válida.',
+    supervisor_not_found: 'Elige un supervisor activo.',
+    kpi_already_assigned: 'Ese supervisor ya tiene este KPI para ese grupo.',
+    widget_needs_kpi: 'Los bloques de barras y tendencia necesitan un KPI.',
     invalid_driver_scope: 'Alguno de los conductores elegidos ya no existe.',
     substitute_same_as_absent: 'El reemplazante debe ser otra persona.',
     substitution_invalid_dates: 'La fecha de término debe ser igual o posterior a la de inicio.',

@@ -29,6 +29,7 @@ import { MockRenewals } from './renewals-mock';
 import { CURRENT_TERMS_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockSubstitution, type MockUser } from './seed-data';
 import { MockReporting } from './reporting-mock';
 import { MockScoring } from './scoring-mock';
+import { MockKpis } from './kpis-mock';
 
 const DB_KEY = 'cf_mock_db';
 const SESSION_KEY = 'cf_mock_session';
@@ -72,6 +73,13 @@ export class MockApiClient implements ApiClient {
     me: (...roles) => this.me(...roles),
     persist: () => this.persist(),
     access: (db, user) => this.accessOf(db, user),
+    audit: (db, user, entry) => this.audit(db, user, entry),
+  });
+
+  /** KPI de supervisores: constructor, metas y dashboards. */
+  private readonly kpis = new MockKpis({
+    me: (...roles) => this.me(...roles),
+    persist: () => this.persist(),
     audit: (db, user, entry) => this.audit(db, user, entry),
   });
 
@@ -1549,6 +1557,20 @@ export class MockApiClient implements ApiClient {
   suggestFineDriver: ApiClient['suggestFineDriver'] = (vehicleId, at) => this.scoring.suggestDriver(vehicleId, at);
   createFine: ApiClient['createFine'] = (input) => this.scoring.createFine(input);
   updateFine: ApiClient['updateFine'] = (id, patch) => this.scoring.updateFine(id, patch);
+
+  getKpiCatalog: ApiClient['getKpiCatalog'] = () => this.kpis.catalog();
+  listKpiDefinitions: ApiClient['listKpiDefinitions'] = () => this.kpis.list();
+  createKpiDefinition: ApiClient['createKpiDefinition'] = (input) => this.kpis.create(input);
+  updateKpiDefinition: ApiClient['updateKpiDefinition'] = (id, patch) => this.kpis.update(id, patch);
+  archiveKpiDefinition: ApiClient['archiveKpiDefinition'] = (id) => this.kpis.archive(id);
+  assignKpi: ApiClient['assignKpi'] = (id, input) => this.kpis.assign(id, input);
+  updateKpiAssignment: ApiClient['updateKpiAssignment'] = (id, patch) => this.kpis.updateAssignment(id, patch);
+  unassignKpi: ApiClient['unassignKpi'] = (id) => this.kpis.unassign(id);
+  getKpiResults: ApiClient['getKpiResults'] = (filter) => this.kpis.results(filter);
+  getKpiHistory: ApiClient['getKpiHistory'] = (id, filter) => this.kpis.history(id, filter);
+  getKpiDashboard: ApiClient['getKpiDashboard'] = () => this.kpis.dashboard();
+  saveKpiDashboard: ApiClient['saveKpiDashboard'] = (widgets) => this.kpis.saveDashboard(widgets);
+  resetKpiDashboard: ApiClient['resetKpiDashboard'] = () => this.kpis.resetDashboard();
 
   // --- Archivos y geo ------------------------------------------------------------------------------
   uploadFile: ApiClient['uploadFile'] = async (file, kind) => {

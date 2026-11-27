@@ -1,0 +1,218 @@
+import { KPI_DASHBOARD_LIMITS, KPI_WIDGET_TYPES } from '@kpis/kpi-rules';
+import { ArrowDown, ArrowUp, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Button } from '@/components/ui/button';
+import { Callout } from '@/components/ui/callout';
+import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
+import { Field } from '@/components/ui/field';
+import { Checkbox, Input, Select } from '@/components/ui/input';
+import { useToast } from '@/components/ui/toast';
+import { useErrorMessage } from '@/hooks/use-error-message';
+import { api, type KpiDashboardLayout, type KpiWidget, type KpiWidgetType } from '@/lib/api';
+
+interface Option {
+  id: string;
+  name: string;
+}
+
+const newId = () => `w${Math.random().toString(36).slice(2, 9)}`;
+
+/** Lista de casillas "Todos / algunos" para elegir KPI o supervisores de un bloque. */
+function MultiPick({ legend, options, value, onChange, allLabel }: { legend: string; options: Option[]; value: string[]; onChange(v: string[]): void; allLabel: string }) {
+  return (
+    <fieldset>
+      <legend className="mb-1 text-sm font-semibold">{legend}</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-2">
+        <label className="flex items-center gap-1.5 text-sm">
+          <Checkbox checked={value.length === 0} onChange={() => onChange([])} />
+          {allLabel}
+        </label>
+        {options.map((o) => (
+          <label key={o.id} className="flex items-center gap-1.5 text-sm">
+            <Checkbox checked={value.includes(o.id)} onChange={() => onChange(value.includes(o.id) ? value.filter((x) => x !== o.id) : [...value, o.id])} />
+            {o.name}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/**
+ * Editor del dashboard: la persona elige los bloques, su orden, ancho, título y qué KPI y
+ * supervisores muestra cada uno. Se guarda por usuario.
+ */
+export function KpiDashboardEditor({
+  layout,
+  kpis,
+  supervisors,
+  manager,
+  onDone,
+}: {
+  layout: KpiDashboardLayout;
+  kpis: Option[];
+  supervisors: Option[];
+  manager: boolean;
+  onDone(saved: KpiDashboardLayout | null): void;
+}) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const errorMessage = useErrorMessage();
+  const [widgets, setWidgets] = useState<KpiWidget[]>(() => structuredClone(layout.widgets));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const types = KPI_WIDGET_TYPES.filter((x) => manager || x !== 'SUPERVISOR_TABLE');
+
+  const update = (i: number, patch: Partial<KpiWidget>) => setWidgets((ws) => ws.map((w, k) => (k === i ? { ...w, ...patch } : w)));
+  const move = (i: number, d: -1 | 1) =>
+    setWidgets((ws) => {
+      const next = [...ws];
+      [next[i], next[i + d]] = [next[i + d]!, next[i]!];
+      return next;
+    });
+  const add = (type: KpiWidgetType) =>
+    setWidgets((ws) => [...ws, { id: newId(), type, title: null, width: type === 'BAR' || type === 'TREND' ? 'HALF' : 'FULL', definitionIds: type === 'BAR' || type === 'TREND' ? kpis.slice(0, 1).map((k) => k.id) : [], supervisorIds: [], periods: 6 }]);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const saved = await api.saveKpiDashboard(widgets.map((w) => ({ ...w, title: w.title?.trim() || null })));
+      toast(t('kpis.editor.saved'));
+      onDone(saved);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reset = async () => {
+    setBusy(true);
+    try {
+      const saved = await api.resetKpiDashboard();
+      toast(t('kpis.editor.resetDone'));
+      onDone(saved);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card className="mb-6 border-2 border-ink">
+      <CardHeader>
+        <CardTitle>{t('kpis.editor.title')}</CardTitle>
+        <p className="text-sm text-ink-muted">{t('kpis.editor.help')}</p>
+      </CardHeader>
+      <CardBody className="grid gap-4">
+        {error ? <Callout tone="danger" role="alert">{error}</Callout> : null}
+        {!widgets.length ? <Callout tone="warn">{t('kpis.editor.empty')}</Callout> : null}
+        <ol className="grid gap-3">
+          {widgets.map((w, i) => {
+            const single = w.type === 'BAR' || w.type === 'TREND';
+            return (
+              <li key={w.id} className="grid gap-3 rounded-md border border-line bg-surface p-3">
+                <div className="flex flex-wrap items-end gap-3">
+                  <span className="pb-3 font-display text-lg font-semibold tabular-nums text-ink-muted">{i + 1}</span>
+                  <Field label={t('kpis.editor.type')} className="min-w-52 flex-1">
+                    {(p) => (
+                      <Select
+                        {...p}
+                        value={w.type}
+                        onChange={(e) => {
+                          const type = e.target.value as KpiWidgetType;
+                          const needsOne = type === 'BAR' || type === 'TREND';
+                          update(i, { type, definitionIds: needsOne ? (w.definitionIds.length ? w.definitionIds.slice(0, 1) : kpis.slice(0, 1).map((k) => k.id)) : w.definitionIds });
+                        }}
+                      >
+                        {types.map((x) => (
+                          <option key={x} value={x}>{t(`kpis.widget.${x}`)}</option>
+                        ))}
+                      </Select>
+                    )}
+                  </Field>
+                  <Field label={t('kpis.editor.blockTitle')} className="min-w-52 flex-1">
+                    {(p) => <Input {...p} maxLength={80} value={w.title ?? ''} placeholder={t(`kpis.widget.${w.type}`)} onChange={(e) => update(i, { title: e.target.value })} />}
+                  </Field>
+                  <Field label={t('kpis.editor.width')} className="w-36">
+                    {(p) => (
+                      <Select {...p} value={w.width} onChange={(e) => update(i, { width: e.target.value as KpiWidget['width'] })}>
+                        <option value="FULL">{t('kpis.editor.widthFULL')}</option>
+                        <option value="HALF">{t('kpis.editor.widthHALF')}</option>
+                      </Select>
+                    )}
+                  </Field>
+                  <span className="flex gap-1 pb-0.5">
+                    <Button size="icon" variant="ghost" aria-label={t('kpis.editor.up')} disabled={i === 0} onClick={() => move(i, -1)}>
+                      <ArrowUp aria-hidden="true" />
+                    </Button>
+                    <Button size="icon" variant="ghost" aria-label={t('kpis.editor.down')} disabled={i === widgets.length - 1} onClick={() => move(i, 1)}>
+                      <ArrowDown aria-hidden="true" />
+                    </Button>
+                    <Button size="icon" variant="ghost" aria-label={t('kpis.editor.remove')} onClick={() => setWidgets((ws) => ws.filter((_, k) => k !== i))}>
+                      <Trash2 aria-hidden="true" />
+                    </Button>
+                  </span>
+                </div>
+                <p className="text-xs text-ink-muted">{t(`kpis.widget.help.${w.type}`)}</p>
+                {single ? (
+                  <div className="flex flex-wrap gap-3">
+                    <Field label={t('kpis.editor.kpiOne')} className="min-w-60 flex-1">
+                      {(p) => (
+                        <Select {...p} required value={w.definitionIds[0] ?? ''} onChange={(e) => update(i, { definitionIds: e.target.value ? [e.target.value] : [] })}>
+                          <option value="">{t('kpis.builder.pick')}</option>
+                          {kpis.map((k) => (
+                            <option key={k.id} value={k.id}>{k.name}</option>
+                          ))}
+                        </Select>
+                      )}
+                    </Field>
+                    {w.type === 'TREND' ? (
+                      <Field label={t('kpis.editor.periods')} className="w-40">
+                        {(p) => (
+                          <Input
+                            {...p}
+                            type="number"
+                            min={KPI_DASHBOARD_LIMITS.periods.min}
+                            max={KPI_DASHBOARD_LIMITS.periods.max}
+                            value={w.periods}
+                            onChange={(e) => update(i, { periods: Math.min(KPI_DASHBOARD_LIMITS.periods.max, Math.max(KPI_DASHBOARD_LIMITS.periods.min, Number(e.target.value) || 6)) })}
+                          />
+                        )}
+                      </Field>
+                    ) : null}
+                  </div>
+                ) : w.type !== 'SUMMARY' ? (
+                  <MultiPick legend={t('kpis.editor.kpis')} options={kpis} value={w.definitionIds} onChange={(definitionIds) => update(i, { definitionIds })} allLabel={t('kpis.editor.kpisAll')} />
+                ) : null}
+                {manager ? (
+                  <MultiPick legend={t('kpis.supervisors')} options={supervisors} value={w.supervisorIds} onChange={(supervisorIds) => update(i, { supervisorIds })} allLabel={t('kpis.editor.supervisorsAll')} />
+                ) : null}
+              </li>
+            );
+          })}
+        </ol>
+        <div className="flex flex-wrap gap-2">
+          {types.map((x) => (
+            <Button key={x} size="sm" variant="outline" disabled={widgets.length >= KPI_DASHBOARD_LIMITS.widgets} onClick={() => add(x)}>
+              <Plus aria-hidden="true" />
+              {t(`kpis.widget.${x}`)}
+            </Button>
+          ))}
+        </div>
+        <div className="flex flex-wrap justify-between gap-2 border-t border-line pt-4">
+          <Button variant="ghost" disabled={busy} onClick={() => void reset()}>
+            <RotateCcw aria-hidden="true" />
+            {t('kpis.editor.reset')}
+          </Button>
+          <span className="flex gap-2">
+            <Button variant="outline" onClick={() => onDone(null)}>{t('kpis.editor.cancel')}</Button>
+            <Button disabled={busy || !widgets.length} onClick={() => void save()}>{busy ? t('common.saving') : t('kpis.editor.save')}</Button>
+          </span>
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
