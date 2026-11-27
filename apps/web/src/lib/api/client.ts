@@ -15,6 +15,21 @@ import type { DocumentRules } from '@documents/prt-rules';
 import type { ApproveRenewalInput, CreateRenewalInput, DocumentRenewal, DocumentRenewalDetail, RenewalFilter } from './renewal-types';
 import type { ApiKey, ApiKeyInput, CreatedApiKey, ReportingOverview } from './reporting-types';
 import type {
+  DriverScoreDetail,
+  DriverScoringOverview,
+  DriverScoringRules,
+  DriverScoringSettings,
+  DrivingEvent,
+  DrivingEventFilter,
+  DrivingEventPatch,
+  FineDriverSuggestion,
+  FineFilter,
+  FineInput,
+  FinePatch,
+  ScoringPeriodFilter,
+  TrafficFine,
+} from './scoring-types';
+import type {
   AlertSeverity,
   AlertStatus,
   AuthSession,
@@ -418,6 +433,28 @@ export interface ApiClient {
   createApiKey(input: ApiKeyInput): Promise<CreatedApiKey>;
   /** DELETE /tenant/reporting/keys/:id */
   revokeApiKey(id: UUID): Promise<ApiKey>;
+
+  // --- Evaluación de conductores (función premium del plan) --------------------------------
+  /** GET /driver-scoring?from=&to=&includeInactive= — ranking (enabled=false si el plan no la incluye) */
+  getDriverScoring(filter?: ScoringPeriodFilter & { includeInactive?: boolean }): Promise<DriverScoringOverview>;
+  /** GET /driver-scoring/settings */
+  getDriverScoringSettings(): Promise<DriverScoringSettings>;
+  /** PUT /driver-scoring/settings (solo ADMIN) */
+  updateDriverScoringSettings(rules: DriverScoringRules): Promise<DriverScoringSettings>;
+  /** GET /driver-scoring/drivers/:id?from=&to= — puntaje, tendencia mensual, eventos y multas */
+  getDriverScore(driverId: UUID, filter?: ScoringPeriodFilter): Promise<DriverScoreDetail>;
+  /** GET /driver-scoring/events */
+  listDrivingEvents(filter?: DrivingEventFilter): Promise<DrivingEvent[]>;
+  /** PATCH /driver-scoring/events/:id — descartar (con motivo), restaurar o atribuir conductor */
+  updateDrivingEvent(id: UUID, patch: DrivingEventPatch): Promise<DrivingEvent>;
+  /** GET /driver-scoring/fines */
+  listFines(filter?: FineFilter): Promise<TrafficFine[]>;
+  /** GET /driver-scoring/fines/suggest-driver?vehicleId=&at= */
+  suggestFineDriver(vehicleId: UUID, at: string): Promise<FineDriverSuggestion>;
+  /** POST /driver-scoring/fines */
+  createFine(input: FineInput): Promise<TrafficFine>;
+  /** PATCH /driver-scoring/fines/:id */
+  updateFine(id: UUID, patch: FinePatch): Promise<TrafficFine>;
 
   // Trabajador ------------------------------------------------------------------------------
   /** GET /dashboard/worker */

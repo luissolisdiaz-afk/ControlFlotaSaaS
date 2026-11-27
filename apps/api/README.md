@@ -139,7 +139,7 @@ que registra el conductor.
 | Traccar | URL del servidor; usuario y clave, o solo token | Consulta periódica y, opcional, tiempo real: en `traccar.xml` poner `forward.enable=true`, `forward.type=json` y `forward.url=<webhookUrl>` que devuelve la integración. |
 | Wialon | Token de 72 caracteres (URL opcional; por defecto `hst-api.wialon.com`) | Solo consulta periódica. El token se crea en `https://hosting.wialon.com/login.html?access_type=-1`. |
 | Plaspy | Usuario y API key | Consulta periódica. Unidades de velocidad y kilometraje supuestas (km/h, km): verificar con una cuenta real. |
-| Webhook genérico | Nada | La plataforma hace POST JSON a `webhookUrl` con `{ deviceId \| imei, latitude, longitude, timestamp, speedKph?, headingDeg?, odometerKm?, ignition? }`. Sirve para WOX, Flespi, n8n, etc. |
+| Webhook genérico | Nada | La plataforma hace POST JSON a `webhookUrl` con `{ deviceId \| imei, latitude, longitude, timestamp, speedKph?, headingDeg?, odometerKm?, ignition?, alarm? }`. `alarm` (texto o lista) acepta `hardBraking`, `hardAcceleration`, `hardCornering` u `overspeed`. Sirve para WOX, Flespi, n8n, etc. |
 | GPSWOX | — | Pendiente hasta que un cliente lo use (responde 501 `provider_not_available`). |
 
 ### Vinculación por patente
@@ -217,6 +217,45 @@ español). Autenticación con claves por empresa (Básica `cfk_…:secreto` o Be
 gestiona en `GET/POST /tenant/reporting`, `POST /tenant/reporting/keys` y
 `DELETE /tenant/reporting/keys/:id`. Función premium por plan (`plans.features` incluye
 `powerbi`). Código en `src/reporting`; guía para clientes en `docs/integraciones/power-bi.md`.
+
+## Evaluación de conductores (puntaje 1-100)
+
+Función premium por plan (`plans.features` incluye `driver_scoring`; en el seed la trae el plan
+Profesional). Sin ella la API responde 403 `feature_not_in_plan` y la ingesta GPS no detecta nada.
+Lo ven el Admin y los supervisores con el permiso `drivers.scoring` (solo los conductores de su
+alcance). Código en `src/driver-scoring`; `scoring.ts` es puro y el web lo reutiliza vía `@scoring`.
+
+**Qué se detecta al recibir posiciones GPS** (tabla `driving_events`, atribuido a la ruta en curso o,
+sin ruta, al único conductor asignado):
+
+- Exceso de velocidad: lecturas seguidas sobre el límite de la empresa para el tipo de vehículo más
+  la tolerancia, agrupadas en un episodio (se unen si hay menos de 180 s entre lecturas) con la
+  velocidad máxima. Es idempotente: reenviar posiciones no duplica episodios.
+- Alarmas del proveedor: frenada, aceleración y giro brusco, y exceso de velocidad (si ControlFlota
+  no lo detectó ya). Traccar las envía en `attributes.alarm`; el webhook genérico en `alarm`.
+  Wialon no las entrega por esta integración.
+
+**Multas** (tabla `traffic_fines`): se registran a mano con gravedad según la Ley de Tránsito
+(gravísima, grave, menos grave, leve). Si no se indica conductor se atribuye solo según la ruta o
+asignación en esa fecha y hora. Una multa anulada no resta.
+
+**Cálculo**, por periodo (30 días por defecto; multas de los últimos 180 días):
+
+| Factor | Peso por defecto | Puntaje del factor |
+| --- | --- | --- |
+| Velocidad | 45 % | 100 − 10 × (puntos cada 100 km GPS). Leve 1 pt (menos de 10 km/h sobre el límite), medio 3 (10 a 19), grave 6 (20 o más) |
+| Conducción brusca | 25 % | 100 − 10 × (eventos cada 100 km GPS) |
+| Multas | 30 % | 100 − puntos (gravísima 50, grave 25, menos grave 10, leve 5) |
+
+El puntaje es el promedio ponderado (1 a 100). Bandas: 90+ excelente, 75+ bueno, 60+ regular, bajo
+60 en riesgo. Con menos de 100 km en vehículos con GPS no hay puntaje. Los km salen del odómetro de
+las rutas cerradas. La gravedad del exceso se calcula al consultar, así que un cambio de umbrales
+vale también hacia atrás. Todo se ajusta por empresa en `PUT /driver-scoring/settings` (pesos,
+límites por tipo de vehículo, tolerancia, umbrales, puntos y km mínimos).
+
+Endpoints: `GET /driver-scoring` (ranking), `GET /driver-scoring/drivers/:id` (detalle y 6 meses),
+`GET/PATCH /driver-scoring/events` (descartar con motivo, restaurar, asignar conductor; queda en
+auditoría), `GET/POST/PATCH /driver-scoring/fines`, `GET /driver-scoring/fines/suggest-driver`.
 
 ## Variables de entorno
 

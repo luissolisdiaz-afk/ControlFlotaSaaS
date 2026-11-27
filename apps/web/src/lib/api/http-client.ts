@@ -277,6 +277,23 @@ export class HttpApiClient implements ApiClient {
   createApiKey: ApiClient['createApiKey'] = (input) => this.post('/tenant/reporting/keys', input);
   revokeApiKey: ApiClient['revokeApiKey'] = (id) => this.del(`/tenant/reporting/keys/${id}`);
 
+  // --- Evaluación de conductores --------------------------------------------------------------
+  private query(filter: object = {}) {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(filter)) if (v !== undefined && v !== null && v !== '') q.set(k, String(v));
+    return q.size ? `?${q}` : '';
+  }
+  getDriverScoring: ApiClient['getDriverScoring'] = (filter) => this.get(`/driver-scoring${this.query(filter)}`);
+  getDriverScoringSettings: ApiClient['getDriverScoringSettings'] = () => this.get('/driver-scoring/settings');
+  updateDriverScoringSettings: ApiClient['updateDriverScoringSettings'] = (rules) => this.put('/driver-scoring/settings', rules);
+  getDriverScore: ApiClient['getDriverScore'] = (id, filter) => this.get(`/driver-scoring/drivers/${id}${this.query(filter)}`);
+  listDrivingEvents: ApiClient['listDrivingEvents'] = (filter) => this.get(`/driver-scoring/events${this.query(filter)}`);
+  updateDrivingEvent: ApiClient['updateDrivingEvent'] = (id, patch) => this.patch(`/driver-scoring/events/${id}`, patch);
+  listFines: ApiClient['listFines'] = (filter) => this.get(`/driver-scoring/fines${this.query(filter)}`);
+  suggestFineDriver: ApiClient['suggestFineDriver'] = (vehicleId, at) => this.get(`/driver-scoring/fines/suggest-driver${this.query({ vehicleId, at })}`);
+  createFine: ApiClient['createFine'] = (input) => this.post('/driver-scoring/fines', input);
+  updateFine: ApiClient['updateFine'] = (id, patch) => this.patch(`/driver-scoring/fines/${id}`, patch);
+
   // --- Trabajador -------------------------------------------------------------------------------
   getWorkerHome: ApiClient['getWorkerHome'] = () => this.get('/dashboard/worker');
   submitChecklist: ApiClient['submitChecklist'] = (input) => this.post('/checklist-submissions', input);

@@ -19,6 +19,8 @@ export default defineConfig({
       '@documents': fileURLToPath(new URL('../api/src/documents', import.meta.url)),
       // Catálogo de tablas de la API de reportes (Power BI), igual en demo y API
       '@reporting': fileURLToPath(new URL('../api/src/reporting', import.meta.url)),
+      // Puntaje de conductores (evaluación) compartido con la API
+      '@scoring': fileURLToPath(new URL('../api/src/driver-scoring', import.meta.url)),
     },
   },
   server: {
