@@ -6,7 +6,7 @@ import { Callout } from '@/components/ui/callout';
 import { Dialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input, Select } from '@/components/ui/input';
-import { api, EXPENSE_CATEGORIES, type ExpenseCategory, type ExpenseInvoice, type Vehicle } from '@/lib/api';
+import { api, EXPENSE_CATEGORIES, type ExpenseCategory, type ExpenseInvoice, type Vehicle, type VehicleGroup } from '@/lib/api';
 import { useExpenseError } from './expense-ui';
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -16,17 +16,21 @@ export function UploadExpensesDialog({
   open,
   onOpenChange,
   vehicles,
+  groups = [],
   onUploaded,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   vehicles: Vehicle[];
+  /** Grupos / clientes finales: para imputar un gasto general (sin vehículo) a un cliente. */
+  groups?: VehicleGroup[];
   onUploaded: (items: ExpenseInvoice[]) => void;
 }) {
   const { t } = useTranslation();
   const errorOf = useExpenseError();
   const [files, setFiles] = useState<File[]>([]);
   const [vehicleId, setVehicleId] = useState('');
+  const [groupId, setGroupId] = useState('');
   const [category, setCategory] = useState<ExpenseCategory>('MAINTENANCE');
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
@@ -50,7 +54,7 @@ export function UploadExpensesDialog({
     for (const [i, f] of files.entries()) {
       setProgress({ current: i + 1, total: files.length });
       try {
-        done.push(await api.uploadExpense(f, { category, vehicleId: vehicleId || null }));
+        done.push(await api.uploadExpense(f, { category, vehicleId: vehicleId || null, groupId: vehicleId ? null : groupId || null }));
       } catch (err) {
         failed.push(t('expenses.uploadFailed', { file: f.name, error: errorOf(err) }));
       }
@@ -128,6 +132,18 @@ export function UploadExpensesDialog({
               </Select>
             )}
           </Field>
+          {groups.length && !vehicleId ? (
+            <Field label={t('groups.group')} hint={t('groups.expenseGroupHint')}>
+              {(p) => (
+                <Select {...p} value={groupId} onChange={(e) => setGroupId(e.target.value)}>
+                  <option value="">{t('groups.noGroup')}</option>
+                  {groups.map((g) => (
+                    <option key={g.id} value={g.id}>{g.name}</option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          ) : null}
         </div>
         {errors.length ? (
           <Callout tone="danger" role="alert">

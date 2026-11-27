@@ -29,6 +29,7 @@ export function UsersPage() {
   const isAdmin = session.user.role === 'ADMIN';
   const users = useResource(() => api.listUsers(), []);
   const vehicles = useResource(() => api.listVehicles(), []);
+  const groups = useResource(() => (isAdmin ? api.listVehicleGroups() : Promise.resolve({ groups: [], ungroupedVehicleCount: 0 })), [isAdmin]);
   const substitutions = useResource(() => (isAdmin ? api.listSubstitutions() : Promise.resolve([])), [isAdmin]);
   const [roleFilter, setRoleFilter] = useState<'' | 'SUBADMIN' | 'WORKER'>('');
   const defaultPerms = session.tenant?.settings.subadminPermissions ?? [];
@@ -64,6 +65,7 @@ export function UsersPage() {
             permissions: u.permissions,
             vehicleScope: u.vehicleScope,
             driverScope: u.driverScope,
+            groupScope: u.groupScope ?? null,
           },
     );
   };
@@ -83,12 +85,14 @@ export function UsersPage() {
       permissions: form.role === 'SUBADMIN' ? (form.permissions ?? null) : null,
       vehicleScope: form.role === 'SUBADMIN' ? (form.vehicleScope ?? null) : null,
       driverScope: form.role === 'SUBADMIN' ? (form.driverScope ?? null) : null,
+      groupScope: form.role === 'SUBADMIN' ? (form.groupScope ?? null) : null,
     };
     // El supervisor no envía alcance ni permisos (solo los define el Admin).
     if (!isAdmin) {
       delete clean.permissions;
       delete clean.vehicleScope;
       delete clean.driverScope;
+      delete clean.groupScope;
     }
     try {
       if (editing === 'new') {
@@ -175,7 +179,8 @@ export function UsersPage() {
                     {t(`enums.role.${u.role}`)}
                     {u.role === 'SUBADMIN' ? (
                       <span className="block text-xs text-ink-muted">
-                        {u.vehicleScope ? t('scope.someVehicles', { count: u.vehicleScope.length }) : t('scope.allVehicles')} ·{' '}
+                        {u.groupScope ? `${t('groups.scopeSome', { count: u.groupScope.length })} + ` : ''}
+                        {u.vehicleScope ? t('scope.someVehicles', { count: u.vehicleScope.length }) : u.groupScope ? t('scope.someVehicles', { count: 0 }) : t('scope.allVehicles')} ·{' '}
                         {u.driverScope ? t('scope.someDrivers', { count: u.driverScope.length }) : t('scope.allDrivers')} ·{' '}
                         {u.permissions ? t('scope.customPerms', { count: u.permissions.length }) : t('scope.defaultPerms')}
                       </span>
@@ -279,6 +284,28 @@ export function UsersPage() {
           ) : null}
           {form.role === 'SUBADMIN' && isAdmin ? (
             <>
+              {groups.data?.groups.length ? (
+                <ScopePicker
+                  name="group-scope"
+                  title={t('groups.scopeLabel')}
+                  help={t('groups.scopeHelp')}
+                  allLabel={t('groups.scopeNone')}
+                  allHelp={t('scope.allVehiclesHelp')}
+                  someLabel={t('scope.onlySome')}
+                  listLabel={t('groups.scopeLabel')}
+                  value={form.groupScope ?? null}
+                  // Con grupos, "todos los vehículos" ya no aplica: suma solo los marcados uno a uno.
+                  onChange={(v) => setForm((f) => ({ ...f, groupScope: v, ...(v && f.vehicleScope == null ? { vehicleScope: [] } : {}) }))}
+                  options={groups.data.groups.map((g) => ({
+                    id: g.id,
+                    label: (
+                      <span className="text-sm">
+                        <span className="font-semibold">{g.name}</span> · {t(`groups.kindLabel.${g.kind}`)} · {t('groups.vehicles', { count: g.vehicleCount ?? 0 })}
+                      </span>
+                    ),
+                  }))}
+                />
+              ) : null}
               <ScopePicker
                 name="vehicle-scope"
                 title={t('scope.vehiclesTitle')}

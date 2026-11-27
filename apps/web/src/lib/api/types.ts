@@ -243,6 +243,8 @@ export interface User {
   vehicleScope: UUID[] | null;
   /** Solo SUBADMIN: conductores que maneja; null = todos (incluidos los futuros). */
   driverScope: UUID[] | null;
+  /** Solo SUBADMIN: grupos (cliente final / zona) que maneja; ve todos sus vehículos. null = sin restricción por grupo. */
+  groupScope?: UUID[] | null;
 }
 
 /** Titular al que el supervisor reemplaza hoy (modo vacaciones). */
@@ -259,6 +261,8 @@ export interface EffectiveAccess {
   permissions: SubadminPermission[];
   vehicleScope: UUID[] | null;
   driverScope: UUID[] | null;
+  /** Grupos que maneja (sus vehículos ya vienen sumados en vehicleScope). null = todos. */
+  groupScope?: UUID[] | null;
   coveringFor: CoveringFor[];
 }
 
@@ -327,6 +331,9 @@ export interface Vehicle {
   lastKnownLongitude: number | null;
   lastKnownAt: ISODate | null;
   defaultTemplateId: UUID | null;
+  /** Grupo B2B (cliente final / zona) y número de móvil dentro del grupo. */
+  groupId?: UUID | null;
+  unitNumber?: number | null;
   /** Excepción a la periodicidad de la empresa (null = según el tipo de vehículo). */
   inspectionRegime?: InspectionRegime | null;
   /** null = según el tipo / igual que la revisión técnica. */
@@ -334,6 +341,27 @@ export interface Vehicle {
   notes: string | null;
   archivedAt: ISODate | null;
   documents: VehicleDocument[];
+}
+
+export type VehicleGroupKind = 'CLIENT' | 'ZONE' | 'OTHER';
+
+/** Grupo de vehículos: cliente final al que la flota presta servicio (B2B) o una zona. */
+export interface VehicleGroup {
+  id: UUID;
+  name: string;
+  kind: VehicleGroupKind;
+  /** RUT del cliente final (opcional). */
+  clientTaxId: string | null;
+  notes: string | null;
+  archivedAt: ISODate | null;
+  createdAt: ISODate;
+  /** Vehículos activos del grupo que la persona puede ver. */
+  vehicleCount?: number;
+}
+
+export interface VehicleGroupList {
+  groups: VehicleGroup[];
+  ungroupedVehicleCount: number;
 }
 
 export interface VehicleAssignment {

@@ -119,6 +119,7 @@ async function createDemoExpenses(db: MockDb): Promise<MockExpense[]> {
       tenantId: tenant.id,
       vehicleId: vehicle?.id ?? null,
       vehicleIdentifier: vehicle?.identifier ?? null,
+      groupId: vehicle?.groupId ?? null,
       uploadedById: uploader.id,
       uploadedByName: `${uploader.firstName} ${uploader.lastName}`,
       category: s.category,
@@ -163,9 +164,17 @@ export class MockExpenses {
     return { db, user, tenant, all: d.expenses, mine };
   }
 
-  private publicOf(e: MockExpense): ExpenseInvoice {
+  private publicOf(e: MockExpense, db: MockDb): ExpenseInvoice {
     const { tenantId: _t, sha256: _s, readValues: _r, ...rest } = e;
-    return clone(rest);
+    const groupId = e.groupId ?? null;
+    return { ...clone(rest), groupId, groupName: groupId ? (db.vehicleGroups?.find((g) => g.id === groupId)?.name ?? null) : null };
+  }
+  /** Igual que la API: un grupo archivado o fuera del alcance del supervisor no existe. */
+  private checkGroup(s: Awaited<ReturnType<MockExpenses['session']>>, groupId: string | null | undefined) {
+    if (!groupId) return;
+    const g = s.db.vehicleGroups?.find((x) => x.id === groupId && x.tenantId === s.user.tenantId && !x.archivedAt);
+    const scope = s.user.role === 'SUBADMIN' ? s.user.groupScope : null;
+    if (!g || (scope && !scope.includes(g.id))) throw new ApiError('group_not_found', 404);
   }
 
   private find(s: Awaited<ReturnType<MockExpenses['session']>>, id: string): MockExpense {
@@ -201,11 +210,14 @@ export class MockExpenses {
     const key = `expense/${crypto.randomUUID()}`;
     s.db.files[key] = toDataUrl(bytes);
     const vehicle = input.vehicleId ? s.db.vehicles.find((v) => v.id === input.vehicleId) : null;
+    if (!vehicle) this.checkGroup(s, input.groupId);
     const e: MockExpense = {
       id: crypto.randomUUID(),
       tenantId: s.tenant.id,
       vehicleId: vehicle?.id ?? null,
       vehicleIdentifier: vehicle?.identifier ?? null,
+      // Con vehículo, el grupo del vehículo; sin vehículo, el que se eligió.
+      groupId: vehicle ? (vehicle.groupId ?? null) : (input.groupId ?? null),
       uploadedById: s.user.id,
       uploadedByName: `${s.user.firstName} ${s.user.lastName}`,
       category: input.category,
@@ -235,7 +247,7 @@ export class MockExpenses {
     };
     s.all.push(e);
     await this.ctx.persist();
-    return this.publicOf(e);
+    return this.publicOf(e, s.db);
   };
 
   list: ApiClient['listExpenses'] = async (filter = {}) => {
@@ -246,11 +258,12 @@ export class MockExpenses {
           s.mine(e) &&
           (!filter.month || monthOf(e) === filter.month) &&
           (!filter.vehicleId || e.vehicleId === filter.vehicleId) &&
+          (!filter.groupId || (e.groupId ?? 'none') === filter.groupId) &&
           (!filter.uploadedById || s.user.role !== 'ADMIN' || e.uploadedById === filter.uploadedById) &&
           (!filter.status || e.reviewStatus === filter.status),
       )
       .sort((a, b) => (b.issueDate ?? '9999').localeCompare(a.issueDate ?? '9999') || b.createdAt.localeCompare(a.createdAt))
-      .map((e) => this.publicOf(e));
+      .map((e) => this.publicOf(e, s.db));
   };
 
   summary: ApiClient['getExpenseSummary'] = async (opts = {}) => {
@@ -259,7 +272,9 @@ export class MockExpenses {
     const currentMonth = localMonth(s.tenant.timezone);
     const focus = opts.month ?? currentMonth;
     const first = addMonths(focus, -(n - 1));
-    const scoped = s.all.filter((e) => s.mine(e) && (!opts.uploadedById || s.user.role !== 'ADMIN' || e.uploadedById === opts.uploadedById));
+    const scoped = s.all.filter(
+      (e) => s.mine(e) && (!opts.uploadedById || s.user.role !== 'ADMIN' || e.uploadedById === opts.uploadedById) && (!opts.groupId || (e.groupId ?? 'none') === opts.groupId),
+    );
     const zero = (): ExpenseTotals => ({ count: 0, net: 0, exempt: 0, tax: 0, otherTaxes: 0, total: 0 });
     const add = (t: ExpenseTotals, e: MockExpense) => {
       const sign = e.documentType === 'NOTA_CREDITO' ? -1 : 1;
@@ -275,6 +290,7 @@ export class MockExpenses {
     const byCategory = new Map<ExpenseCategory, ExpenseTotals>();
     const byVehicle = new Map<string, ExpenseTotals & { identifier: string | null }>();
     const byUploader = new Map<string, ExpenseTotals & { name: string }>();
+    const byGroup = new Map<string, ExpenseTotals & { name: string | null; kind: string | null }>();
     const pending = { count: 0, total: 0 };
     for (const e of scoped) {
       if (e.reviewStatus === 'PENDING_REVIEW') {
@@ -290,6 +306,10 @@ export class MockExpenses {
       const vk = e.vehicleId ?? '';
       if (!byVehicle.has(vk)) byVehicle.set(vk, { ...zero(), identifier: e.vehicleIdentifier });
       add(byVehicle.get(vk)!, e);
+      const gk = e.groupId ?? '';
+      const g = gk ? s.db.vehicleGroups?.find((x) => x.id === gk) : undefined;
+      if (!byGroup.has(gk)) byGroup.set(gk, { ...zero(), name: g?.name ?? null, kind: g?.kind ?? null });
+      add(byGroup.get(gk)!, e);
       if (!byUploader.has(e.uploadedById)) byUploader.set(e.uploadedById, { ...zero(), name: e.uploadedByName });
       add(byUploader.get(e.uploadedById)!, e);
     }
@@ -303,6 +323,7 @@ export class MockExpenses {
       monthTotals: months.get(focus) ?? zero(),
       byCategory: [...byCategory].map(([category, t]) => ({ category, ...t })).sort(desc),
       byVehicle: [...byVehicle].map(([vehicleId, t]) => ({ vehicleId: vehicleId || null, ...t })).sort(desc),
+      byGroup: [...byGroup].map(([groupId, t]) => ({ groupId: groupId || null, ...t })).sort(desc),
       byUploader: s.user.role === 'ADMIN' ? [...byUploader].map(([userId, t]) => ({ userId, ...t })).sort(desc) : [],
       pendingReview: pending,
     };
@@ -316,6 +337,11 @@ export class MockExpenses {
       this.checkVehicle(s, patch.vehicleId);
       next.vehicleId = patch.vehicleId;
       next.vehicleIdentifier = patch.vehicleId ? (s.db.vehicles.find((v) => v.id === patch.vehicleId)?.identifier ?? null) : null;
+      if (patch.groupId === undefined && patch.vehicleId !== e.vehicleId) next.groupId = patch.vehicleId ? (s.db.vehicles.find((v) => v.id === patch.vehicleId)?.groupId ?? null) : null;
+    }
+    if (patch.groupId !== undefined) {
+      this.checkGroup(s, patch.groupId);
+      next.groupId = patch.groupId;
     }
     if (patch.supplierTaxId && s.tenant.countryCode === 'CL') {
       const rut = normalizeRut(patch.supplierTaxId);
@@ -343,7 +369,7 @@ export class MockExpenses {
     }
     Object.assign(e, next);
     await this.ctx.persist();
-    return this.publicOf(e);
+    return this.publicOf(e, s.db);
   };
 
   remove: ApiClient['deleteExpense'] = async (id) => {
@@ -354,13 +380,13 @@ export class MockExpenses {
     await this.ctx.persist();
   };
 
-  zip: ApiClient['downloadExpensesZip'] = async (month, uploadedById) => {
-    const rows = await this.list({ month, uploadedById });
+  zip: ApiClient['downloadExpensesZip'] = async (month, uploadedById, groupId) => {
+    const rows = await this.list({ month, uploadedById, groupId });
     const s = await this.session();
     if (!rows.length) throw new ApiError('no_expenses', 404);
     const clean = (x: string) => x.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
     const files: { name: string; data: Uint8Array }[] = [];
-    const csv = ['Fecha;Proveedor;RUT;Tipo;Folio;Vehículo;Categoría;Neto;Exento;IVA;Otros impuestos;Total;Estado;Subida por;Archivo'];
+    const csv = ['Fecha;Proveedor;RUT;Tipo;Folio;Vehículo;Grupo / cliente;Categoría;Neto;Exento;IVA;Otros impuestos;Total;Estado;Subida por;Archivo'];
     rows.reverse().forEach((e, i) => {
       const src = s.db.files[e.fileKey];
       const name = `${String(i + 1).padStart(3, '0')} - ${clean(`${e.issueDate ?? 'sin-fecha'} - ${e.supplierName ?? 'Proveedor'} - ${e.documentType} ${e.documentNumber ?? ''}`)}.pdf`;
@@ -369,7 +395,7 @@ export class MockExpenses {
         files.push({ name, data: Uint8Array.from(bin, (c) => c.charCodeAt(0)) });
       }
       csv.push(
-        [e.issueDate, e.supplierName, e.supplierTaxId, e.documentType, e.documentNumber, e.vehicleIdentifier, e.category, e.netAmount, e.exemptAmount, e.taxAmount, e.otherTaxesAmount, e.totalAmount, e.reviewStatus === 'CONFIRMED' ? 'Confirmada' : 'Por revisar', e.uploadedByName, name]
+        [e.issueDate, e.supplierName, e.supplierTaxId, e.documentType, e.documentNumber, e.vehicleIdentifier, e.groupName, e.category, e.netAmount, e.exemptAmount, e.taxAmount, e.otherTaxesAmount, e.totalAmount, e.reviewStatus === 'CONFIRMED' ? 'Confirmada' : 'Por revisar', e.uploadedByName, name]
           .map((v) => (v == null ? '' : String(v).replace(/;/g, ',')))
           .join(';'),
       );

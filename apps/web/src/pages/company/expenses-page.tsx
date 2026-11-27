@@ -35,6 +35,8 @@ export function ExpensesPage() {
   const isAdmin = session.user.role === 'ADMIN';
   const [month, setMonth] = useState(() => thisMonth(session.tenant?.timezone));
   const [person, setPerson] = useState('');
+  /** '' = toda la flota; UUID = un cliente final / grupo; 'none' = sin grupo. */
+  const [group, setGroup] = useState('');
   const [uploadOpen, setUploadOpen] = useState(false);
   const [queue, setQueue] = useState<ExpenseInvoice[]>([]);
   const [queueTotal, setQueueTotal] = useState(0);
@@ -42,9 +44,11 @@ export function ExpensesPage() {
   const [deleting, setDeleting] = useState<ExpenseInvoice | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const summary = useResource(() => api.getExpenseSummary({ month, uploadedById: person || undefined }), [month, person]);
-  const list = useResource(() => api.listExpenses({ month, uploadedById: person || undefined }), [month, person]);
+  const summary = useResource(() => api.getExpenseSummary({ month, uploadedById: person || undefined, groupId: group || undefined }), [month, person, group]);
+  const list = useResource(() => api.listExpenses({ month, uploadedById: person || undefined, groupId: group || undefined }), [month, person, group]);
   const vehicles = useResource(() => api.listVehicles(), []);
+  const groups = useResource(() => api.listVehicleGroups(), []);
+  const groupList = groups.data?.groups ?? [];
   const users = useResource(() => (isAdmin ? api.listUsers() : Promise.resolve([])), [isAdmin]);
   const reload = () => {
     void summary.reload();
@@ -62,7 +66,7 @@ export function ExpensesPage() {
   const downloadZip = async () => {
     setBusy(true);
     try {
-      saveBlob(await api.downloadExpensesZip(month, person || undefined), `facturas_${month}.zip`);
+      saveBlob(await api.downloadExpensesZip(month, person || undefined, group || undefined), `facturas_${month}.zip`);
     } catch (e) {
       toast(errorOf(e), 'danger');
     } finally {
@@ -121,6 +125,19 @@ export function ExpensesPage() {
         <Field label={t('expenses.month')} className="w-48">
           {(p) => <Input {...p} type="month" value={month} max={s?.currentMonth} onChange={(e) => e.target.value && setMonth(e.target.value)} />}
         </Field>
+        {groupList.length ? (
+          <Field label={t('groups.group')} className="w-64">
+            {(p) => (
+              <Select {...p} value={group} onChange={(e) => setGroup(e.target.value)}>
+                <option value="">{t('groups.allGroups')}</option>
+                {groupList.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
+                <option value="none">{t('groups.generalExpense')}</option>
+              </Select>
+            )}
+          </Field>
+        ) : null}
         {isAdmin ? (
           <Field label={t('expenses.person')} className="w-64">
             {(p) => (
@@ -197,6 +214,20 @@ export function ExpensesPage() {
               </CardBody>
             </Card>
             <div className="grid gap-6">
+              {groupList.length && !group && s.byGroup?.length ? (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>{t('groups.expensesByGroup')}</CardTitle>
+                  </CardHeader>
+                  <CardBody>
+                    <p className="mb-3 text-xs text-ink-muted">{t('groups.expensesByGroupHelp')}</p>
+                    <BreakdownList
+                      currency={s.currency}
+                      items={s.byGroup.map((g) => ({ key: g.groupId ?? 'none', label: g.name ?? t('groups.generalExpense'), total: g.total, count: g.count }))}
+                    />
+                  </CardBody>
+                </Card>
+              ) : null}
               {s.byCategory.length ? (
                 <Card>
                   <CardHeader>
@@ -287,7 +318,10 @@ export function ExpensesPage() {
                         {isAdmin ? ` · ${t('expenses.uploadedBy', { name: e.uploadedByName })}` : ''}
                       </span>
                     </Td>
-                    <Td>{e.vehicleIdentifier ? <Plate size="sm">{e.vehicleIdentifier}</Plate> : <span className="text-sm text-ink-muted">{t('expenses.general')}</span>}</Td>
+                    <Td>
+                      {e.vehicleIdentifier ? <Plate size="sm">{e.vehicleIdentifier}</Plate> : <span className="text-sm text-ink-muted">{t('expenses.general')}</span>}
+                      {e.groupName ? <span className="block text-xs text-ink-muted">{e.groupName}</span> : null}
+                    </Td>
                     <Td className="whitespace-nowrap">{t(`expenses.category_.${e.category}`)}</Td>
                     <Td className="text-right tabular">{money(e.netAmount)}</Td>
                     <Td className="text-right tabular">{money(e.taxAmount)}</Td>
@@ -327,6 +361,7 @@ export function ExpensesPage() {
         open={uploadOpen}
         onOpenChange={setUploadOpen}
         vehicles={fleet}
+        groups={groupList}
         onUploaded={(items) => {
           setQueue(items);
           setQueueTotal(items.length);

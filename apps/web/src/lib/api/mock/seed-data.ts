@@ -23,6 +23,7 @@ import type {
   Trip,
   User,
   Vehicle,
+  VehicleGroup,
   VehicleAssignment,
   AuditLogEntry,
 } from '../types';
@@ -77,6 +78,8 @@ export interface MockDb {
   gpsDevices: Record<string, Omit<GpsDevice, 'linkedVehicleId' | 'suggestedVehicleId' | 'suggestionAmbiguous'>[]>;
   substitutions: MockSubstitution[];
   auditLogs: (AuditLogEntry & { tenantId: string })[];
+  /** Grupos B2B (cliente final / zona). Opcional: las demos guardadas antes no lo traen. */
+  vehicleGroups?: (VehicleGroup & { tenantId: string })[];
 }
 
 /** IDs propios de la demo web (no existen en el seed de la API). */
@@ -610,6 +613,21 @@ export function createSeedDb(): MockDb {
     }),
   ];
 
+  // Grupos B2B de la demo: clientes finales a los que la flota presta servicio, con móviles numerados.
+  const vehicleGroups: (VehicleGroup & { tenantId: string })[] = [
+    { id: SEED_IDS.groups.pedrito, tenantId, name: 'Verduras Pedrito', kind: 'CLIENT', clientTaxId: '76123456-0', notes: 'Reparto de verduras en Santiago', archivedAt: null, createdAt: iso(now - 200 * DAY) },
+    { id: SEED_IDS.groups.minera, tenantId, name: 'Minera Los Andes', kind: 'CLIENT', clientTaxId: null, notes: null, archivedAt: null, createdAt: iso(now - 200 * DAY) },
+  ];
+  const groupOf: Record<string, [string, number]> = {
+    [V.hilux]: [SEED_IDS.groups.pedrito, 1],
+    [DEMO_IDS.sprinter]: [SEED_IDS.groups.pedrito, 2],
+    [DEMO_IDS.h1]: [SEED_IDS.groups.pedrito, 3],
+    [V.volvo]: [SEED_IDS.groups.minera, 1],
+    [DEMO_IDS.scania]: [SEED_IDS.groups.minera, 2],
+    [DEMO_IDS.hino]: [SEED_IDS.groups.minera, 3],
+  };
+  for (const v of vehicles) [v.groupId, v.unitNumber] = groupOf[v.id] ?? [null, null];
+
   const A = SEED_IDS.assignments;
   const U = SEED_IDS.users;
   const assignments: VehicleAssignment[] = [
@@ -1020,5 +1038,6 @@ export function createSeedDb(): MockDb {
     gpsDevices,
     substitutions,
     auditLogs,
+    vehicleGroups,
   };
 }

@@ -91,6 +91,8 @@ export class MockApiClient implements ApiClient {
       const stored = await kv.get<MockDb>(DB_KEY);
       this.db = stored?.version === 10 ? stored : createSeedDb();
       if (!stored || stored.version !== 10) await this.persist();
+      // Demos guardadas antes de los grupos B2B.
+      this.db.vehicleGroups ??= [];
     }
     return this.db;
   }
@@ -154,7 +156,7 @@ export class MockApiClient implements ApiClient {
    */
   private accessOf(db: MockDb, user: MockUser): EffectiveAccess {
     if (user.role !== 'SUBADMIN' || !user.tenantId) {
-      return { permissions: user.role === 'ADMIN' ? [...SUBADMIN_PERMISSIONS] : [], vehicleScope: null, driverScope: null, coveringFor: [] };
+      return { permissions: user.role === 'ADMIN' ? [...SUBADMIN_PERMISSIONS] : [], vehicleScope: null, driverScope: null, groupScope: null, coveringFor: [] };
     }
     const defaults = this.tenantOf(db, user).settings.subadminPermissions ?? [];
     const today = this.todayOf(db, user.tenantId);
@@ -164,9 +166,16 @@ export class MockApiClient implements ApiClient {
       .filter((x): x is { s: MockSubstitution; absent: MockUser } => !!x.absent);
     const owners = [user, ...covering.map((c) => c.absent)];
     const merge = (scopes: (string[] | null)[]) => (scopes.some((x) => x === null) ? null : [...new Set(scopes.flat() as string[])]);
+    // Igual que la API: con grupos, ve los vehículos de esos grupos más los asignados uno a uno.
+    const vehiclesOf = (o: MockUser): string[] | null => {
+      if (!o.groupScope) return o.vehicleScope;
+      const inGroups = db.vehicles.filter((v) => v.tenantId === user.tenantId && v.groupId && o.groupScope!.includes(v.groupId)).map((v) => v.id);
+      return [...new Set([...(o.vehicleScope ?? []), ...inGroups])];
+    };
     return {
       permissions: [...new Set(owners.flatMap((o) => o.permissions ?? defaults))],
-      vehicleScope: merge(owners.map((o) => o.vehicleScope)),
+      vehicleScope: merge(owners.map(vehiclesOf)),
+      groupScope: merge(owners.map((o) => o.groupScope ?? null)),
       driverScope: merge(owners.map((o) => o.driverScope ?? null)),
       coveringFor: covering.map(({ s, absent }) => ({ substitutionId: s.id, kind: s.kind, userId: absent.id, name: `${absent.firstName} ${absent.lastName}`, endsOn: s.endsOn })),
     };
@@ -642,6 +651,7 @@ export class MockApiClient implements ApiClient {
       permissions: input.role === 'SUBADMIN' ? (input.permissions ?? null) : null,
       vehicleScope: input.role === 'SUBADMIN' ? (input.vehicleScope ?? null) : null,
       driverScope: input.role === 'SUBADMIN' ? (input.driverScope ?? null) : null,
+      groupScope: input.role === 'SUBADMIN' ? (input.groupScope ?? null) : null,
     };
     db.users.push(created);
     this.audit(db, user, { action: 'user.created', entityType: 'user', entityId: created.id, data: { name: `${created.firstName} ${created.lastName}`, role: created.role } });
@@ -659,18 +669,19 @@ export class MockApiClient implements ApiClient {
       this.requirePermission(db, user, 'users.write');
       if (target.role !== 'WORKER' || !this.canSeeDriver(db, user, target.id)) throw new ApiError('not_found', 404);
       if ((patch.role && patch.role !== 'WORKER') || patch.isActive !== undefined) throw new ApiError('forbidden', 403);
-      if (patch.permissions !== undefined || patch.vehicleScope !== undefined || patch.driverScope !== undefined) throw new ApiError('forbidden', 403);
+      if (patch.permissions !== undefined || patch.vehicleScope !== undefined || patch.driverScope !== undefined || patch.groupScope !== undefined) throw new ApiError('forbidden', 403);
     }
-    const before = { permissions: target.permissions, vehicleScope: target.vehicleScope, driverScope: target.driverScope };
+    const before = { permissions: target.permissions, vehicleScope: target.vehicleScope, driverScope: target.driverScope, groupScope: target.groupScope };
     Object.assign(target, patch, patch.email ? { email: patch.email.trim().toLowerCase() } : {});
     if (target.role !== 'SUBADMIN') {
       target.permissions = null;
       target.vehicleScope = null;
       target.driverScope = null;
+      target.groupScope = null;
     } else {
       const changedBefore: Record<string, unknown> = {};
       const changedAfter: Record<string, unknown> = {};
-      for (const k of ['permissions', 'vehicleScope', 'driverScope'] as const) {
+      for (const k of ['permissions', 'vehicleScope', 'driverScope', 'groupScope'] as const) {
         if (patch[k] === undefined || JSON.stringify(before[k] ?? null) === JSON.stringify(patch[k] ?? null)) continue;
         changedBefore[k] = before[k] ?? null;
         changedAfter[k] = patch[k] ?? null;
@@ -796,6 +807,7 @@ export class MockApiClient implements ApiClient {
     if (db.vehicles.some((v) => v.tenantId === tenant.id && v.identifier === identifier && !v.archivedAt)) throw new ApiError('identifier_taken', 409);
     if (input.externalGpsId && db.vehicles.some((v) => v.externalGpsId === input.externalGpsId)) throw new ApiError('gps_id_taken', 409);
     if (db.vehicles.filter((v) => v.tenantId === tenant.id && !v.archivedAt).length >= tenant.maxVehicles) throw new ApiError('vehicle_limit_reached', 409);
+    this.checkUnit(db, tenant.id, null, input.groupId ?? null, input.unitNumber ?? null);
     const id = uuid();
     const v: Vehicle = {
       id,
@@ -817,6 +829,8 @@ export class MockApiClient implements ApiClient {
       lastKnownLongitude: null,
       lastKnownAt: null,
       defaultTemplateId: input.defaultTemplateId ?? null,
+      groupId: input.groupId ?? null,
+      unitNumber: input.groupId ? (input.unitNumber ?? null) : null,
       inspectionRegime: input.inspectionRegime ?? null,
       emissionsRegime: input.emissionsRegime ?? null,
       notes: input.notes ?? null,
@@ -832,6 +846,10 @@ export class MockApiClient implements ApiClient {
     this.requirePermission(db, user, patch.status && Object.keys(patch).length === 1 ? 'maintenance.close' : 'vehicles.write');
     const v = this.vehicleOf(db, user, id);
     if (patch.identifier) patch.identifier = patch.identifier.trim().toUpperCase();
+    // Cambiar de grupo cambia qué supervisores lo ven: solo el Admin.
+    if (user.role !== 'ADMIN' && patch.groupId !== undefined && (patch.groupId ?? null) !== (v.groupId ?? null)) throw new ApiError('forbidden', 403);
+    if (patch.groupId === null && patch.unitNumber === undefined) patch.unitNumber = null;
+    this.checkUnit(db, v.tenantId, v.id, patch.groupId !== undefined ? patch.groupId : (v.groupId ?? null), patch.unitNumber !== undefined ? patch.unitNumber : (v.unitNumber ?? null));
     Object.assign(v, patch);
     if (documents) {
       // Conserva el certificado de la renovación aprobada si el documento no cambió (igual que la API).
@@ -847,6 +865,81 @@ export class MockApiClient implements ApiClient {
     v.archivedAt = now();
     db.assignments.filter((a) => a.vehicleId === id && !a.unassignedAt).forEach((a) => (a.unassignedAt = now()));
     await this.persist();
+  };
+
+  /** Igual que la API: grupo activo de la empresa y "móvil N" sin repetir dentro del grupo. */
+  private checkUnit(db: MockDb, tenantId: string, vehicleId: string | null, groupId: string | null, unitNumber: number | null): void {
+    if (!groupId) return;
+    if (!db.vehicleGroups!.some((g) => g.id === groupId && g.tenantId === tenantId && !g.archivedAt)) throw new ApiError('invalid_group', 422);
+    if (unitNumber != null && db.vehicles.some((x) => x.id !== vehicleId && x.tenantId === tenantId && !x.archivedAt && x.groupId === groupId && x.unitNumber === unitNumber)) {
+      throw new ApiError('unit_number_taken', 409);
+    }
+  }
+
+  // --- Grupos de vehículos (cliente final B2B / zona) ------------------------------------------
+  listVehicleGroups: ApiClient['listVehicleGroups'] = async () => {
+    const { db, user } = await this.me('ADMIN', 'SUBADMIN');
+    const access = this.accessOf(db, user);
+    const visible = this.visibleVehicleIds(db, user);
+    const active = db.vehicles.filter((v) => visible.has(v.id) && !v.archivedAt);
+    const groups = db
+      .vehicleGroups!.filter((g) => g.tenantId === user.tenantId && !g.archivedAt && (!access.groupScope || access.groupScope.includes(g.id)))
+      .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
+      .map(({ tenantId: _t, ...g }) => ({ ...clone(g), vehicleCount: active.filter((v) => v.groupId === g.id).length }));
+    return { groups, ungroupedVehicleCount: active.filter((v) => !v.groupId).length };
+  };
+  createVehicleGroup: ApiClient['createVehicleGroup'] = async (input) => {
+    const { db, user } = await this.me('ADMIN');
+    const name = input.name.trim();
+    if (db.vehicleGroups!.some((g) => g.tenantId === user.tenantId && !g.archivedAt && g.name.toLowerCase() === name.toLowerCase())) throw new ApiError('group_name_taken', 409);
+    const g = { id: uuid(), tenantId: user.tenantId!, name, kind: input.kind, clientTaxId: input.clientTaxId?.trim() || null, notes: input.notes?.trim() || null, archivedAt: null, createdAt: now() };
+    db.vehicleGroups!.push(g);
+    this.audit(db, user, { action: 'vehicle_group.created', entityType: 'vehicle_group', entityId: g.id, data: { name: g.name, kind: g.kind } });
+    await this.persist();
+    const { tenantId: _t, ...pub } = g;
+    return clone(pub);
+  };
+  updateVehicleGroup: ApiClient['updateVehicleGroup'] = async (id, patch) => {
+    const { db, user } = await this.me('ADMIN');
+    const g = db.vehicleGroups!.find((x) => x.id === id && x.tenantId === user.tenantId && !x.archivedAt);
+    if (!g) throw new ApiError('not_found', 404);
+    const name = patch.name?.trim();
+    if (name && db.vehicleGroups!.some((x) => x.id !== id && x.tenantId === user.tenantId && !x.archivedAt && x.name.toLowerCase() === name.toLowerCase())) throw new ApiError('group_name_taken', 409);
+    Object.assign(g, {
+      ...(name ? { name } : {}),
+      ...(patch.kind ? { kind: patch.kind } : {}),
+      ...(patch.clientTaxId !== undefined ? { clientTaxId: patch.clientTaxId?.trim() || null } : {}),
+      ...(patch.notes !== undefined ? { notes: patch.notes?.trim() || null } : {}),
+    });
+    await this.persist();
+    const { tenantId: _t, ...pub } = g;
+    return clone(pub);
+  };
+  archiveVehicleGroup: ApiClient['archiveVehicleGroup'] = async (id) => {
+    const { db, user } = await this.me('ADMIN');
+    const g = db.vehicleGroups!.find((x) => x.id === id && x.tenantId === user.tenantId && !x.archivedAt);
+    if (!g) throw new ApiError('not_found', 404);
+    g.archivedAt = now();
+    for (const v of db.vehicles) if (v.groupId === id) [v.groupId, v.unitNumber] = [null, null];
+    for (const u of db.users) if (u.groupScope?.includes(id)) u.groupScope = u.groupScope.filter((x) => x !== id);
+    this.audit(db, user, { action: 'vehicle_group.archived', entityType: 'vehicle_group', entityId: id, data: { name: g.name } });
+    await this.persist();
+  };
+  addVehiclesToGroup: ApiClient['addVehiclesToGroup'] = async (id, vehicleIds) => {
+    const { db, user } = await this.me('ADMIN');
+    if (!db.vehicleGroups!.some((x) => x.id === id && x.tenantId === user.tenantId && !x.archivedAt)) throw new ApiError('not_found', 404);
+    const vehicles = [...new Set(vehicleIds)].map((vid) => db.vehicles.find((v) => v.id === vid && v.tenantId === user.tenantId && !v.archivedAt));
+    if (vehicles.some((v) => !v)) throw new ApiError('invalid_vehicles', 422);
+    let next = Math.max(0, ...db.vehicles.filter((v) => v.groupId === id && !v.archivedAt).map((v) => v.unitNumber ?? 0)) + 1;
+    const moved: string[] = [];
+    for (const v of (vehicles as Vehicle[]).sort((a, b) => a.identifier.localeCompare(b.identifier))) {
+      if (v.groupId === id) continue;
+      [v.groupId, v.unitNumber] = [id, next++];
+      moved.push(v.id);
+    }
+    if (moved.length) this.audit(db, user, { action: 'vehicle_group.vehicles_added', entityType: 'vehicle_group', entityId: id, data: { vehicleIds: moved } });
+    await this.persist();
+    return this.listVehicleGroups();
   };
 
   linkVehicleGps: ApiClient['linkVehicleGps'] = async (vehicleId, link) => {
@@ -1438,7 +1531,7 @@ export class MockApiClient implements ApiClient {
   getExpenseSummary: ApiClient['getExpenseSummary'] = (opts) => this.expenses.summary(opts);
   updateExpense: ApiClient['updateExpense'] = (id, patch) => this.expenses.update(id, patch);
   deleteExpense: ApiClient['deleteExpense'] = (id) => this.expenses.remove(id);
-  downloadExpensesZip: ApiClient['downloadExpensesZip'] = (month, uploadedById) => this.expenses.zip(month, uploadedById);
+  downloadExpensesZip: ApiClient['downloadExpensesZip'] = (month, uploadedById, groupId) => this.expenses.zip(month, uploadedById, groupId);
 
   // --- Power BI / API de reportes ---------------------------------------------------------------
   getReporting: ApiClient['getReporting'] = () => this.reporting.overview();

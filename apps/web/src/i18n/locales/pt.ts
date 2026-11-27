@@ -1,5 +1,6 @@
 import type { Messages } from './es';
 import { expensesPt } from './expenses';
+import { groupsPt } from './groups';
 import { documentsPt } from './documents';
 import { reportingPt } from './reporting';
 import { scoringPt } from './scoring';
@@ -9,6 +10,7 @@ import { vacationsPt } from './vacations';
 const pt: Messages = {
   ...extraPt,
   ...expensesPt,
+  ...groupsPt,
   ...documentsPt,
   ...vacationsPt,
   ...reportingPt,

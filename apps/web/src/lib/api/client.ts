@@ -77,6 +77,9 @@ import type {
   UUID,
   Vehicle,
   VehicleAssignment,
+  VehicleGroup,
+  VehicleGroupKind,
+  VehicleGroupList,
   VehicleDocument,
   VehicleStatus,
   VehicleType,
@@ -135,6 +138,15 @@ export interface UserInput {
   vehicleScope?: UUID[] | null;
   /** Solo SUBADMIN. null = todos los conductores (incluidos los futuros). */
   driverScope?: UUID[] | null;
+  /** Solo SUBADMIN. Grupos que maneja (ve todos sus vehículos). null = sin restricción por grupo. */
+  groupScope?: UUID[] | null;
+}
+
+export interface VehicleGroupInput {
+  name: string;
+  kind: VehicleGroupKind;
+  clientTaxId?: string | null;
+  notes?: string | null;
 }
 
 export interface SubstitutionInput {
@@ -168,6 +180,9 @@ export interface VehicleInput {
   externalGpsProvider?: string | null;
   externalGpsId?: string | null;
   defaultTemplateId?: UUID | null;
+  /** Grupo (solo el Admin lo cambia) y número de móvil dentro del grupo. */
+  groupId?: UUID | null;
+  unitNumber?: number | null;
   /** Excepción a la periodicidad de revisión técnica / gases (null = según el tipo de vehículo). */
   inspectionRegime?: Vehicle['inspectionRegime'];
   emissionsRegime?: Vehicle['emissionsRegime'];
@@ -349,6 +364,16 @@ export interface ApiClient {
   updateVehicle(id: UUID, patch: Partial<VehicleInput> & { status?: VehicleStatus }): Promise<Vehicle>;
   /** DELETE /vehicles/:id (baja lógica: archived_at) */
   archiveVehicle(id: UUID): Promise<void>;
+  /** GET /vehicle-groups — grupos (los del alcance, si es supervisor) con su cantidad de vehículos */
+  listVehicleGroups(): Promise<VehicleGroupList>;
+  /** POST /vehicle-groups (solo ADMIN) */
+  createVehicleGroup(input: VehicleGroupInput): Promise<VehicleGroup>;
+  /** PATCH /vehicle-groups/:id (solo ADMIN) */
+  updateVehicleGroup(id: UUID, patch: Partial<VehicleGroupInput>): Promise<VehicleGroup>;
+  /** DELETE /vehicle-groups/:id (solo ADMIN): los vehículos quedan sin grupo */
+  archiveVehicleGroup(id: UUID): Promise<void>;
+  /** POST /vehicle-groups/:id/vehicles { vehicleIds } (solo ADMIN): los agrega con el siguiente número de móvil */
+  addVehiclesToGroup(id: UUID, vehicleIds: UUID[]): Promise<VehicleGroupList>;
   /** PUT /vehicles/:id/gps-link — null desvincula. */
   linkVehicleGps(vehicleId: UUID, link: { integrationId: UUID; externalId: string } | null): Promise<Vehicle>;
 
@@ -404,14 +429,14 @@ export interface ApiClient {
   uploadExpense(file: File, input: ExpenseUploadInput): Promise<ExpenseInvoice>;
   /** GET /expenses?month=&vehicleId=&uploadedById=&status= */
   listExpenses(filter?: ExpenseFilter): Promise<ExpenseInvoice[]>;
-  /** GET /expenses/summary?month=&months=&uploadedById= */
-  getExpenseSummary(opts?: { month?: string; months?: number; uploadedById?: string }): Promise<ExpenseSummary>;
+  /** GET /expenses/summary?month=&months=&uploadedById=&groupId= */
+  getExpenseSummary(opts?: { month?: string; months?: number; uploadedById?: string; groupId?: string }): Promise<ExpenseSummary>;
   /** PATCH /expenses/:id — corrige y/o confirma (`confirm: true`) */
   updateExpense(id: UUID, patch: ExpensePatch): Promise<ExpenseInvoice>;
   /** DELETE /expenses/:id */
   deleteExpense(id: UUID): Promise<void>;
   /** GET /expenses/export.zip?month= — PDFs del mes + resumen.csv */
-  downloadExpensesZip(month: string, uploadedById?: string): Promise<Blob>;
+  downloadExpensesZip(month: string, uploadedById?: string, groupId?: string): Promise<Blob>;
 
   // Renovación de documentos ----------------------------------------------------------------
   /** GET /document-renewals?status=&vehicleId= (conductor: las suyas; supervisor: su alcance) */
