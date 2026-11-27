@@ -36,6 +36,8 @@ export const SEED_IDS = {
   },
   legal: {
     terms: '019a0000-0000-7000-8000-000000000601',
+    /** Términos 2026-11-27: conservación de 6 meses al cancelar o suspender (sección 8). */
+    termsV2: '019a0000-0000-7000-8000-000000000604',
     privacy: '019a0000-0000-7000-8000-000000000602',
     cookies: '019a0000-0000-7000-8000-000000000603',
   },

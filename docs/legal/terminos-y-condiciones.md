@@ -1,6 +1,6 @@
 # Términos y Condiciones de Servicio de ControlFlota
 
-**Versión:** 2026-11-25 · **Vigente desde:** [FECHA DE LANZAMIENTO]
+**Versión:** 2026-11-27 · **Vigente desde:** [FECHA DE LANZAMIENTO]
 
 > ⚠️ **Borrador para revisión legal.** Debe ser revisado por un abogado antes de
 > publicarse, en especial las secciones 10 (responsabilidad) y 15 (ley aplicable:
@@ -72,7 +72,8 @@ base legal para ese tratamiento según la ley laboral y de datos de su país.
 - Avisaremos cualquier cambio de precio con al menos 30 días de anticipación; se
   aplicará desde la siguiente renovación.
 - Si un pago falla, avisaremos y daremos al menos 14 días para regularizarlo antes de
-  suspender la cuenta. Durante la suspensión los datos se conservan.
+  suspender la cuenta. Durante la suspensión los datos se conservan según la
+  sección 8.
 
 ## 7. Prueba gratuita
 
@@ -89,9 +90,13 @@ Cliente lo haya aceptado expresamente.**
   Servicio funciona con normalidad. Puede revertirse antes de esa fecha con un clic.
 - No hay cargos por cancelar. Los montos de períodos ya iniciados no se reembolsan,
   salvo cuando la ley aplicable lo exija.
-- Después de la fecha efectiva, la cuenta queda en solo lectura durante **[30] días**
-  para que el Cliente exporte sus datos. Luego los datos se eliminan según la
-  Política de Privacidad.
+- Después de la fecha efectiva de cancelación, o si la cuenta se suspende por falta
+  de pago, conservamos los Datos del Cliente durante **6 meses**. Al inicio de ese
+  plazo enviamos al administrador un enlace para descargar toda su información
+  (planillas, datos y archivos), válido hasta el final del plazo. Si el Cliente
+  vuelve a contratar antes, no se borra nada. Cumplido el plazo, eliminamos de forma
+  definitiva los datos y archivos, salvo los que la ley nos obliga a conservar
+  (facturación del servicio y registro de aceptación de estos Términos).
 
 ## 9. Disponibilidad y soporte
 

@@ -26,7 +26,7 @@ import type {
 } from '../types';
 import { MockExpenses } from './expenses-mock';
 import { MockRenewals } from './renewals-mock';
-import { CURRENT_LEGAL_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockSubstitution, type MockUser } from './seed-data';
+import { CURRENT_LEGAL_VERSION, CURRENT_TERMS_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockSubstitution, type MockUser } from './seed-data';
 
 const DB_KEY = 'cf_mock_db';
 const SESSION_KEY = 'cf_mock_session';
@@ -38,7 +38,7 @@ const uuid = () => crypto.randomUUID();
 const clone = <T>(v: T): T => structuredClone(v);
 
 const LEGAL_REQUIRED: LegalDocumentRef[] = [
-  { type: 'TERMS_OF_SERVICE', version: CURRENT_LEGAL_VERSION },
+  { type: 'TERMS_OF_SERVICE', version: CURRENT_TERMS_VERSION },
   { type: 'PRIVACY_POLICY', version: CURRENT_LEGAL_VERSION },
 ];
 

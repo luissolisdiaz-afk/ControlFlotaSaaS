@@ -19,7 +19,7 @@ Marco cubierto: RGPD (UE), CCPA/CPRA (California), LGPD (Brasil), Ley 19.628 y L
 Gmail/Yahoo para remitentes masivos.
 
 Documentos internos relacionados (no se publican):
-- [Recomendación de retención de datos](../compliance/retencion-de-datos.md) — **no implementada**.
+- [Recomendación de retención de datos](../compliance/retencion-de-datos.md) — la regla aplicada (6 meses tras cancelar o suspender) está en la sección 8 de los Términos 2026-11-27.
 - [Diseño de cancelación simple y baja de correos](../compliance/cancelacion-y-baja-de-correos.md).
 - [Justificación del SLA](../compliance/sla-justificacion.md).
 - [Auditoría de licencias y SDKs](../compliance/auditoria-licencias-y-sdks.md).
