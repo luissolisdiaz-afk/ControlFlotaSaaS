@@ -21,6 +21,7 @@ import type {
   ChecklistSubmission,
   ChecklistTemplate,
   CompanyKpis,
+  DataExportInfo,
   CookieConsentChoice,
   DistanceUnit,
   EmailCategory,
@@ -304,6 +305,7 @@ export interface ApiClient {
   cancelSubscription(reason?: string): Promise<Tenant>;
   /** POST /tenant/subscription/resume (deshace la cancelación antes de que sea efectiva) */
   resumeSubscription(): Promise<Tenant>;
+  getDataExport(): Promise<DataExportInfo>;
 
   /** GET /users */
   listUsers(): Promise<User[]>;

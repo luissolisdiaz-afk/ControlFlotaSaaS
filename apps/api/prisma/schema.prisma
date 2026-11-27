@@ -367,6 +367,15 @@ model Tenant {
   cancellationReason  String?   @map("cancellation_reason") @db.VarChar(500) // Opcional, nunca obligatorio
   cancelledAt         DateTime? @map("cancelled_at") @db.Timestamptz(3)
 
+  // Retención (decisión de Luis, 2026-11-26): mientras la empresa está activa se guarda todo.
+  // Al quedar CANCELLED o SUSPENDED se fija data_purge_at = +6 meses, se genera una
+  // exportación completa con enlace de descarga y, al cumplirse el plazo, se borran sus
+  // archivos y datos (src/tenant/data-retention.service.ts). Si vuelve a pagar, se anula.
+  dataPurgeAt  DateTime? @map("data_purge_at") @db.Timestamptz(3)
+  // { parts: [{ key, sizeBytes }], createdAt } — ZIP(s) de la exportación
+  dataExport   Json?     @map("data_export") @db.JsonB
+  dataPurgedAt DateTime? @map("data_purged_at") @db.Timestamptz(3)
+
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -392,6 +401,7 @@ model Tenant {
   cancelRequestedBy    User?                    @relation("TenantCancelRequestedBy", fields: [cancelRequestedById], references: [id], onDelete: SetNull)
 
   @@index([status])
+  @@index([dataPurgeAt])
   @@map("tenants")
 }
 

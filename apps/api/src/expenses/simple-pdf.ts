@@ -130,3 +130,70 @@ export function buildDemoInvoicePdf(inv: DemoInvoice): Uint8Array {
     { x: 370, y: 300 - (rows.length - 1) * 18 - 8, w: 190, h: rows.length * 18 + 6 },
   ]);
 }
+
+export interface PdfImagePage {
+  /** JPEG de la página */
+  jpeg: Uint8Array;
+  /** Píxeles del JPEG */
+  widthPx: number;
+  heightPx: number;
+  /** Tamaño de la página en puntos (1/72") */
+  widthPt: number;
+  heightPt: number;
+}
+
+/**
+ * PDF con una imagen JPEG por página (DCTDecode, sin recomprimir). Se usa para achicar PDF
+ * escaneados: cada página se vuelve a dibujar a menor resolución.
+ */
+export function buildImagePdf(pages: PdfImagePage[]): Uint8Array {
+  const ascii = (s: string) => {
+    const b = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+    return b;
+  };
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  const push = (c: Uint8Array) => {
+    chunks.push(c);
+    length += c.length;
+  };
+  const offsets: number[] = [];
+  const obj = (n: number, head: string, stream?: Uint8Array) => {
+    offsets[n] = length;
+    push(ascii(`${n} 0 obj\n${head}\n`));
+    if (stream) {
+      push(ascii('stream\n'));
+      push(stream);
+      push(ascii('\nendstream\n'));
+    }
+    push(ascii('endobj\n'));
+  };
+  push(ascii('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n'));
+  // 1 catálogo, 2 páginas, luego por página: página, imagen, contenido.
+  const kids = pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`);
+  pages.forEach((p, i) => {
+    const pageN = 3 + i * 3;
+    const w = p.widthPt.toFixed(2);
+    const h = p.heightPt.toFixed(2);
+    const content = ascii(`q ${w} 0 0 ${h} 0 0 cm /Im0 Do Q`);
+    obj(pageN, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /XObject << /Im0 ${pageN + 1} 0 R >> >> /Contents ${pageN + 2} 0 R >>`);
+    obj(pageN + 1, `<< /Type /XObject /Subtype /Image /Width ${p.widthPx} /Height ${p.heightPx} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpeg.length} >>`, p.jpeg);
+    obj(pageN + 2, `<< /Length ${content.length} >>`, content);
+  });
+  const count = 3 + pages.length * 3;
+  const xref = length;
+  let tail = `xref\n0 ${count}\n0000000000 65535 f \n`;
+  for (let n = 1; n < count; n++) tail += `${String(offsets[n]).padStart(10, '0')} 00000 n \n`;
+  tail += `trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  push(ascii(tail));
+  const out = new Uint8Array(length);
+  let o = 0;
+  for (const c of chunks) {
+    out.set(c, o);
+    o += c.length;
+  }
+  return out;
+}

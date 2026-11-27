@@ -95,6 +95,9 @@ export function serializeTenant(t: Tenant, billing?: TenantBilling) {
     cancelEffectiveAt: iso(t.cancelEffectiveAt),
     cancellationReason: t.cancellationReason,
     cancelledAt: iso(t.cancelledAt),
+    // Retención: fecha en que se borrará la información (solo empresas canceladas o suspendidas).
+    dataPurgeAt: iso(t.dataPurgeAt),
+    dataPurgedAt: iso(t.dataPurgedAt),
     createdAt: t.createdAt.toISOString(),
   };
 }

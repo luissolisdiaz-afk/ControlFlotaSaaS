@@ -11,6 +11,9 @@ import { isoDateTime, parse } from '../common/zod';
 import { env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { MIN_DOCUMENT_IMAGE } from '../documents/prt-rules';
+import { loadPdfJs } from '../expenses/pdf-text';
+import { pdfToLines } from '../expenses/pdf-lines';
+import { compressPdf, compressPhoto } from './compress';
 import { ALLOWED_BY_KIND, imageSize, sniffMime } from './file-type';
 import { StorageService } from './storage.service';
 
@@ -52,17 +55,34 @@ export class UploadsController {
       }
     }
 
+    // Compresión para que años de evidencias ocupen poco (ver compress.ts). Si no conviene, va el original.
+    let content: Buffer = file.buffer;
+    let stored = sniffed;
+    if (fields.kind === 'PHOTO') {
+      const small = await compressPhoto(content, sniffed.mime);
+      if (small) {
+        content = small.buffer;
+        stored = { mime: small.mime, ext: small.ext };
+      }
+    } else if (fields.kind === 'DOCUMENT' && sniffed.mime === 'application/pdf') {
+      const hasText = await loadPdfJs()
+        .then((pdfjs) => pdfToLines(pdfjs, new Uint8Array(content), 1))
+        .then((l) => l.length > 3)
+        .catch(() => false);
+      content = (await compressPdf(content, hasText)) ?? content;
+    }
+
     const month = new Date().toISOString().slice(0, 7);
-    const key = `tenants/${user.tenantId}/${fields.kind.toLowerCase()}/${month}/${randomUUID()}.${sniffed.ext}`;
-    await this.storage.put(key, file.buffer, sniffed.mime);
+    const key = `tenants/${user.tenantId}/${fields.kind.toLowerCase()}/${month}/${randomUUID()}.${stored.ext}`;
+    await this.storage.put(key, content, stored.mime);
     await this.prisma.attachment.create({
       data: {
         tenantId: user.tenantId,
         kind: fields.kind,
         storageKey: key,
-        mimeType: sniffed.mime,
-        sizeBytes: file.size,
-        sha256: createHash('sha256').update(file.buffer).digest('hex'),
+        mimeType: stored.mime,
+        sizeBytes: content.length,
+        sha256: createHash('sha256').update(content).digest('hex'),
         uploadedById: user.userId,
         latitude: fields.latitude ?? null,
         longitude: fields.longitude ?? null,

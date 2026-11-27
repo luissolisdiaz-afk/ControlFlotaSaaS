@@ -1,7 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { createReadStream } from 'node:fs';
+import { DeleteObjectCommand, DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable } from '@nestjs/common';
 import { env } from '../config/env';
@@ -47,6 +48,38 @@ export class StorageService {
     const path = this.localPath(key);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, body, { flag: 'wx' });
+  }
+
+  /** Sube un archivo grande desde disco sin cargarlo en memoria (exportaciones). */
+  async putFile(key: string, path: string, contentType: string): Promise<void> {
+    if (env().STORAGE_DRIVER === 's3') {
+      const { size } = await stat(path);
+      await this.client().send(new PutObjectCommand({ Bucket: env().S3_BUCKET, Key: key, Body: createReadStream(path), ContentLength: size, ContentType: contentType }));
+      return;
+    }
+    const dest = this.localPath(key);
+    await mkdir(dirname(dest), { recursive: true });
+    await copyFile(path, dest);
+  }
+
+  /** Borra TODOS los archivos de una empresa (`tenants/<id>/`), al cumplirse su plazo de retención. */
+  async removeTenant(tenantId: string): Promise<number> {
+    if (!/^[0-9a-f-]{36}$/.test(tenantId)) throw new Error('tenantId inválido');
+    const prefix = `tenants/${tenantId}/`;
+    if (env().STORAGE_DRIVER === 's3') {
+      let removed = 0;
+      let token: string | undefined;
+      do {
+        const page = await this.client().send(new ListObjectsV2Command({ Bucket: env().S3_BUCKET, Prefix: prefix, ContinuationToken: token, MaxKeys: 1000 }));
+        const keys = (page.Contents ?? []).map((o) => ({ Key: o.Key! }));
+        if (keys.length) await this.client().send(new DeleteObjectsCommand({ Bucket: env().S3_BUCKET, Delete: { Objects: keys, Quiet: true } }));
+        removed += keys.length;
+        token = page.IsTruncated ? page.NextContinuationToken : undefined;
+      } while (token);
+      return removed;
+    }
+    await rm(join(resolve(env().STORAGE_LOCAL_DIR), prefix), { recursive: true, force: true });
+    return -1;
   }
 
   /** Borra un archivo (p. ej. el PDF de una factura de gasto eliminada). No falla si no existe. */

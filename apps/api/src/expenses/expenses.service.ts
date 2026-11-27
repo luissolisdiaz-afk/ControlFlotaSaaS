@@ -9,6 +9,7 @@ import { canSeeVehicle, type TenantPrincipal } from '../common/principal';
 import { safeFileName, ZipWriter } from '../common/zip';
 import { PrismaService } from '../prisma/prisma.service';
 import { sniffMime } from '../uploads/file-type';
+import { compressPdf } from '../uploads/compress';
 import { StorageService } from '../uploads/storage.service';
 import { normalizeRut, roundTo, type InvoiceExtraction } from './invoice-extract';
 import { extractInvoiceFromPdf } from './pdf-text';
@@ -169,13 +170,18 @@ export class ExpensesService {
       if (sameDoc) throw new ApiError('duplicate_invoice', 409, 'Esta factura ya fue registrada', { expenseId: sameDoc.id });
     }
 
+    // Los montos ya se leyeron del original; un escaneo pesado se guarda a menor resolución.
+    const body = (await compressPdf(file.buffer, !ex.warnings.includes('no_text'))) ?? file.buffer;
     const key = `tenants/${user.tenantId}/expense/${new Date().toISOString().slice(0, 7)}/${randomUUID()}.pdf`;
-    await this.storage.put(key, file.buffer, 'application/pdf');
+    await this.storage.put(key, body, 'application/pdf');
     const dec = (v: number | null) => (v == null ? null : new Prisma.Decimal(v));
     try {
       const created = await this.prisma.$transaction(async (tx) => {
         const att = await tx.attachment.create({
-          data: { tenantId: user.tenantId, kind: 'DOCUMENT', storageKey: key, mimeType: 'application/pdf', sizeBytes: file.size, sha256, uploadedById: user.userId },
+          data: {
+            tenantId: user.tenantId, kind: 'DOCUMENT', storageKey: key, mimeType: 'application/pdf', sizeBytes: body.length,
+            sha256: body === file.buffer ? sha256 : createHash('sha256').update(body).digest('hex'), uploadedById: user.userId,
+          },
           select: { id: true },
         });
         return tx.expenseInvoice.create({
