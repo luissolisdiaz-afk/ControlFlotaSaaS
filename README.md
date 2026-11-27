@@ -5,14 +5,19 @@ Arquitectura API-First: una API REST (NestJS + Prisma + PostgreSQL) consumida po
 
 ## Estado
 
+Actualizado el 2026-11-27. Todo lo marcado ✅ está en `main`, compila y pasa las pruebas
+(API: 75 unitarias y 50 e2e contra PostgreSQL; web: build, tests, licencias y contraste).
+
 | Paso | Contenido | Estado |
 |------|-----------|--------|
-| 1 | Esquema de base de datos (`apps/api/prisma/schema.prisma` + migración) | ✅ |
+| 1 | Esquema de base de datos (`apps/api/prisma/schema.prisma` + migraciones) | ✅ |
 | 2 | Seed de datos demo y 2 plantillas predefinidas | ✅ |
-| — | Cumplimiento legal: textos legales, registro de aceptación, baja de correos, cancelación simple, licencias, SLA (`docs/legal`, `docs/compliance`) | ✅ (textos pendientes de revisión legal) |
-| 3 | Backend API: auth JWT, guards de tenant/roles, CRUD, motor de checklists, dashboards | Pendiente |
-| 4 | Frontend web responsivo (`apps/web`, ver [README](apps/web/README.md)) | ✅ (con datos demo hasta que exista la API) |
-| 5 | Empaquetado móvil con Capacitor (APK / Xcode) | Pendiente |
+| — | Cumplimiento legal: textos legales versionados, registro de aceptación, baja de correos, cancelación simple, licencias, SLA (`docs/legal`, `docs/compliance`) | ✅ (textos pendientes de revisión de un abogado) |
+| 3 | Backend API (`apps/api`): auth JWT con refresh rotativo, guards de empresa y roles, CRUD, motor de checklists, rutas, alertas, dashboards, integraciones GPS (Traccar, Wialon, Plaspy, webhook), facturación del dueño, SMTP y WhatsApp | ✅ (ver pendientes en [apps/api/README.md](apps/api/README.md#pendientes)) |
+| 4 | Frontend web responsivo (`apps/web`): paneles de Superadmin, Admin, Supervisor y Conductor, conectado a la API (`VITE_DATA_SOURCE=http`) o a datos demo en el navegador | ✅ |
+| 5 | App móvil con Capacitor: la web ya usa cámara, GPS y almacenamiento nativos (`@capacitor/*`) y `capacitor.config.ts` está listo | 🟡 Falta generar los proyectos Android/iOS (`npx cap add android`/`ios`), compilar el APK y el proyecto de Xcode, y publicarlos en las tiendas |
+| — | Módulos agregados: alcance del supervisor y modo vacaciones / licencia médica, facturas de gastos, renovación de revisión técnica y gases (PRT), compresión y retención de 6 meses, Power BI (OData), evaluación de conductores 1-100 | ✅ |
+| — | Instalación con Docker en Ubuntu Server (amd64 / arm64), ver [docs/instalacion/ubuntu-server.md](docs/instalacion/ubuntu-server.md) | ✅ (imágenes aún no probadas en un servidor real) |
 
 ## Estructura del monorepo
 
