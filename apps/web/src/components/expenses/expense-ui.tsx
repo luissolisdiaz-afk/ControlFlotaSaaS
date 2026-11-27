@@ -141,23 +141,44 @@ export function ExpenseBars({
 }
 
 /** Lista con barra horizontal proporcional (por tipo, vehículo o persona). */
-export function BreakdownList({ items, currency }: { items: { key: string; label: React.ReactNode; total: number; count: number }[]; currency: string }) {
+export function BreakdownList({
+  items,
+  currency,
+  onSelect,
+}: {
+  items: { key: string; label: React.ReactNode; total: number; count: number; detail?: React.ReactNode }[];
+  currency: string;
+  /** Si viene, cada fila es un botón (por ejemplo, para bajar al detalle de un móvil). */
+  onSelect?: (key: string) => void;
+}) {
   const { t } = useTranslation();
   const money = useMoney(currency);
   const max = Math.max(1, ...items.map((i) => i.total));
+  const row = (i: (typeof items)[number]) => (
+    <>
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="min-w-0 truncate font-semibold">{i.label}</span>
+        <span className="shrink-0 tabular">
+          {money(i.total)} <span className="text-ink-muted">· {t('expenses.invoices', { count: i.count })}</span>
+        </span>
+      </div>
+      {i.detail ? <div className="mt-0.5 text-right text-xs">{i.detail}</div> : null}
+      <div className="mt-1 h-2 rounded-full bg-sunken" aria-hidden="true">
+        <div className="h-2 rounded-full bg-ink" style={{ width: `${(Math.max(0, i.total) / max) * 100}%` }} />
+      </div>
+    </>
+  );
   return (
     <ul className="space-y-3">
       {items.map((i) => (
         <li key={i.key}>
-          <div className="flex items-baseline justify-between gap-3 text-sm">
-            <span className="min-w-0 truncate font-semibold">{i.label}</span>
-            <span className="shrink-0 tabular">
-              {money(i.total)} <span className="text-ink-muted">· {t('expenses.invoices', { count: i.count })}</span>
-            </span>
-          </div>
-          <div className="mt-1 h-2 rounded-full bg-sunken" aria-hidden="true">
-            <div className="h-2 rounded-full bg-ink" style={{ width: `${(Math.max(0, i.total) / max) * 100}%` }} />
-          </div>
+          {onSelect ? (
+            <button type="button" className="-mx-2 block w-[calc(100%+1rem)] rounded px-2 py-1 text-left hover:bg-sunken focus-visible:bg-sunken" onClick={() => onSelect(i.key)}>
+              {row(i)}
+            </button>
+          ) : (
+            row(i)
+          )}
         </li>
       ))}
     </ul>

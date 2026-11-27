@@ -162,7 +162,7 @@ export function serializeVehicle(v: Vehicle & { documents?: VehicleDocument[] })
     lastKnownAt: iso(v.lastKnownAt),
     defaultTemplateId: v.defaultTemplateId,
     groupId: v.groupId,
-    unitNumber: v.unitNumber,
+    unitLabel: v.unitLabel,
     inspectionRegime: v.inspectionRegime,
     emissionsRegime: v.emissionsRegime,
     notes: v.notes,

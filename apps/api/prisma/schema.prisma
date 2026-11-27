@@ -594,10 +594,12 @@ model Vehicle {
   // Plantilla de checklist que se usa por defecto para este vehículo.
   defaultTemplateId String? @map("default_template_id") @db.Uuid
 
-  // Grupo B2B (cliente final al que presta servicio, o zona) y número de móvil dentro de él.
+  // Grupo B2B (cliente final al que presta servicio, o zona) y nombre del móvil dentro de él.
   // Un vehículo está en un solo grupo, así el gasto por cliente nunca se cuenta dos veces.
-  groupId    String? @map("group_id") @db.Uuid
-  unitNumber Int?    @map("unit_number") // "Móvil 7": único dentro del grupo (índice parcial en la migración)
+  groupId   String? @map("group_id") @db.Uuid
+  // Nombre libre que le pone el cliente ("Móvil 7", "Camión Norte 2"…). Único dentro del grupo
+  // sin distinguir mayúsculas (índice parcial en la migración).
+  unitLabel String? @map("unit_label") @db.VarChar(40)
 
   notes      String?
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3) // Baja lógica: conserva historial

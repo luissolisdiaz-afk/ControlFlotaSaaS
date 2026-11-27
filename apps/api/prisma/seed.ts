@@ -330,7 +330,7 @@ async function main(): Promise<void> {
           externalGpsProvider: null,
           externalGpsId: null,
           groupId: SEED_IDS.groups.pedrito,
-          unitNumber: 1,
+          unitLabel: 'Camión 1',
         },
         {
           id: SEED_IDS.vehicles.navara,
@@ -347,7 +347,7 @@ async function main(): Promise<void> {
           externalGpsProvider: null,
           externalGpsId: null,
           groupId: null,
-          unitNumber: null,
+          unitLabel: null,
         },
         {
           id: SEED_IDS.vehicles.volvo,
@@ -364,7 +364,7 @@ async function main(): Promise<void> {
           externalGpsProvider: 'traccar',
           externalGpsId: '357073291234567', // IMEI del equipo GPS
           groupId: SEED_IDS.groups.minera,
-          unitNumber: 1,
+          unitLabel: 'Móvil Norte 1',
         },
       ];
 

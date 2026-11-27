@@ -53,9 +53,9 @@ interface VehicleForm {
   externalGpsProvider: string;
   externalGpsId: string;
   defaultTemplateId: string;
-  /** Grupo B2B ('' = sin grupo) y número de móvil dentro del grupo. */
+  /** Grupo B2B ('' = sin grupo) y nombre libre del móvil dentro del grupo. */
   groupId: string;
-  unitNumber: string;
+  unitLabel: string;
   /** '' = según el tipo de vehículo (configuración de la empresa) */
   inspectionRegime: InspectionRegime | '';
   emissionsRegime: InspectionRegime | '';
@@ -99,7 +99,7 @@ export function FleetPage() {
       (vehicles.data ?? [])
         .filter((v) => (!filter || v.status === filter) && (!groupFilter || (v.groupId ?? 'none') === groupFilter))
         // Dentro de un grupo, en orden de móvil.
-        .sort((a, b) => (groupFilter && groupFilter !== 'none' ? (a.unitNumber ?? 1e9) - (b.unitNumber ?? 1e9) : 0) || a.identifier.localeCompare(b.identifier)),
+        .sort((a, b) => (groupFilter && groupFilter !== 'none' ? (a.unitLabel ?? '\uffff').localeCompare(b.unitLabel ?? '\uffff', undefined, { numeric: true }) : 0) || a.identifier.localeCompare(b.identifier)),
     [vehicles.data, filter, groupFilter],
   );
 
@@ -108,7 +108,7 @@ export function FleetPage() {
     setEditing(v);
     setForm(
       v === 'new'
-        ? { identifier: '', brand: '', model: '', year: String(new Date().getFullYear()), type: 'PICKUP', color: '', vin: '', odometer: '0', fuelCapacity: '', externalGpsProvider: '', externalGpsId: '', defaultTemplateId: '', groupId: groupFilter && groupFilter !== 'none' ? groupFilter : '', unitNumber: '', inspectionRegime: '', emissionsRegime: '', notes: '', documents: [] }
+        ? { identifier: '', brand: '', model: '', year: String(new Date().getFullYear()), type: 'PICKUP', color: '', vin: '', odometer: '0', fuelCapacity: '', externalGpsProvider: '', externalGpsId: '', defaultTemplateId: '', groupId: groupFilter && groupFilter !== 'none' ? groupFilter : '', unitLabel: '', inspectionRegime: '', emissionsRegime: '', notes: '', documents: [] }
         : {
             identifier: v.identifier,
             brand: v.brand,
@@ -123,7 +123,7 @@ export function FleetPage() {
             externalGpsId: v.externalGpsId ?? '',
             defaultTemplateId: v.defaultTemplateId ?? '',
             groupId: v.groupId ?? '',
-            unitNumber: v.unitNumber ? String(v.unitNumber) : '',
+            unitLabel: v.unitLabel ?? '',
             inspectionRegime: v.inspectionRegime ?? '',
             emissionsRegime: v.emissionsRegime ?? '',
             notes: v.notes ?? '',
@@ -154,7 +154,7 @@ export function FleetPage() {
       defaultTemplateId: form.defaultTemplateId || null,
       // El grupo solo lo cambia el Admin (la API rechaza el cambio de un supervisor).
       ...(isAdmin ? { groupId: form.groupId || null } : {}),
-      unitNumber: form.groupId && form.unitNumber ? Number(form.unitNumber) : null,
+      unitLabel: form.groupId ? form.unitLabel.trim() || null : null,
       inspectionRegime: form.inspectionRegime || null,
       emissionsRegime: form.emissionsRegime || null,
       notes: form.notes.trim() || null,
@@ -269,7 +269,7 @@ export function FleetPage() {
                   {v.groupId ? (
                     <span className="mt-1 block text-xs font-semibold">
                       {groupName(v.groupId)}
-                      {v.unitNumber ? ` · ${t('groups.unitShort', { n: v.unitNumber })}` : ''}
+                      {v.unitLabel ? ` · ${v.unitLabel}` : ''}
                     </span>
                   ) : null}
                   {v.externalGpsId ? (
@@ -391,7 +391,7 @@ export function FleetPage() {
               )}
             </Field>
             <Field label={t('groups.unit')} hint={t('groups.unitHint')}>
-              {(p) => <Input {...p} type="number" min={1} max={9999} inputMode="numeric" disabled={!form.groupId} value={form.unitNumber} onChange={(e) => set('unitNumber', e.target.value)} />}
+              {(p) => <Input {...p} maxLength={40} disabled={!form.groupId} placeholder={t('groups.unitPlaceholder')} value={form.unitLabel} onChange={(e) => set('unitLabel', e.target.value)} />}
             </Field>
             <Field label={t('fleet.template')}>
               {(p) => (

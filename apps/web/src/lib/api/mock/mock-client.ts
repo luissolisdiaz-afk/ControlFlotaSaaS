@@ -807,7 +807,7 @@ export class MockApiClient implements ApiClient {
     if (db.vehicles.some((v) => v.tenantId === tenant.id && v.identifier === identifier && !v.archivedAt)) throw new ApiError('identifier_taken', 409);
     if (input.externalGpsId && db.vehicles.some((v) => v.externalGpsId === input.externalGpsId)) throw new ApiError('gps_id_taken', 409);
     if (db.vehicles.filter((v) => v.tenantId === tenant.id && !v.archivedAt).length >= tenant.maxVehicles) throw new ApiError('vehicle_limit_reached', 409);
-    this.checkUnit(db, tenant.id, null, input.groupId ?? null, input.unitNumber ?? null);
+    this.checkUnit(db, tenant.id, null, input.groupId ?? null, input.unitLabel?.trim() || null);
     const id = uuid();
     const v: Vehicle = {
       id,
@@ -830,7 +830,7 @@ export class MockApiClient implements ApiClient {
       lastKnownAt: null,
       defaultTemplateId: input.defaultTemplateId ?? null,
       groupId: input.groupId ?? null,
-      unitNumber: input.groupId ? (input.unitNumber ?? null) : null,
+      unitLabel: input.groupId ? input.unitLabel?.trim() || null : null,
       inspectionRegime: input.inspectionRegime ?? null,
       emissionsRegime: input.emissionsRegime ?? null,
       notes: input.notes ?? null,
@@ -848,8 +848,9 @@ export class MockApiClient implements ApiClient {
     if (patch.identifier) patch.identifier = patch.identifier.trim().toUpperCase();
     // Cambiar de grupo cambia qué supervisores lo ven: solo el Admin.
     if (user.role !== 'ADMIN' && patch.groupId !== undefined && (patch.groupId ?? null) !== (v.groupId ?? null)) throw new ApiError('forbidden', 403);
-    if (patch.groupId === null && patch.unitNumber === undefined) patch.unitNumber = null;
-    this.checkUnit(db, v.tenantId, v.id, patch.groupId !== undefined ? patch.groupId : (v.groupId ?? null), patch.unitNumber !== undefined ? patch.unitNumber : (v.unitNumber ?? null));
+    if (patch.unitLabel !== undefined) patch.unitLabel = patch.unitLabel?.trim() || null;
+    if (patch.groupId === null) patch.unitLabel = null;
+    this.checkUnit(db, v.tenantId, v.id, patch.groupId !== undefined ? patch.groupId : (v.groupId ?? null), patch.unitLabel !== undefined ? patch.unitLabel : (v.unitLabel ?? null));
     Object.assign(v, patch);
     if (documents) {
       // Conserva el certificado de la renovación aprobada si el documento no cambió (igual que la API).
@@ -867,12 +868,12 @@ export class MockApiClient implements ApiClient {
     await this.persist();
   };
 
-  /** Igual que la API: grupo activo de la empresa y "móvil N" sin repetir dentro del grupo. */
-  private checkUnit(db: MockDb, tenantId: string, vehicleId: string | null, groupId: string | null, unitNumber: number | null): void {
+  /** Igual que la API: grupo activo de la empresa y nombre de móvil sin repetir dentro del grupo. */
+  private checkUnit(db: MockDb, tenantId: string, vehicleId: string | null, groupId: string | null, unitLabel: string | null): void {
     if (!groupId) return;
     if (!db.vehicleGroups!.some((g) => g.id === groupId && g.tenantId === tenantId && !g.archivedAt)) throw new ApiError('invalid_group', 422);
-    if (unitNumber != null && db.vehicles.some((x) => x.id !== vehicleId && x.tenantId === tenantId && !x.archivedAt && x.groupId === groupId && x.unitNumber === unitNumber)) {
-      throw new ApiError('unit_number_taken', 409);
+    if (unitLabel && db.vehicles.some((x) => x.id !== vehicleId && x.tenantId === tenantId && !x.archivedAt && x.groupId === groupId && x.unitLabel?.toLowerCase() === unitLabel.toLowerCase())) {
+      throw new ApiError('unit_label_taken', 409);
     }
   }
 
@@ -920,7 +921,7 @@ export class MockApiClient implements ApiClient {
     const g = db.vehicleGroups!.find((x) => x.id === id && x.tenantId === user.tenantId && !x.archivedAt);
     if (!g) throw new ApiError('not_found', 404);
     g.archivedAt = now();
-    for (const v of db.vehicles) if (v.groupId === id) [v.groupId, v.unitNumber] = [null, null];
+    for (const v of db.vehicles) if (v.groupId === id) [v.groupId, v.unitLabel] = [null, null];
     for (const u of db.users) if (u.groupScope?.includes(id)) u.groupScope = u.groupScope.filter((x) => x !== id);
     this.audit(db, user, { action: 'vehicle_group.archived', entityType: 'vehicle_group', entityId: id, data: { name: g.name } });
     await this.persist();
@@ -930,11 +931,10 @@ export class MockApiClient implements ApiClient {
     if (!db.vehicleGroups!.some((x) => x.id === id && x.tenantId === user.tenantId && !x.archivedAt)) throw new ApiError('not_found', 404);
     const vehicles = [...new Set(vehicleIds)].map((vid) => db.vehicles.find((v) => v.id === vid && v.tenantId === user.tenantId && !v.archivedAt));
     if (vehicles.some((v) => !v)) throw new ApiError('invalid_vehicles', 422);
-    let next = Math.max(0, ...db.vehicles.filter((v) => v.groupId === id && !v.archivedAt).map((v) => v.unitNumber ?? 0)) + 1;
     const moved: string[] = [];
     for (const v of (vehicles as Vehicle[]).sort((a, b) => a.identifier.localeCompare(b.identifier))) {
       if (v.groupId === id) continue;
-      [v.groupId, v.unitNumber] = [id, next++];
+      [v.groupId, v.unitLabel] = [id, null];
       moved.push(v.id);
     }
     if (moved.length) this.audit(db, user, { action: 'vehicle_group.vehicles_added', entityType: 'vehicle_group', entityId: id, data: { vehicleIds: moved } });

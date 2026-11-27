@@ -618,15 +618,16 @@ export function createSeedDb(): MockDb {
     { id: SEED_IDS.groups.pedrito, tenantId, name: 'Verduras Pedrito', kind: 'CLIENT', clientTaxId: '76123456-0', notes: 'Reparto de verduras en Santiago', archivedAt: null, createdAt: iso(now - 200 * DAY) },
     { id: SEED_IDS.groups.minera, tenantId, name: 'Minera Los Andes', kind: 'CLIENT', clientTaxId: null, notes: null, archivedAt: null, createdAt: iso(now - 200 * DAY) },
   ];
-  const groupOf: Record<string, [string, number]> = {
-    [V.hilux]: [SEED_IDS.groups.pedrito, 1],
-    [DEMO_IDS.sprinter]: [SEED_IDS.groups.pedrito, 2],
-    [DEMO_IDS.h1]: [SEED_IDS.groups.pedrito, 3],
-    [V.volvo]: [SEED_IDS.groups.minera, 1],
-    [DEMO_IDS.scania]: [SEED_IDS.groups.minera, 2],
-    [DEMO_IDS.hino]: [SEED_IDS.groups.minera, 3],
+  // El nombre de cada móvil lo pone el cliente, como quiera.
+  const groupOf: Record<string, [string, string]> = {
+    [V.hilux]: [SEED_IDS.groups.pedrito, 'Camión 1'],
+    [DEMO_IDS.sprinter]: [SEED_IDS.groups.pedrito, 'Camión 2'],
+    [DEMO_IDS.h1]: [SEED_IDS.groups.pedrito, 'Camión 3'],
+    [V.volvo]: [SEED_IDS.groups.minera, 'Móvil Norte 1'],
+    [DEMO_IDS.scania]: [SEED_IDS.groups.minera, 'Móvil Norte 2'],
+    [DEMO_IDS.hino]: [SEED_IDS.groups.minera, 'Móvil Norte 3'],
   };
-  for (const v of vehicles) [v.groupId, v.unitNumber] = groupOf[v.id] ?? [null, null];
+  for (const v of vehicles) [v.groupId, v.unitLabel] = groupOf[v.id] ?? [null, null];
 
   const A = SEED_IDS.assignments;
   const U = SEED_IDS.users;

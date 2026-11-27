@@ -93,7 +93,7 @@ export const DATASETS: readonly DatasetDef[] = [
       req('Patente', 'Edm.String', 't.identifier', 'Patente / placa.'),
       c('GrupoId', 'Edm.Guid', 't.group_id', 'Grupo / cliente final (relaciona con Grupos).'),
       c('Grupo', 'Edm.String', 'g.name', 'Nombre del grupo / cliente final.'),
-      c('Movil', 'Edm.Int32', 't.unit_number', 'Número de móvil dentro del grupo.'),
+      c('Movil', 'Edm.String', 't.unit_label', 'Nombre del móvil dentro del grupo (lo define el cliente).'),
       c('Vin', 'Edm.String', 't.vin', 'Número de chasis (VIN).'),
       req('Marca', 'Edm.String', 't.brand', 'Marca.'),
       req('Modelo', 'Edm.String', 't.model', 'Modelo.'),
