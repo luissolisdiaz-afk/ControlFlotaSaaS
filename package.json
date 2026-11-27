@@ -1,0 +1,25 @@
+{
+  "name": "control-flota-saas",
+  "private": true,
+  "description": "SaaS multi-tenant de control operativo de flotas y checklists pre-operacionales geolocalizados",
+  "workspaces": [
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d postgres minio",
+    "db:down": "docker compose down",
+    "db:migrate": "npm run prisma:migrate -w apps/api",
+    "db:seed": "npm run prisma:seed -w apps/api",
+    "db:reset": "npm run prisma:reset -w apps/api",
+    "api:dev": "npm run start:dev -w apps/api",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "licenses:notices": "node scripts/generate-third-party-notices.mjs",
+    "licenses:check": "node scripts/generate-third-party-notices.mjs --check"
+  },
+  "license": "UNLICENSED"
+}
