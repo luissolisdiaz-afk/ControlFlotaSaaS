@@ -29,6 +29,7 @@ import type {
   ScoringPeriodFilter,
   TrafficFine,
 } from './scoring-types';
+import type { KpiAssignmentInput, KpiCatalog, KpiDashboardLayout, KpiDefinition, KpiDefinitionInput, KpiHistory, KpiResults, KpiSupervisorDashboard, KpiWidget } from './kpi-types';
 import type {
   AlertSeverity,
   AlertStatus,
@@ -480,6 +481,38 @@ export interface ApiClient {
   createFine(input: FineInput): Promise<TrafficFine>;
   /** PATCH /driver-scoring/fines/:id */
   updateFine(id: UUID, patch: FinePatch): Promise<TrafficFine>;
+
+  // --- KPI de supervisores -------------------------------------------------------------------
+  /** GET /kpis/catalog — métricas que se pueden medir, filtros, divisores y ejemplos */
+  getKpiCatalog(): Promise<KpiCatalog>;
+  /** GET /kpis/definitions — Admin: todos; supervisor: los suyos */
+  listKpiDefinitions(): Promise<KpiDefinition[]>;
+  /** POST /kpis/definitions (solo ADMIN) */
+  createKpiDefinition(input: KpiDefinitionInput): Promise<KpiDefinition>;
+  /** PATCH /kpis/definitions/:id (solo ADMIN) */
+  updateKpiDefinition(id: UUID, patch: Partial<KpiDefinitionInput>): Promise<KpiDefinition>;
+  /** DELETE /kpis/definitions/:id — archiva el KPI y borra sus metas (solo ADMIN) */
+  archiveKpiDefinition(id: UUID): Promise<void>;
+  /** POST /kpis/definitions/:id/assignments — asigna o cambia la meta de un supervisor (solo ADMIN) */
+  assignKpi(definitionId: UUID, input: KpiAssignmentInput): Promise<KpiDefinition>;
+  /** PATCH /kpis/assignments/:id (solo ADMIN) */
+  updateKpiAssignment(id: UUID, patch: { target?: number; groupId?: UUID | null }): Promise<KpiDefinition>;
+  /** DELETE /kpis/assignments/:id (solo ADMIN) */
+  unassignKpi(id: UUID): Promise<void>;
+  /** GET /kpis/results?date=&supervisorId= — cumplimiento del período que contiene la fecha */
+  getKpiResults(filter?: { date?: string; supervisorId?: UUID }): Promise<KpiResults>;
+  /** GET /kpis/assignments/:id/history?periods=&date= */
+  getKpiHistory(assignmentId: UUID, filter?: { periods?: number; date?: string }): Promise<KpiHistory>;
+  /** GET /kpis/dashboard — el dashboard que armó la persona (o el inicial) */
+  getKpiDashboard(): Promise<KpiDashboardLayout>;
+  /** PUT /kpis/dashboard */
+  saveKpiDashboard(widgets: KpiWidget[]): Promise<KpiDashboardLayout>;
+  /** DELETE /kpis/dashboard — vuelve al dashboard inicial (el supervisor, solo su sub-dashboard) */
+  resetKpiDashboard(): Promise<KpiDashboardLayout>;
+  /** GET /kpis/dashboards/:supervisorId — el dashboard que el gerente le entrega (solo ADMIN) */
+  getSupervisorKpiDashboard(supervisorId: UUID): Promise<KpiSupervisorDashboard>;
+  /** PUT /kpis/dashboards/:supervisorId — widgets (null = inicial) y si puede armar el suyo (solo ADMIN) */
+  saveSupervisorKpiDashboard(supervisorId: UUID, input: { widgets?: KpiWidget[] | null; allowCustom?: boolean }): Promise<KpiSupervisorDashboard>;
 
   // Trabajador ------------------------------------------------------------------------------
   /** GET /dashboard/worker */

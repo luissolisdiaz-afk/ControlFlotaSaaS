@@ -1719,3 +1719,171 @@ describe('grupos de vehículos por cliente final (B2B)', () => {
     assert.ok(logs.body.some((l: any) => l.action === 'vehicle_group.archived' && l.entityId === groupId));
   });
 });
+
+describe('KPI de supervisores: el gerente los define, asigna metas y arma su dashboard', () => {
+  let adm: string;
+  let sub: string;
+  let northId: string;
+  let budgetId: string;
+  const run = String(Date.now()).slice(-7);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+  const send = (token: string, folio: string, vehicleId: string, unitPrice: number) => {
+    const form = new FormData();
+    form.append('category', 'FUEL');
+    form.append('vehicleId', vehicleId);
+    const pdf = buildDemoInvoicePdf({
+      supplierName: 'Combustibles del Norte SpA', supplierGiro: 'Venta de combustibles', supplierAddress: 'Av. Grecia 10, Antofagasta',
+      supplierTaxId: '76.543.210-3', documentNumber: folio, issueDate: today,
+      customerName: 'Transportes Andinos SpA', customerTaxId: '76.123.456-7', items: [{ description: 'Diésel', quantity: 1, unitPrice }],
+    });
+    form.append('file', new Blob([pdf], { type: 'application/pdf' }), 'factura.pdf');
+    return api('POST', '/expenses', { token, form });
+  };
+
+  before(async () => {
+    adm = (await login('admin@transportes-andinos.example')).accessToken;
+    // Supervisor "Zona Norte" a cargo de la minera; el supervisor demo queda con Verduras Pedrito.
+    const north = await prisma.user.create({
+      data: {
+        tenantId: SEED_IDS.tenant, role: 'SUBADMIN', email: `norte-${run}@transportes-andinos.example`, passwordHash: await bcrypt.hash(PASSWORD, 4),
+        firstName: 'Zona', lastName: `Norte ${run}`, groupScope: [SEED_IDS.groups.minera], vehicleScope: [],
+      },
+    });
+    northId = north.id;
+    await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, { token: adm, body: { groupScope: [SEED_IDS.groups.pedrito], vehicleScope: [] } });
+    sub = (await login('supervisor@transportes-andinos.example')).accessToken;
+  });
+
+  after(async () => {
+    await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, { token: adm, body: { groupScope: null, vehicleScope: null } });
+    await prisma.kpiAssignment.deleteMany({ where: { supervisorId: northId } });
+    await prisma.user.update({ where: { id: northId }, data: { isActive: false } });
+  });
+
+  it('el gerente crea un KPI a su medida; la configuración se valida y el supervisor no crea KPI', async () => {
+    const catalog = await api('GET', '/kpis/catalog', { token: adm });
+    assert.equal(catalog.status, 200);
+    assert.ok(catalog.body.metrics.some((m: any) => m.metric === 'EXPENSE_TOTAL' && m.unit === 'CURRENCY'));
+
+    const created = await api('POST', '/kpis/definitions', { token: adm, body: { name: `Presupuesto combustible ${run}`, metric: 'EXPENSE_TOTAL', filters: { expenseCategories: ['FUEL'] }, period: 'MONTHLY', tolerancePct: 10 } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.direction, 'LOWER_IS_BETTER', 'dirección natural del gasto');
+    budgetId = created.body.id;
+
+    const dup = await api('POST', '/kpis/definitions', { token: adm, body: { name: `presupuesto COMBUSTIBLE ${run}`, metric: 'KM_DRIVEN' } });
+    assert.equal(dup.status, 409);
+    const bad = await api('POST', '/kpis/definitions', { token: adm, body: { name: `Checklists ${run}`, metric: 'CHECKLIST_COMPLIANCE', normalizer: 'PER_VEHICLE', filters: { alertSeverities: ['CRITICAL'] } } });
+    assert.equal(bad.status, 422);
+    assert.equal(bad.body.code, 'invalid_kpi');
+    assert.equal((await api('POST', '/kpis/definitions', { token: sub, body: { name: 'X', metric: 'KM_DRIVEN' } })).status, 403);
+  });
+
+  it('asigna el KPI a cada supervisor con su meta y mide solo su zona', async () => {
+    for (const [supervisorId, target] of [[northId, 100_000], [SEED_IDS.users.subadmin, 900_000]] as const) {
+      const r = await api('POST', `/kpis/definitions/${budgetId}/assignments`, { token: adm, body: { supervisorId, target } });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+    }
+    // Reasignar cambia la meta en vez de duplicar.
+    const again = await api('POST', `/kpis/definitions/${budgetId}/assignments`, { token: adm, body: { supervisorId: northId, target: 120_000 } });
+    assert.equal(again.body.assignments.length, 2);
+    assert.equal(again.body.assignments.find((a: any) => a.supervisorId === northId).target, 120_000);
+    // Solo supervisores activos de la empresa.
+    assert.equal((await api('POST', `/kpis/definitions/${budgetId}/assignments`, { token: adm, body: { supervisorId: SEED_IDS.users.worker1, target: 1 } })).status, 422);
+
+    // Zona Norte (minera = Volvo) gasta en combustible: sube su gasto y no el de Pedrito.
+    const before = (await api('GET', '/kpis/results', { token: adm })).body;
+    const valueOf = (body: any, supervisorId: string) => body.results.find((r: any) => r.definitionId === budgetId && r.supervisorId === supervisorId);
+    const inv = await send(adm, `${run}81`, SEED_IDS.vehicles.volvo, 200_000);
+    assert.equal(inv.status, 201, JSON.stringify(inv.body));
+    assert.equal((await api('PATCH', `/expenses/${inv.body.id}`, { token: adm, body: { confirm: true } })).status, 200);
+    try {
+      const now = (await api('GET', '/kpis/results', { token: adm })).body;
+      const north = valueOf(now, northId);
+      assert.equal(north.value - (valueOf(before, northId).value ?? 0), inv.body.totalAmount);
+      assert.equal(valueOf(now, SEED_IDS.users.subadmin).value, valueOf(before, SEED_IDS.users.subadmin).value);
+      assert.equal(north.status, 'MISSED', 'pasó la meta de 120.000');
+      assert.equal(north.period.key, today.slice(0, 7));
+      const row = now.supervisors.find((s: any) => s.supervisorId === northId);
+      assert.deepEqual([row.groups, row.missed >= 1], [['Minera Los Andes'], true]);
+
+      // Tendencia de los últimos 3 meses.
+      const hist = await api('GET', `/kpis/assignments/${north.assignmentId}/history?periods=3`, { token: adm });
+      assert.equal(hist.status, 200, JSON.stringify(hist.body));
+      assert.equal(hist.body.points.length, 3);
+      assert.equal(hist.body.points[2].value, north.value);
+
+      // El supervisor ve solo sus KPI y no la tendencia de otro.
+      const mine = (await api('GET', '/kpis/results', { token: sub })).body;
+      assert.ok(mine.results.length >= 1 && mine.results.every((r: any) => r.supervisorId === SEED_IDS.users.subadmin));
+      assert.deepEqual(mine.supervisors.map((s: any) => s.supervisorId), [SEED_IDS.users.subadmin]);
+      assert.equal((await api('GET', `/kpis/assignments/${north.assignmentId}/history`, { token: sub })).status, 404);
+      const defs = (await api('GET', '/kpis/definitions', { token: sub })).body;
+      assert.ok(defs.every((d: any) => d.assignments.every((a: any) => a.supervisorId === SEED_IDS.users.subadmin)));
+    } finally {
+      await api('DELETE', `/expenses/${inv.body.id}`, { token: adm });
+    }
+  });
+
+  it('un KPI limitado a un grupo cuenta solo las alertas de ese grupo', async () => {
+    const def = await api('POST', '/kpis/definitions', { token: adm, body: { name: `Alertas críticas abiertas ${run}`, metric: 'ALERTS_OPEN', filters: { alertSeverities: ['CRITICAL'] }, period: 'WEEKLY' } });
+    assert.equal(def.status, 201, JSON.stringify(def.body));
+    const a = await api('POST', `/kpis/definitions/${def.body.id}/assignments`, { token: adm, body: { supervisorId: northId, groupId: SEED_IDS.groups.minera, target: 0 } });
+    assert.equal(a.status, 201, JSON.stringify(a.body));
+    const alert = await prisma.maintenanceAlert.create({ data: { tenantId: SEED_IDS.tenant, vehicleId: SEED_IDS.vehicles.volvo, source: 'MANUAL', severity: 'CRITICAL', title: `KPI ${run}` } });
+    const other = await prisma.maintenanceAlert.create({ data: { tenantId: SEED_IDS.tenant, vehicleId: SEED_IDS.vehicles.hilux, source: 'MANUAL', severity: 'CRITICAL', title: `KPI otro ${run}` } });
+    try {
+      const results = (await api('GET', `/kpis/results?supervisorId=${northId}`, { token: adm })).body;
+      const r = results.results.find((x: any) => x.definitionId === def.body.id);
+      const expected = await prisma.maintenanceAlert.count({ where: { vehicleId: SEED_IDS.vehicles.volvo, severity: 'CRITICAL', status: { notIn: ['RESOLVED', 'DISMISSED'] } } });
+      assert.equal(r.value, expected);
+      assert.equal(r.groupName, 'Minera Los Andes');
+      assert.equal(r.status, 'MISSED');
+      assert.ok(results.results.every((x: any) => x.supervisorId === northId));
+    } finally {
+      await prisma.maintenanceAlert.deleteMany({ where: { id: { in: [alert.id, other.id] } } });
+    }
+  });
+
+  it('cada uno arma su dashboard; archivar un KPI lo saca de los resultados', async () => {
+    const initial = await api('GET', '/kpis/dashboard', { token: adm });
+    assert.equal(initial.body.custom, false);
+    assert.ok(initial.body.widgets.some((w: any) => w.type === 'SUPERVISOR_TABLE'));
+    assert.equal((await api('PUT', '/kpis/dashboard', { token: adm, body: { widgets: [{ id: 'b', type: 'BAR' }] } })).status, 422);
+    const saved = await api('PUT', '/kpis/dashboard', {
+      token: adm,
+      body: { widgets: [{ id: 'trend', type: 'TREND', title: 'Combustible', definitionIds: [budgetId], periods: 6, width: 'HALF' }, { id: 'sum', type: 'SUMMARY' }] },
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.deepEqual(saved.body.widgets.map((w: any) => w.type), ['TREND', 'SUMMARY']);
+    assert.equal((await api('GET', '/kpis/dashboard', { token: sub })).body.custom, false, 'el del supervisor es aparte');
+    assert.equal((await api('DELETE', '/kpis/dashboard', { token: adm })).body.custom, false);
+
+    // El gerente arma el dashboard del supervisor y se lo entrega; el supervisor no puede armar el suyo hasta que se lo habilite.
+    const sid = SEED_IDS.users.subadmin;
+    assert.equal((await api('PUT', `/kpis/dashboards/${sid}`, { token: adm, body: { widgets: [{ id: 't', type: 'SUPERVISOR_TABLE' }] } })).status, 422);
+    const delivered = await api('PUT', `/kpis/dashboards/${sid}`, { token: adm, body: { widgets: [{ id: 'bar', type: 'BAR', definitionIds: [budgetId], supervisorIds: [northId] }, { id: 'cards', type: 'SCORECARDS' }] } });
+    assert.equal(delivered.status, 200, JSON.stringify(delivered.body));
+    assert.deepEqual(delivered.body.widgets[0].supervisorIds, [], 'el dashboard del supervisor muestra solo lo suyo');
+    const seen = (await api('GET', '/kpis/dashboard', { token: sub })).body;
+    assert.deepEqual([seen.custom, seen.widgets.map((w: any) => w.type), seen.allowCustom, seen.customWidgets], [true, ['BAR', 'SCORECARDS'], false, null]);
+    const mineBody = { widgets: [{ id: 'sum', type: 'SUMMARY' }] };
+    assert.equal((await api('PUT', '/kpis/dashboard', { token: sub, body: mineBody })).status, 403);
+    assert.equal((await api('PUT', `/kpis/dashboards/${sid}`, { token: sub, body: { allowCustom: true } })).status, 403, 'solo el gerente lo habilita');
+    assert.equal((await api('PUT', `/kpis/dashboards/${sid}`, { token: adm, body: { allowCustom: true } })).body.allowCustom, true);
+    const own = await api('PUT', '/kpis/dashboard', { token: sub, body: mineBody });
+    assert.equal(own.status, 200, JSON.stringify(own.body));
+    assert.deepEqual([own.body.widgets.map((w: any) => w.type), own.body.customWidgets.map((w: any) => w.type)], [['BAR', 'SCORECARDS'], ['SUMMARY']], 'su sub-dashboard no pisa el del gerente');
+    const adminView = (await api('GET', `/kpis/dashboards/${sid}`, { token: adm })).body;
+    assert.deepEqual(adminView.customWidgets.map((w: any) => w.type), ['SUMMARY']);
+    // Al quitarle el permiso deja de ver su sub-dashboard.
+    await api('PUT', `/kpis/dashboards/${sid}`, { token: adm, body: { allowCustom: false, widgets: null } });
+    const back = (await api('GET', '/kpis/dashboard', { token: sub })).body;
+    assert.deepEqual([back.custom, back.allowCustom, back.customWidgets], [false, false, null]);
+
+    assert.equal((await api('DELETE', `/kpis/definitions/${budgetId}`, { token: adm })).status, 204);
+    const after = (await api('GET', '/kpis/results', { token: adm })).body;
+    assert.ok(!after.results.some((r: any) => r.definitionId === budgetId));
+    const logs = await api('GET', '/audit-logs?entityType=kpi_definition', { token: adm });
+    assert.ok(logs.body.some((l: any) => l.action === 'kpi.archived' && l.entityId === budgetId));
+  });
+});

@@ -10,6 +10,7 @@ export default defineConfig({
       '@documents': fileURLToPath(new URL('../api/src/documents', import.meta.url)),
       '@reporting': fileURLToPath(new URL('../api/src/reporting', import.meta.url)),
       '@scoring': fileURLToPath(new URL('../api/src/driver-scoring', import.meta.url)),
+      '@kpis': fileURLToPath(new URL('../api/src/kpis', import.meta.url)),
     },
   },
   test: { environment: 'node', include: ['src/**/*.test.ts'] },

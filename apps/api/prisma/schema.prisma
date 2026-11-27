@@ -449,6 +449,9 @@ model Tenant {
   drivingEvents        DrivingEvent[]
   trafficFines         TrafficFine[]
   vehicleGroups        VehicleGroup[]
+  kpiDefinitions       KpiDefinition[]
+  kpiAssignments       KpiAssignment[]
+  kpiDashboards        KpiDashboard[]
   planRef              Plan                     @relation(fields: [plan], references: [code], onDelete: Restrict, onUpdate: Cascade)
   cancelRequestedBy    User?                    @relation("TenantCancelRequestedBy", fields: [cancelRequestedById], references: [id], onDelete: SetNull)
   apiKeys              ApiKey[]
@@ -532,6 +535,10 @@ model User {
   drivingEventsDismissed       DrivingEvent[]             @relation("DrivingEventDismissedBy")
   trafficFines                 TrafficFine[]              @relation("TrafficFineDriver")
   trafficFinesCreated          TrafficFine[]              @relation("TrafficFineCreatedBy")
+  kpiDefinitionsCreated        KpiDefinition[]            @relation("KpiDefinitionCreatedBy")
+  kpiAssignments               KpiAssignment[]            @relation("KpiAssignmentSupervisor")
+  kpiAssignmentsCreated        KpiAssignment[]            @relation("KpiAssignmentCreatedBy")
+  kpiDashboard                 KpiDashboard?
 
   // Destino de las FK compuestas (id, tenant_id) desde tablas del tenant.
   @@unique([id, tenantId])
@@ -1242,12 +1249,12 @@ model ExpenseInvoice {
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  vehicle    Vehicle?   @relation(fields: [vehicleId, tenantId], references: [id, tenantId], onDelete: NoAction)
+  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vehicle    Vehicle?      @relation(fields: [vehicleId, tenantId], references: [id, tenantId], onDelete: NoAction)
   group      VehicleGroup? @relation(fields: [groupId, tenantId], references: [id, tenantId], onDelete: NoAction)
-  uploadedBy User       @relation("ExpenseUploader", fields: [uploadedById, tenantId], references: [id, tenantId], onDelete: NoAction)
-  reviewedBy User?      @relation("ExpenseReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  attachment Attachment @relation(fields: [attachmentId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  uploadedBy User          @relation("ExpenseUploader", fields: [uploadedById, tenantId], references: [id, tenantId], onDelete: NoAction)
+  reviewedBy User?         @relation("ExpenseReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  attachment Attachment    @relation(fields: [attachmentId, tenantId], references: [id, tenantId], onDelete: Restrict)
 
   // Además, en la migración: único parcial (tenant, RUT, tipo, folio) para no registrar
   // dos veces la misma factura con otro archivo.
@@ -1501,19 +1508,20 @@ model TrafficFine {
 /// "Verduras Pedrito") o una zona ("Zona Norte"). Sirve para numerar móviles, acotar
 /// supervisores y separar el gasto por cliente.
 model VehicleGroup {
-  id          String         @id @default(uuid(7)) @db.Uuid
-  tenantId    String         @map("tenant_id") @db.Uuid
-  name        String         @db.VarChar(80)
+  id          String           @id @default(uuid(7)) @db.Uuid
+  tenantId    String           @map("tenant_id") @db.Uuid
+  name        String           @db.VarChar(80)
   kind        VehicleGroupKind @default(CLIENT)
-  clientTaxId String?        @map("client_tax_id") @db.VarChar(20) // RUT del cliente final (opcional)
+  clientTaxId String?          @map("client_tax_id") @db.VarChar(20) // RUT del cliente final (opcional)
   notes       String?
-  archivedAt  DateTime?      @map("archived_at") @db.Timestamptz(3)
-  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  archivedAt  DateTime?        @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  vehicles Vehicle[]
-  expenses ExpenseInvoice[]
+  tenant         Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vehicles       Vehicle[]
+  expenses       ExpenseInvoice[]
+  kpiAssignments KpiAssignment[]
 
   // Además, en la migración: nombre único por empresa sin distinguir mayúsculas (solo activos).
   @@unique([id, tenantId])
@@ -1527,4 +1535,129 @@ enum VehicleGroupKind {
   OTHER
 
   @@map("vehicle_group_kind")
+}
+
+// -----------------------------------------------------------------------------
+// KPI de supervisores: el gerente (Admin) define qué medir, lo asigna a cada supervisor con
+// su meta y arma su dashboard. Los valores se calculan en vivo desde gastos, rutas,
+// checklists, alertas, documentos y multas (no se guardan).
+// -----------------------------------------------------------------------------
+
+enum KpiMetric {
+  EXPENSE_TOTAL
+  COST_PER_KM
+  KM_DRIVEN
+  TRIPS_COMPLETED
+  CHECKLIST_COMPLIANCE
+  CHECKLIST_FAILURE_RATE
+  ALERTS_CREATED
+  ALERTS_OPEN
+  ALERT_RESOLUTION_HOURS
+  EXPIRED_DOCUMENTS
+  FINES_COUNT
+  FINES_AMOUNT
+  DRIVING_EVENTS
+
+  @@map("kpi_metric")
+}
+
+enum KpiDirection {
+  LOWER_IS_BETTER
+  HIGHER_IS_BETTER
+
+  @@map("kpi_direction")
+}
+
+enum KpiPeriod {
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+
+  @@map("kpi_period")
+}
+
+enum KpiNormalizer {
+  NONE
+  PER_VEHICLE
+  PER_DRIVER
+  PER_100_KM
+
+  @@map("kpi_normalizer")
+}
+
+model KpiDefinition {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  tenantId      String        @map("tenant_id") @db.Uuid
+  name          String        @db.VarChar(80)
+  description   String?       @db.VarChar(500)
+  metric        KpiMetric
+  // Filtros de la métrica: { expenseCategories?, alertSeverities?, workDays?, … } (ver kpi-rules.ts).
+  filters       Json          @default("{}") @db.JsonB
+  normalizer    KpiNormalizer @default(NONE)
+  direction     KpiDirection
+  period        KpiPeriod     @default(MONTHLY)
+  // Margen sobre (o bajo) la meta que cuenta como "en riesgo" en vez de "no cumple".
+  tolerancePct  Int           @default(10) @map("tolerance_pct") @db.SmallInt
+  // Meta sugerida al asignarlo a un supervisor.
+  defaultTarget Decimal?      @map("default_target") @db.Decimal(14, 2)
+  createdById   String        @map("created_by_id") @db.Uuid
+  archivedAt    DateTime?     @map("archived_at") @db.Timestamptz(3)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  createdBy   User            @relation("KpiDefinitionCreatedBy", fields: [createdById, tenantId], references: [id, tenantId], onDelete: NoAction)
+  assignments KpiAssignment[]
+
+  // Además, en la migración: nombre único por empresa (sin mayúsculas, solo activos).
+  @@unique([id, tenantId])
+  @@index([tenantId])
+  @@map("kpi_definitions")
+}
+
+model KpiAssignment {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  definitionId String   @map("definition_id") @db.Uuid
+  supervisorId String   @map("supervisor_id") @db.Uuid
+  // NULL = todo el alcance del supervisor; si no, solo ese grupo (p. ej. "Zona Norte").
+  groupId      String?  @map("group_id") @db.Uuid
+  target       Decimal  @db.Decimal(14, 2)
+  createdById  String   @map("created_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  definition KpiDefinition @relation(fields: [definitionId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  supervisor User          @relation("KpiAssignmentSupervisor", fields: [supervisorId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  group      VehicleGroup? @relation(fields: [groupId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  createdBy  User          @relation("KpiAssignmentCreatedBy", fields: [createdById, tenantId], references: [id, tenantId], onDelete: NoAction)
+
+  // Además, en la migración: un mismo KPI una sola vez por supervisor y grupo.
+  @@unique([id, tenantId])
+  @@index([tenantId, supervisorId])
+  @@index([definitionId])
+  @@map("kpi_assignments")
+}
+
+// Dashboard de KPI de cada usuario. El del gerente lo arma él; el de un supervisor lo arma el
+// gerente y se lo entrega. Si el gerente lo habilita (allow_custom), el supervisor además
+// arma su propio sub-dashboard (custom_widgets).
+model KpiDashboard {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  ownerId       String   @map("owner_id") @db.Uuid
+  // [{ id, type, title, width, definitionIds, supervisorIds, periods }] (ver kpi-rules.ts).
+  // NULL = dashboard inicial.
+  widgets       Json?    @db.JsonB
+  customWidgets Json?    @map("custom_widgets") @db.JsonB
+  allowCustom   Boolean  @default(false) @map("allow_custom")
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  owner  User   @relation(fields: [ownerId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@unique([ownerId, tenantId]) // Uno por usuario
+  @@index([tenantId])
+  @@map("kpi_dashboards")
 }

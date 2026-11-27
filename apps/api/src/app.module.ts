@@ -11,6 +11,7 @@ import { env } from './config/env';
 import { ExpensesModule } from './expenses/expenses.controller';
 import { DriverScoringModule } from './driver-scoring/driver-scoring.controller';
 import { DashboardModule } from './dashboard/dashboard.controller';
+import { KpisModule } from './kpis/kpis.controller';
 import { GeoModule } from './geo/geo.service';
 import { GpsModule } from './gps/gps.controller';
 import { HealthModule } from './health/health.module';
@@ -62,6 +63,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     RenewalsModule,
     ReportingModule,
     DriverScoringModule,
+    KpisModule,
   ],
   // El throttler va antes del guard de autenticación (registrado en AuthModule).
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

@@ -300,6 +300,22 @@ export class HttpApiClient implements ApiClient {
   createFine: ApiClient['createFine'] = (input) => this.post('/driver-scoring/fines', input);
   updateFine: ApiClient['updateFine'] = (id, patch) => this.patch(`/driver-scoring/fines/${id}`, patch);
 
+  getKpiCatalog: ApiClient['getKpiCatalog'] = () => this.get('/kpis/catalog');
+  listKpiDefinitions: ApiClient['listKpiDefinitions'] = () => this.get('/kpis/definitions');
+  createKpiDefinition: ApiClient['createKpiDefinition'] = (input) => this.post('/kpis/definitions', input);
+  updateKpiDefinition: ApiClient['updateKpiDefinition'] = (id, patch) => this.patch(`/kpis/definitions/${id}`, patch);
+  archiveKpiDefinition: ApiClient['archiveKpiDefinition'] = (id) => this.del(`/kpis/definitions/${id}`);
+  assignKpi: ApiClient['assignKpi'] = (id, input) => this.post(`/kpis/definitions/${id}/assignments`, input);
+  updateKpiAssignment: ApiClient['updateKpiAssignment'] = (id, patch) => this.patch(`/kpis/assignments/${id}`, patch);
+  unassignKpi: ApiClient['unassignKpi'] = (id) => this.del(`/kpis/assignments/${id}`);
+  getKpiResults: ApiClient['getKpiResults'] = (filter) => this.get(`/kpis/results${this.query(filter)}`);
+  getKpiHistory: ApiClient['getKpiHistory'] = (id, filter) => this.get(`/kpis/assignments/${id}/history${this.query(filter)}`);
+  getKpiDashboard: ApiClient['getKpiDashboard'] = () => this.get('/kpis/dashboard');
+  saveKpiDashboard: ApiClient['saveKpiDashboard'] = (widgets) => this.put('/kpis/dashboard', { widgets });
+  resetKpiDashboard: ApiClient['resetKpiDashboard'] = () => this.del('/kpis/dashboard');
+  getSupervisorKpiDashboard: ApiClient['getSupervisorKpiDashboard'] = (id) => this.get(`/kpis/dashboards/${id}`);
+  saveSupervisorKpiDashboard: ApiClient['saveSupervisorKpiDashboard'] = (id, input) => this.put(`/kpis/dashboards/${id}`, input);
+
   // --- Trabajador -------------------------------------------------------------------------------
   getWorkerHome: ApiClient['getWorkerHome'] = () => this.get('/dashboard/worker');
   submitChecklist: ApiClient['submitChecklist'] = (input) => this.post('/checklist-submissions', input);

@@ -4,6 +4,7 @@ import { groupsPt } from './groups';
 import { documentsPt } from './documents';
 import { reportingPt } from './reporting';
 import { scoringPt } from './scoring';
+import { kpisPt } from './kpis';
 import { extraPt } from './extra';
 import { vacationsPt } from './vacations';
 
@@ -15,6 +16,7 @@ const pt: Messages = {
   ...vacationsPt,
   ...reportingPt,
   ...scoringPt,
+  ...kpisPt,
   common: {
     appName: 'ControlFlota',
     save: 'Salvar',
@@ -139,6 +141,13 @@ const pt: Messages = {
     },
   },
   errors: {
+    custom_dashboard_not_allowed: 'Seu gestor não habilitou você a montar o próprio dashboard.',
+    widget_not_for_supervisor: 'A tabela de supervisores não vai no dashboard de um supervisor.',
+    kpi_name_taken: 'Já existe um KPI com esse nome.',
+    invalid_kpi: 'Essa combinação de métrica, filtros e divisor não é válida.',
+    supervisor_not_found: 'Escolha um supervisor ativo.',
+    kpi_already_assigned: 'Esse supervisor já tem este KPI para esse grupo.',
+    widget_needs_kpi: 'Blocos de barras e tendência precisam de um KPI.',
     invalid_driver_scope: 'Algum dos motoristas escolhidos não existe mais.',
     substitute_same_as_absent: 'O substituto deve ser outra pessoa.',
     substitution_invalid_dates: 'A data de término deve ser igual ou posterior à de início.',

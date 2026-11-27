@@ -4,6 +4,7 @@ import { groupsEn } from './groups';
 import { documentsEn } from './documents';
 import { reportingEn } from './reporting';
 import { scoringEn } from './scoring';
+import { kpisEn } from './kpis';
 import { extraEn } from './extra';
 import { vacationsEn } from './vacations';
 
@@ -15,6 +16,7 @@ const en: Messages = {
   ...vacationsEn,
   ...reportingEn,
   ...scoringEn,
+  ...kpisEn,
   common: {
     appName: 'ControlFlota',
     save: 'Save',
@@ -139,6 +141,13 @@ const en: Messages = {
     },
   },
   errors: {
+    custom_dashboard_not_allowed: 'Your manager has not enabled you to build your own dashboard.',
+    widget_not_for_supervisor: 'The supervisors table does not go in a supervisor dashboard.',
+    kpi_name_taken: 'A KPI with that name already exists.',
+    invalid_kpi: 'That combination of metric, filters and divisor is not valid.',
+    supervisor_not_found: 'Choose an active supervisor.',
+    kpi_already_assigned: 'That supervisor already has this KPI for that group.',
+    widget_needs_kpi: 'Bar and trend blocks need a KPI.',
     invalid_driver_scope: 'One of the selected drivers no longer exists.',
     substitute_same_as_absent: 'The substitute must be someone else.',
     substitution_invalid_dates: 'The end date must be on or after the start date.',

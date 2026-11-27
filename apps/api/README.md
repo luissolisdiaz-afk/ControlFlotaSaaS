@@ -257,6 +257,28 @@ Endpoints: `GET /driver-scoring` (ranking), `GET /driver-scoring/drivers/:id` (d
 `GET/PATCH /driver-scoring/events` (descartar con motivo, restaurar, asignar conductor; queda en
 auditoría), `GET/POST/PATCH /driver-scoring/fines`, `GET /driver-scoring/fines/suggest-driver`.
 
+## KPI de supervisores
+
+El gerente de flota (Admin) decide qué medir. En el constructor crea sus KPI eligiendo:
+
+- **Métrica base:** gasto, costo por km, km recorridos, rutas terminadas, cumplimiento de checklists, checklists con fallas, alertas nuevas, alertas abiertas, tiempo de resolución de alertas, documentos vencidos, multas (cantidad o monto) y eventos de manejo.
+- **Filtros** según la métrica (categorías de gasto, gravedad u origen de la alerta, tipo de documento, días con checklist obligatorio, etc.).
+- **Divisor:** total, por vehículo, por conductor o por cada 100 km.
+- **Dirección** (menos o más es mejor), **período** (semanal, mensual o trimestral) y **tolerancia** para "en riesgo".
+
+Después asigna cada KPI a uno o más supervisores con su meta, opcionalmente limitado a uno de sus grupos (por ejemplo, Zona Norte). Los valores se calculan en vivo sobre el alcance propio del supervisor (sus vehículos, grupos y conductores, sin los reemplazos de vacaciones). En el período en curso, las métricas acumulativas (gasto, km, multas) se proyectan al cierre para avisar antes de pasarse del presupuesto. Las reglas puras están en `src/kpis/kpi-rules.ts` y la web las usa con el alias `@kpis`.
+
+| Endpoint | Quién | Qué hace |
+| --- | --- | --- |
+| `GET /kpis/catalog` | Admin, supervisor | Métricas, filtros, divisores y ejemplos |
+| `GET/POST /kpis/definitions`, `PATCH/DELETE /kpis/definitions/:id` | Admin (el supervisor solo lista los suyos) | Constructor de KPI (DELETE archiva) |
+| `POST /kpis/definitions/:id/assignments`, `PATCH/DELETE /kpis/assignments/:id` | Admin | Metas por supervisor y grupo |
+| `GET /kpis/results?date=&supervisorId=` | Admin: todos; supervisor: los suyos | Valor, proyección, estado y ranking de cumplimiento |
+| `GET /kpis/assignments/:id/history?periods=` | Igual | Tendencia de los últimos períodos |
+| `GET/PUT/DELETE /kpis/dashboard` | Cada usuario | Dashboard armado a gusto (bloques, orden, ancho, KPI y supervisores) |
+
+Los documentos vencidos solo se miden en el período en curso, porque la base guarda solo el vencimiento vigente.
+
 ## Variables de entorno
 
 Ver `.env.example`. En producción la API no arranca si algún secreto conserva el valor de
