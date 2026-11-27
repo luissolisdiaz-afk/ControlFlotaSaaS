@@ -29,11 +29,12 @@ export class ScopeService {
       where: { ...activeSubstitutionWhere(tenantId, todayIn(timeZone)), substituteId: userId, absent: { isActive: true, role: 'SUBADMIN' } },
       select: {
         id: true,
+        kind: true,
         endsOn: true,
         absent: { select: { id: true, firstName: true, lastName: true, permissions: true, vehicleScope: true, driverScope: true } },
       },
       orderBy: { endsOn: 'asc' },
     });
-    return rows.map(({ id, endsOn, absent: { id: absentId, ...a } }) => ({ substitutionId: id, userId: absentId, endsOn, ...a }));
+    return rows.map(({ id, kind, endsOn, absent: { id: absentId, ...a } }) => ({ substitutionId: id, kind, userId: absentId, endsOn, ...a }));
   }
 }

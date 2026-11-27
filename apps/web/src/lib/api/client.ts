@@ -49,6 +49,7 @@ import type {
   PlatformMetrics,
   SubadminPermission,
   Substitution,
+  SubstitutionKind,
   AuditLogEntry,
   Tenant,
   TenantStatus,
@@ -120,6 +121,7 @@ export interface UserInput {
 }
 
 export interface SubstitutionInput {
+  kind: SubstitutionKind;
   absentId: UUID;
   substituteId: UUID;
   /** YYYY-MM-DD, inclusive, en la zona horaria de la empresa. */
@@ -316,6 +318,8 @@ export interface ApiClient {
   createSubstitution(input: SubstitutionInput): Promise<Substitution>;
   /** POST /substitutions/:id/cancel (solo ADMIN): cancela uno programado o termina antes uno en curso */
   cancelSubstitution(id: UUID): Promise<Substitution>;
+  /** PATCH /substitutions/:id (solo ADMIN): mueve la fecha de término (prórroga o regreso antes) */
+  updateSubstitution(id: UUID, input: { endsOn: string }): Promise<Substitution>;
   /** GET /audit-logs (solo ADMIN) */
   listAuditLogs(filter?: { entityType?: string; entityId?: UUID; limit?: number }): Promise<AuditLogEntry[]>;
 

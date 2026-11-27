@@ -37,6 +37,7 @@ export interface MockUser extends User {
 /** Reemplazo de supervisor guardado (el estado se calcula según la fecha). */
 export interface MockSubstitution {
   id: string;
+  kind: 'VACATION' | 'MEDICAL_LEAVE';
   tenantId: string;
   absentId: string;
   substituteId: string;
@@ -966,20 +967,20 @@ export function createSeedDb(): MockDb {
   // --- Modo vacaciones: Ignacio reemplaza hoy a Andrés; Valentina lo cubrió el mes pasado ---
   const substitutions: MockSubstitution[] = [
     {
-      id: X(901), tenantId: SEED_IDS.tenant, absentId: SEED_IDS.users.subadmin, substituteId: DEMO_IDS.subadmin3,
+      id: X(901), kind: 'VACATION', tenantId: SEED_IDS.tenant, absentId: SEED_IDS.users.subadmin, substituteId: DEMO_IDS.subadmin3,
       startsOn: dateOnly(-2), endsOn: dateOnly(12), reason: 'Vacaciones de verano',
       createdById: SEED_IDS.users.admin, createdAt: iso(now - 4 * DAY), cancelledAt: null, cancelledById: null,
     },
     {
-      id: X(902), tenantId: SEED_IDS.tenant, absentId: SEED_IDS.users.subadmin, substituteId: DEMO_IDS.subadmin2,
-      startsOn: dateOnly(-40), endsOn: dateOnly(-33), reason: 'Licencia médica',
+      id: X(902), kind: 'MEDICAL_LEAVE', tenantId: SEED_IDS.tenant, absentId: SEED_IDS.users.subadmin, substituteId: DEMO_IDS.subadmin2,
+      startsOn: dateOnly(-40), endsOn: dateOnly(-33), reason: null,
       createdById: SEED_IDS.users.admin, createdAt: iso(now - 41 * DAY), cancelledAt: null, cancelledById: null,
     },
   ];
   const auditLogs: MockDb['auditLogs'] = [
     {
       id: X(951), tenantId: SEED_IDS.tenant, action: 'substitution.created', entityType: 'substitution', entityId: X(901),
-      data: { absentName: 'Andrés Rojas', substituteName: 'Ignacio Fuentes', startsOn: dateOnly(-2), endsOn: dateOnly(12), reason: 'Vacaciones de verano' },
+      data: { kind: 'VACATION', absentName: 'Andrés Rojas', substituteName: 'Ignacio Fuentes', startsOn: dateOnly(-2), endsOn: dateOnly(12), reason: 'Vacaciones de verano' },
       actorId: SEED_IDS.users.admin, actorName: 'Carolina Muñoz', createdAt: iso(now - 4 * DAY),
     },
     {
@@ -989,7 +990,7 @@ export function createSeedDb(): MockDb {
     },
     {
       id: X(953), tenantId: SEED_IDS.tenant, action: 'substitution.created', entityType: 'substitution', entityId: X(902),
-      data: { absentName: 'Andrés Rojas', substituteName: 'Valentina Pardo', startsOn: dateOnly(-40), endsOn: dateOnly(-33), reason: 'Licencia médica' },
+      data: { kind: 'MEDICAL_LEAVE', absentName: 'Andrés Rojas', substituteName: 'Valentina Pardo', startsOn: dateOnly(-40), endsOn: dateOnly(-33), reason: null },
       actorId: SEED_IDS.users.admin, actorName: 'Carolina Muñoz', createdAt: iso(now - 41 * DAY),
     },
   ];

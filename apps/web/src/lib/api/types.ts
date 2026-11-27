@@ -236,6 +236,7 @@ export interface User {
 /** Titular al que el supervisor reemplaza hoy (modo vacaciones). */
 export interface CoveringFor {
   substitutionId: UUID;
+  kind?: SubstitutionKind;
   userId: UUID;
   name: string;
   endsOn: ISODate;
@@ -250,10 +251,13 @@ export interface EffectiveAccess {
 }
 
 export type SubstitutionStatus = 'SCHEDULED' | 'ACTIVE' | 'FINISHED' | 'CANCELLED';
+/** Motivo de la ausencia del titular. La licencia médica nunca guarda diagnóstico. */
+export type SubstitutionKind = 'VACATION' | 'MEDICAL_LEAVE';
 
 /** Modo vacaciones: un supervisor reemplaza a otro entre dos fechas (inclusive). */
 export interface Substitution {
   id: UUID;
+  kind: SubstitutionKind;
   absentId: UUID;
   absentName: string;
   substituteId: UUID;

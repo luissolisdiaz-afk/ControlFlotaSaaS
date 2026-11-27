@@ -1,4 +1,4 @@
-import { CalendarClock, History, ShieldCheck } from 'lucide-react';
+import { CalendarClock, HeartPulse, History, Palmtree, ShieldCheck } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '@/auth/auth-context';
@@ -6,7 +6,7 @@ import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
-import { ConfirmDialog } from '@/components/ui/dialog';
+import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input, Select } from '@/components/ui/input';
 import { PageHeader, Spinner } from '@/components/ui/misc';
@@ -14,8 +14,21 @@ import { Table, Td, Th, Tr } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
 import { useResource } from '@/hooks/use-resource';
-import { api, type AuditLogEntry, type Substitution, type SubstitutionStatus, type User } from '@/lib/api';
+import { api, type AuditLogEntry, type Substitution, type SubstitutionKind, type SubstitutionStatus, type User } from '@/lib/api';
 import { formatDate, formatDateTime, fullName } from '@/lib/format';
+
+const KIND_ICON = { VACATION: Palmtree, MEDICAL_LEAVE: HeartPulse } as const;
+
+function KindBadge({ kind }: { kind: SubstitutionKind }) {
+  const { t } = useTranslation();
+  const Icon = KIND_ICON[kind];
+  return (
+    <Badge tone={kind === 'MEDICAL_LEAVE' ? 'danger' : 'ok'}>
+      <Icon aria-hidden="true" />
+      {t(`vacations.kind.${kind}`)}
+    </Badge>
+  );
+}
 
 const STATUS_TONE: Record<SubstitutionStatus, BadgeTone> = { ACTIVE: 'signal', SCHEDULED: 'info', FINISHED: 'neutral', CANCELLED: 'neutral' };
 
@@ -41,11 +54,14 @@ export function VacationsPage() {
   const subs = useResource(() => api.listSubstitutions(), []);
   const audit = useResource(() => api.listAuditLogs({ limit: 50 }), []);
 
-  const empty = { absentId: '', substituteId: '', startsOn: today, endsOn: addDays(today, 14), reason: '' };
+  const empty = { kind: 'VACATION' as SubstitutionKind, absentId: '', substituteId: '', startsOn: today, endsOn: addDays(today, 14), reason: '' };
   const [form, setForm] = useState(empty);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<Substitution | null>(null);
+  const [endTarget, setEndTarget] = useState<Substitution | null>(null);
+  const [newEnd, setNewEnd] = useState('');
+  const [endError, setEndError] = useState<string | null>(null);
 
   const supervisors = useMemo(() => (users.data ?? []).filter((u) => u.role === 'SUBADMIN' && u.isActive), [users.data]);
   const byId = (id: string) => supervisors.find((u) => u.id === id);
@@ -95,11 +111,30 @@ export function VacationsPage() {
     }
   };
 
+  const changeEnd = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!endTarget) return;
+    setBusy(true);
+    setEndError(null);
+    try {
+      await api.updateSubstitution(endTarget.id, { endsOn: newEnd });
+      toast(t('vacations.endChanged'));
+      setEndTarget(null);
+      reloadAll();
+    } catch (err) {
+      setEndError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const auditText = (l: AuditLogEntry) => {
     const key = `vacations.auditAction.${l.action}`;
     const data = Object.fromEntries(
       Object.entries(l.data).map(([k, v]) => [k, typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDate(v, lng) : v]),
     );
+    const kind = l.data.kind as SubstitutionKind | undefined;
+    data.kindLabel = t(`vacations.kindLower.${kind ?? 'VACATION'}`);
     return i18n.exists(key) ? t(key as 'vacations.auditAction.user.created', data) : l.action;
   };
 
@@ -118,6 +153,24 @@ export function VacationsPage() {
             {supervisors.length >= 2 ? (
               <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
                 {error ? <Callout tone="danger" role="alert" className="sm:col-span-2">{error}</Callout> : null}
+                <fieldset className="grid gap-2 sm:col-span-2">
+                  <legend className="mb-1 text-sm font-semibold">{t('vacations.kindLabel')}</legend>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {(['VACATION', 'MEDICAL_LEAVE'] as const).map((k) => {
+                      const Icon = KIND_ICON[k];
+                      return (
+                        <label
+                          key={k}
+                          className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-md border-2 px-3 py-2 ${form.kind === k ? 'border-ink bg-sunken' : 'border-line'}`}
+                        >
+                          <input type="radio" name="kind" className="size-5 accent-[var(--color-ink)]" checked={form.kind === k} onChange={() => setForm((f) => ({ ...f, kind: k }))} />
+                          <Icon aria-hidden="true" className="size-5" />
+                          <span className="font-semibold">{t(`vacations.kind.${k}`)}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
                 <Field label={t('vacations.absent')} required>
                   {(p) => (
                     <Select {...p} required value={form.absentId} onChange={(e) => setForm((f) => ({ ...f, absentId: e.target.value }))}>
@@ -144,8 +197,8 @@ export function VacationsPage() {
                 <Field label={t('vacations.endsOn')} required>
                   {(p) => <Input {...p} type="date" required min={form.startsOn} value={form.endsOn} onChange={(e) => setForm((f) => ({ ...f, endsOn: e.target.value }))} />}
                 </Field>
-                <Field label={t('vacations.reason')} className="sm:col-span-2">
-                  {(p) => <Input {...p} maxLength={200} placeholder={t('vacations.reasonPlaceholder')} value={form.reason} onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))} />}
+                <Field label={t('vacations.reason')} className="sm:col-span-2" hint={form.kind === 'MEDICAL_LEAVE' ? t('vacations.medicalHint') : undefined}>
+                  {(p) => <Input {...p} maxLength={200} placeholder={form.kind === 'MEDICAL_LEAVE' ? t('vacations.medicalPlaceholder') : t('vacations.reasonPlaceholder')} value={form.reason} onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))} />}
                 </Field>
                 {absent && substitute && form.startsOn && form.endsOn ? (
                   <p className="rounded-md bg-sunken px-3 py-2 text-sm sm:col-span-2">
@@ -188,7 +241,10 @@ export function VacationsPage() {
               <Card className={s.status === 'ACTIVE' ? 'border-2 border-signal' : undefined}>
                 <CardBody className="grid gap-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Badge tone={STATUS_TONE[s.status]}>{t(`vacations.status.${s.status}`)}</Badge>
+                    <span className="flex flex-wrap gap-1.5">
+                      <Badge tone={STATUS_TONE[s.status]}>{t(`vacations.status.${s.status}`)}</Badge>
+                      <KindBadge kind={s.kind} />
+                    </span>
                     <span className="text-sm font-semibold tabular-nums">
                       {t('vacations.period', { from: formatDate(s.startsOn, lng), to: formatDate(s.endsOn, lng) })}
                     </span>
@@ -197,9 +253,22 @@ export function VacationsPage() {
                   {s.reason ? <p className="text-sm text-ink-muted">{s.reason}</p> : null}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs text-ink-muted">{s.createdByName ? t('vacations.createdBy', { name: s.createdByName }) : null}</span>
-                    <Button size="sm" variant="outline" onClick={() => setCancelTarget(s)}>
-                      {s.status === 'ACTIVE' ? t('vacations.endNow') : t('vacations.cancel')}
-                    </Button>
+                    <span className="flex flex-wrap gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setEndError(null);
+                          setNewEnd(s.endsOn);
+                          setEndTarget(s);
+                        }}
+                      >
+                        {t('vacations.changeEnd')}
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => setCancelTarget(s)}>
+                        {s.status === 'ACTIVE' ? t('vacations.endNow') : t('vacations.cancel')}
+                      </Button>
+                    </span>
                   </div>
                 </CardBody>
               </Card>
@@ -218,6 +287,7 @@ export function VacationsPage() {
           <thead>
             <tr>
               <Th>{t('vacations.absent')}</Th>
+              <Th>{t('vacations.kindLabel')}</Th>
               <Th>{t('vacations.substitute')}</Th>
               <Th>{t('vacations.startsOn')}</Th>
               <Th>{t('vacations.endsOn')}</Th>
@@ -229,6 +299,7 @@ export function VacationsPage() {
             {past.map((s) => (
               <Tr key={s.id}>
                 <Td className="font-semibold">{s.absentName}</Td>
+                <Td><KindBadge kind={s.kind} /></Td>
                 <Td>{s.substituteName}</Td>
                 <Td className="whitespace-nowrap">{formatDate(s.startsOn, lng)}</Td>
                 <Td className="whitespace-nowrap">{formatDate(s.endsOn, lng)}</Td>
@@ -260,6 +331,26 @@ export function VacationsPage() {
           ))}
         </ol>
       ) : null}
+
+      <Dialog
+        open={endTarget !== null}
+        onOpenChange={(o) => !o && setEndTarget(null)}
+        title={t('vacations.changeEndTitle')}
+        description={endTarget ? t('vacations.changeEndHelp', { absent: endTarget.absentName }) : undefined}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setEndTarget(null)}>{t('common.back')}</Button>
+            <Button type="submit" form="end-form" disabled={busy}>{busy ? t('common.saving') : t('common.save')}</Button>
+          </>
+        }
+      >
+        <form id="end-form" onSubmit={changeEnd} className="grid gap-3">
+          {endError ? <Callout tone="danger" role="alert">{endError}</Callout> : null}
+          <Field label={t('vacations.endsOn')} required>
+            {(p) => <Input {...p} type="date" required min={endTarget ? (endTarget.startsOn > today ? endTarget.startsOn : today) : undefined} value={newEnd} onChange={(e) => setNewEnd(e.target.value)} />}
+          </Field>
+        </form>
+      </Dialog>
 
       <ConfirmDialog
         open={cancelTarget !== null}

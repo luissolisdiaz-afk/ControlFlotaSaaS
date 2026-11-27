@@ -320,15 +320,41 @@ describe('roles, permisos y aislamiento entre empresas', () => {
     assert.equal((await api('GET', '/vehicles', { token: sub2.accessToken })).body.length, 0);
     assert.equal((await api('POST', `/substitutions/${vac.body.id}/cancel`, { token: admin.accessToken })).status, 409);
 
+    // Licencia médica: mismo mecanismo, con prórroga de la fecha de término.
+    const leave = await api('POST', '/substitutions', {
+      token: admin.accessToken,
+      body: { kind: 'MEDICAL_LEAVE', absentId: SEED_IDS.users.subadmin, substituteId: subId, startsOn: today, endsOn: plus(2) },
+    });
+    assert.equal(leave.status, 201, JSON.stringify(leave.body));
+    assert.equal(leave.body.kind, 'MEDICAL_LEAVE');
+    assert.equal((await api('GET', '/vehicles', { token: sub2.accessToken })).body.length, 1);
+    const extended = await api('PATCH', `/substitutions/${leave.body.id}`, { token: admin.accessToken, body: { endsOn: plus(6) } });
+    assert.equal(extended.status, 200, JSON.stringify(extended.body));
+    assert.equal(extended.body.endsOn, plus(6));
+    assert.equal((await api('PATCH', `/substitutions/${leave.body.id}`, { token: admin.accessToken, body: { endsOn: plus(-3) } })).status, 422);
+    const leaveLog = await api('GET', `/audit-logs?entityType=substitution&entityId=${leave.body.id}`, { token: admin.accessToken });
+    assert.equal(leaveLog.body[0].action, 'substitution.end_changed');
+    assert.equal(leaveLog.body[0].data.previousEndsOn, plus(2));
+    await api('POST', `/substitutions/${leave.body.id}/cancel`, { token: admin.accessToken });
+    assert.equal((await api('GET', '/vehicles', { token: sub2.accessToken })).body.length, 0);
+
     // Un reemplazo programado para el futuro todavía no da acceso.
     const future = await api('POST', '/substitutions', { token: admin.accessToken, body: { absentId: SEED_IDS.users.subadmin, substituteId: subId, startsOn: plus(10), endsOn: plus(20) } });
     assert.equal(future.body.status, 'SCHEDULED');
     assert.equal((await api('GET', '/vehicles', { token: sub2.accessToken })).body.length, 0);
 
     const list = await api('GET', '/substitutions', { token: admin.accessToken });
-    assert.deepEqual(list.body.map((s: any) => s.status).sort(), ['CANCELLED', 'SCHEDULED']);
+    assert.deepEqual(list.body.map((s: any) => s.status).sort(), ['CANCELLED', 'CANCELLED', 'SCHEDULED']);
+    assert.equal(list.body.find((s: any) => s.status === 'SCHEDULED').kind, 'VACATION');
     const audit = await api('GET', '/audit-logs?entityType=substitution', { token: admin.accessToken });
-    assert.deepEqual(audit.body.map((l: any) => l.action).slice(0, 3), ['substitution.created', 'substitution.ended_early', 'substitution.created']);
+    assert.deepEqual(audit.body.map((l: any) => l.action), [
+      'substitution.created', // programado
+      'substitution.ended_early', // fin de la licencia
+      'substitution.end_changed', // prórroga de la licencia
+      'substitution.created', // licencia
+      'substitution.ended_early', // fin de las vacaciones
+      'substitution.created', // vacaciones
+    ]);
 
     await api('POST', `/substitutions/${future.body.id}/cancel`, { token: admin.accessToken });
     await api('PATCH', `/users/${subId}`, { token: admin.accessToken, body: { isActive: false } });

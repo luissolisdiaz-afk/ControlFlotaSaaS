@@ -5,7 +5,7 @@ import { effectiveScope, substitutionStatus, todayIn } from './effective-scope';
 const settings = { subadminPermissions: ['dashboard.view'] };
 const sub = (over: Partial<Parameters<typeof effectiveScope>[0]> = {}) => ({ role: 'SUBADMIN' as const, permissions: null, vehicleScope: ['v1'], driverScope: ['d1'], ...over });
 const covered = (over: Record<string, unknown> = {}) => ({
-  substitutionId: 's1', userId: 'u2', firstName: 'Ana', lastName: 'Pérez', endsOn: new Date('2026-12-10T00:00:00Z'),
+  substitutionId: 's1', kind: 'VACATION' as const, userId: 'u2', firstName: 'Ana', lastName: 'Pérez', endsOn: new Date('2026-12-10T00:00:00Z'),
   permissions: ['alerts.manage'], vehicleScope: ['v2'], driverScope: ['d2'], ...over,
 });
 
@@ -22,7 +22,7 @@ test('el reemplazante suma vehículos, conductores y permisos del titular', () =
   assert.deepEqual(s.vehicleScope, ['v1', 'v2']);
   assert.deepEqual(s.driverScope, ['d1', 'd2']);
   assert.deepEqual([...s.permissions].sort(), ['alerts.manage', 'dashboard.view']);
-  assert.deepEqual(s.coveringFor, [{ substitutionId: 's1', userId: 'u2', name: 'Ana Pérez', endsOn: '2026-12-10' }]);
+  assert.deepEqual(s.coveringFor, [{ substitutionId: 's1', kind: 'VACATION', userId: 'u2', name: 'Ana Pérez', endsOn: '2026-12-10' }]);
 });
 
 test('si el titular ve "todos", el reemplazante también (incluidos los futuros)', () => {

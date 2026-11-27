@@ -40,6 +40,7 @@ export interface Principal {
 
 export interface CoveringFor {
   substitutionId: string;
+  kind: 'VACATION' | 'MEDICAL_LEAVE';
   userId: string;
   name: string;
   endsOn: string;

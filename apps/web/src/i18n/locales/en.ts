@@ -183,7 +183,7 @@ const en: Messages = {
     billing: 'Billing',
     messaging: 'Email & WhatsApp',
     integrations: 'GPS integrations',
-    vacations: 'Vacation cover',
+    vacations: 'Vacation & leave',
   },
   auth: {
     title: 'Sign in',

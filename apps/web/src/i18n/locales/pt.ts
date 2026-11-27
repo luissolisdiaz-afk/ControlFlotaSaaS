@@ -183,7 +183,7 @@ const pt: Messages = {
     billing: 'Faturamento',
     messaging: 'E-mail e WhatsApp',
     integrations: 'Integrações GPS',
-    vacations: 'Modo férias',
+    vacations: 'Férias e licenças',
   },
   auth: {
     title: 'Entrar',

@@ -43,7 +43,8 @@ Usuarios demo (clave en `SEED_DEFAULT_PASSWORD`): `superadmin@controlflota.examp
   `vehicleScope` y `driverScope` (lista de ids, o `null` = todos, incluidos los que se creen después).
   **Crear vehículos y usuarios es exclusivo del Admin**; con `vehicles.write` / `users.write` el
   supervisor solo edita los vehículos y conductores de su alcance (no activa ni desactiva cuentas).
-- Modo vacaciones: el Admin crea un reemplazo (`substitutions`) con fechas de inicio y fin
+- Modo vacaciones / licencia médica: el Admin crea un reemplazo (`substitutions`, `kind` = `VACATION`
+  o `MEDICAL_LEAVE`; sin diagnósticos, es dato sensible) con fechas de inicio y fin
   (inclusive, zona horaria de la empresa). Durante ese periodo el reemplazante suma el alcance y los
   permisos del titular; se calcula en cada petición, así que al terminar vuelve solo a lo suyo.
   `GET auth/me` devuelve `access` con permisos y alcance efectivos y `coveringFor`.
@@ -60,7 +61,8 @@ Usuarios demo (clave en `SEED_DEFAULT_PASSWORD`): `superadmin@controlflota.examp
 
 **Usuarios**: `GET|POST users` (alta solo ADMIN), `PATCH users/:id`, `POST users/:id/invitation`.
 
-**Modo vacaciones y auditoría (ADMIN)**: `GET|POST substitutions`, `POST substitutions/:id/cancel`
+**Vacaciones, licencias y auditoría (ADMIN)**: `GET|POST substitutions`, `PATCH substitutions/:id` (mover
+la fecha de término: prórroga de licencia o regreso antes), `POST substitutions/:id/cancel`
 (cancela uno programado o termina antes uno en curso), `GET audit-logs?entityType=&entityId=&limit=`.
 
 **Vehículos y asignaciones**: `GET|POST vehicles` (alta solo ADMIN), `GET|PATCH|DELETE vehicles/:id`,

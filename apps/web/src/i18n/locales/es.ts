@@ -206,7 +206,7 @@ const es = {
     billing: 'Facturación',
     messaging: 'Correo y WhatsApp',
     integrations: 'Integraciones GPS',
-    vacations: 'Modo vacaciones',
+    vacations: 'Vacaciones y licencias',
   },
   auth: {
     title: 'Iniciar sesión',
