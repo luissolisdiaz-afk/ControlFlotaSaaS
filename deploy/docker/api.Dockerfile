@@ -1,4 +1,4 @@
-# API NestJS + Prisma. Funciona igual en arm64 (Raspberry Pi) y amd64 (Contabo):
+# API NestJS + Prisma. Funciona igual en amd64 (VPS como Contabo) y arm64 (p. ej. Raspberry Pi):
 # Prisma descarga el motor de la arquitectura donde se construye la imagen y
 # @napi-rs/canvas (compresión de fotos y PDF) trae binarios musl para ambas.
 # Alpine ya trae libssl 3, que es lo que necesita Prisma.

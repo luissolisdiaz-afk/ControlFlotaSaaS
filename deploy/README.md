@@ -1,19 +1,20 @@
 # Instalación con Docker
 
-Instala ControlFlota completo (PostgreSQL, API, web con HTTPS) en un solo equipo: Raspberry Pi 4
-(arm64) para pruebas o un VPS (amd64) para producción.
+Instala ControlFlota completo (PostgreSQL, API, web con HTTPS) en un servidor **Ubuntu Server
+24.04** de 64 bits, amd64 o arm64: un VPS (Contabo) para producción o un equipo de la red local
+(por ejemplo una Raspberry Pi 4) para pruebas.
 
 ```bash
 cd deploy
-./preparar.sh                 # crea .env con claves aleatorias y la IP del equipo
+./preparar.sh                 # crea .env con claves aleatorias y la IP del equipo (o: ./preparar.sh midominio.cl)
 docker compose up -d --build  # construye y arranca; la primera vez carga los datos demo
 ```
 
-Guía paso a paso: [docs/instalacion/raspberry-pi.md](../docs/instalacion/raspberry-pi.md).
+Guía paso a paso: [docs/instalacion/ubuntu-server.md](../docs/instalacion/ubuntu-server.md).
 
 | Archivo | Para qué |
 |---|---|
-| `compose.yaml` | Servicios, volúmenes y límites de memoria (pensados para una Pi de 4 GB) |
+| `compose.yaml` | Servicios, volúmenes y límites de memoria (pensados para un equipo de 4 GB) |
 | `.env.example` | Variables; `preparar.sh` genera `.env` a partir de este |
 | `docker/api.Dockerfile` | API NestJS; al arrancar aplica migraciones y, si `DEMO_SEED=true` y la base está vacía, el seed |
 | `docker/web.Dockerfile` | Compila la web en modo `http` (API real) y la sirve con Caddy |

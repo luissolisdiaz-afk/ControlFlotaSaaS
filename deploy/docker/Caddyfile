@@ -1,5 +1,5 @@
 # PUBLIC_HOST y TLS_MODE vienen de deploy/.env:
-#   Raspberry Pi en la LAN:  PUBLIC_HOST=192.168.1.50        TLS_MODE="tls internal"  (certificado propio)
+#   Servidor en la LAN:      PUBLIC_HOST=192.168.1.50        TLS_MODE="tls internal"  (certificado propio)
 #   Servidor con dominio:    PUBLIC_HOST=flota.midominio.cl  TLS_MODE=                (Let's Encrypt automático)
 {
 	admin off

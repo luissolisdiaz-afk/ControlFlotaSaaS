@@ -45,8 +45,8 @@ Arquitectura API-First: una API REST (NestJS + Prisma + PostgreSQL) consumida po
 
 ## Puesta en marcha
 
-**Instalar la demo completa con Docker** (Raspberry Pi 4 o servidor): ver
-[deploy/README.md](deploy/README.md) y la guía [docs/instalacion/raspberry-pi.md](docs/instalacion/raspberry-pi.md).
+**Instalar en un servidor Ubuntu Server** (amd64 o arm64) con Docker: ver
+[deploy/README.md](deploy/README.md) y la guía [docs/instalacion/ubuntu-server.md](docs/instalacion/ubuntu-server.md).
 
 Para desarrollar:
 

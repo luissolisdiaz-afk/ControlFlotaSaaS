@@ -2,7 +2,7 @@
  * `crypto.randomUUID` solo existe en contextos seguros (HTTPS o localhost). Si alguien abre
  * la app por http en la red local (p. ej. la demo en una Raspberry Pi sin certificado), la
  * app se caería al primer uso. `crypto.getRandomValues` sí está disponible siempre.
- * La ubicación GPS y la cámara siguen necesitando HTTPS: ver docs/instalacion/raspberry-pi.md.
+ * La ubicación GPS y la cámara siguen necesitando HTTPS: ver docs/instalacion/ubuntu-server.md.
  */
 if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID !== 'function') {
   const c = globalThis.crypto;
