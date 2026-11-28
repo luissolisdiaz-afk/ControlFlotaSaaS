@@ -500,6 +500,9 @@ export interface AuthSession {
 
 // --- Facturación (Superadmin) ------------------------------------------------------------
 export type InvoiceStatus = 'DRAFT' | 'ISSUED' | 'PAID' | 'VOID';
+/** Medios de pago: deben coincidir con el enum PaymentMethod de la API (schema.prisma). */
+export const PAYMENT_METHODS = ['BANK_TRANSFER', 'CARD', 'CASH', 'CHECK', 'OTHER'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 export interface InvoiceLine {
   description: string;
   quantity: number;

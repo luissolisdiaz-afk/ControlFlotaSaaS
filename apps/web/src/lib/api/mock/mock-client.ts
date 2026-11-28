@@ -3,7 +3,7 @@ import { evaluateSubmission, validateAnswers } from '@/lib/checklist/rules';
 import { kv } from '@/lib/storage';
 import { createZip } from '@/lib/zip';
 import { ApiError, NetworkError, type ApiClient } from '../client';
-import { DEFAULT_GPS_RULES, SUBADMIN_PERMISSIONS } from '../types';
+import { DEFAULT_GPS_RULES, PAYMENT_METHODS, SUBADMIN_PERMISSIONS } from '../types';
 import type {
   AuditLogEntry,
   AuthSession,
@@ -567,8 +567,10 @@ export class MockApiClient implements ApiClient {
     const offset = filter.offset ?? 0;
     return { items: clone(items.slice(offset, offset + (filter.limit ?? 50))), total: items.length };
   };
-  markInvoicePaid: ApiClient['markInvoicePaid'] = async (id) => {
+  markInvoicePaid: ApiClient['markInvoicePaid'] = async (id, input) => {
     const { db } = await this.me('SUPERADMIN');
+    // Igual que la API: un medio de pago desconocido es 422 (antes el mock lo aceptaba y ocultó el error).
+    if (input?.method !== undefined && !PAYMENT_METHODS.includes(input.method)) throw new ApiError('validation_failed', 422);
     const i = db.invoices.find((x) => x.id === id);
     if (!i) throw new ApiError('not_found', 404);
     if (i.status !== 'ISSUED') throw new ApiError('invalid_state', 409);

@@ -552,7 +552,11 @@ describe('panel del dueño: facturación', () => {
     if (!open) return; // ya pagada en una ejecución anterior
     const over = await api('POST', `/platform/invoices/${open.id}/payments`, { token: sa, body: { amount: open.balance + 1, method: 'CASH' } });
     assert.equal(over.status, 422);
-    const paid = await api('POST', `/platform/invoices/${open.id}/mark-paid`, { token: sa, body: { reference: 'TRX-1' } });
+    // Medio de pago desconocido → 422 (la web mandaba 'TRANSFER' por error).
+    const bad = await api('POST', `/platform/invoices/${open.id}/mark-paid`, { token: sa, body: { method: 'TRANSFER' } });
+    assert.equal(bad.status, 422);
+    // Lo que envía el botón "Registrar pago" de la web.
+    const paid = await api('POST', `/platform/invoices/${open.id}/mark-paid`, { token: sa, body: { method: 'BANK_TRANSFER', reference: 'TRX-1' } });
     assert.equal(paid.status, 200);
     assert.equal(paid.body.status, 'PAID');
     assert.equal(paid.body.balance, 0);

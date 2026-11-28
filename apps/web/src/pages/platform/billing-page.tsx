@@ -46,7 +46,7 @@ export function BillingPage() {
     if (!target) return;
     setBusy(true);
     try {
-      await api.markInvoicePaid(target.id, { method: 'TRANSFER', reference: reference.trim() || undefined });
+      await api.markInvoicePaid(target.id, { method: 'BANK_TRANSFER', reference: reference.trim() || undefined });
       toast(t('billing.markedPaid', { number: target.number }));
       setTarget(null);
       setReference('');
