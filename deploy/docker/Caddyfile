@@ -1,16 +1,17 @@
-# PUBLIC_HOST y TLS_MODE vienen de deploy/.env:
-#   Servidor en la LAN:      PUBLIC_HOST=192.168.1.50        TLS_MODE="tls internal"  (certificado propio)
-#   Servidor con dominio:    PUBLIC_HOST=flota.midominio.cl  TLS_MODE=                (Let's Encrypt automático)
+# Variables de deploy/.env:
+#   Servidor en la LAN:    PUBLIC_HOST=192.168.1.50        TLS_MODE="tls internal"  (certificado propio)
+#   Servidor con dominio:  PUBLIC_HOST=flota.midominio.cl  TLS_MODE=                (Let's Encrypt automático)
+#                          LAN_HOST=192.168.1.50 (opcional): además se sigue entrando por la IP
+#                          local, con el certificado propio de Caddy.
 {
 	admin off
-	# Los navegadores no envían el nombre (SNI) cuando se entra por IP: sin esto Caddy
-	# no sabría qué certificado usar y la conexión fallaría.
-	default_sni {$PUBLIC_HOST}
+	# Los navegadores no envían el nombre (SNI) cuando se entra por IP: sin esto Caddy no
+	# sabría qué certificado usar y cortaría la conexión (ERR_SSL_PROTOCOL_ERROR).
+	# compose.yaml lo calcula: LAN_HOST si existe, si no PUBLIC_HOST.
+	default_sni {$DEFAULT_SNI}
 }
 
-https://{$PUBLIC_HOST} {
-	{$TLS_MODE}
-
+(app) {
 	encode zstd gzip
 
 	# Fotos de checklists y facturas PDF.
@@ -29,4 +30,16 @@ https://{$PUBLIC_HOST} {
 		try_files {path} /index.html
 		file_server
 	}
+}
+
+https://{$PUBLIC_HOST} {
+	{$TLS_MODE}
+	import app
+}
+
+# Entrada por la IP de la red local cuando PUBLIC_HOST es un dominio. Sin LAN_HOST queda en
+# "localhost" (inofensivo).
+https://{$LAN_HOST:localhost} {
+	tls internal
+	import app
 }

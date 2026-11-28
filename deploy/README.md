@@ -10,11 +10,15 @@ cd deploy
 docker compose up -d --build  # construye y arranca; la primera vez carga los datos demo
 ```
 
+Para publicar en internet una instalación ya hecha (dominio propio o DuckDNS, certificado de
+Let's Encrypt): `./dominio.sh miflota.duckdns.org <token>` y `docker compose up -d`.
+
 Guía paso a paso: [docs/instalacion/ubuntu-server.md](../docs/instalacion/ubuntu-server.md).
 
 | Archivo | Para qué |
 |---|---|
 | `compose.yaml` | Servicios, volúmenes y límites de memoria (pensados para un equipo de 4 GB) |
+| `dominio.sh` | Cambia `.env` a un dominio público (y activa el actualizador de DuckDNS) |
 | `.env.example` | Variables; `preparar.sh` genera `.env` a partir de este |
 | `docker/api.Dockerfile` | API NestJS; al arrancar aplica migraciones y, si `DEMO_SEED=true` y la base está vacía, el seed |
 | `docker/web.Dockerfile` | Compila la web en modo `http` (API real) y la sirve con Caddy |

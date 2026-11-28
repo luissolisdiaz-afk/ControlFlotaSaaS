@@ -171,9 +171,51 @@ servidor GPS que esté en tu red local (`http://192.168...`). En producción que
 
 ### Entrar desde fuera de casa (servidor en red local)
 
-No abras puertos del router hacia el servidor. Lo más simple y seguro es **Tailscale** (gratis
-para uso personal): instálalo en el servidor y en tu celular/PC, pon la IP de Tailscale del
-servidor (100.x.y.z) en `PUBLIC_HOST` de `deploy/.env` y ejecuta `docker compose up -d`.
+Hay dos caminos:
+
+- **Tailscale** (sin abrir puertos, lo más seguro): instálalo en el servidor y en tu celular/PC,
+  pon la IP de Tailscale del servidor (100.x.y.z) en `PUBLIC_HOST` de `deploy/.env` y ejecuta
+  `docker compose up -d`.
+- **Dominio público gratis con DuckDNS** y certificado real de Let's Encrypt (sin avisos en el
+  navegador ni certificado que instalar en el celular). Ver el paso siguiente.
+
+### Publicar con DuckDNS (o con un dominio propio)
+
+Requisitos: IP pública real (no CGNAT: la IP WAN del router debe coincidir con la que muestra
+<https://ifconfig.me>) y en el router los puertos **TCP 80 y 443** redirigidos a la IP local
+fija del servidor. Let's Encrypt usa el puerto 80 para validar el dominio, así que debe llegar.
+Por IP pública (`https://201.x.y.z`) no funciona: los certificados reales solo se emiten para
+nombres de dominio.
+
+1. Entra a <https://www.duckdns.org> (con Google, GitHub, etc.), crea un subdominio (por
+   ejemplo `miflota`) y copia el **token** que aparece arriba.
+2. En el servidor:
+
+   ```bash
+   cd ~/ControlFlotaSaaS && git pull
+   cd deploy
+   ./dominio.sh miflota.duckdns.org TU-TOKEN
+   docker compose up -d --build
+   docker compose logs -f duckdns web   # Ctrl+C para salir
+   ```
+
+`dominio.sh` guarda una copia de `deploy/.env` (`.env.respaldo-FECHA`) y cambia solo la
+dirección: `PUBLIC_HOST` pasa a ser el dominio, `TLS_MODE` queda vacío (Let's Encrypt), la IP
+local anterior queda en `LAN_HOST` (en casa se sigue entrando por `https://192.168.x.y` con el
+certificado propio), `ALLOW_PRIVATE_URLS=false`, y se activa el contenedor `duckdns`, que
+avisa la IP pública a DuckDNS cada 5 minutos (en sus registros debe decir `OK`). Las claves, la
+base y las fotos no se tocan.
+
+En los registros de `web` debe aparecer `certificate obtained successfully` en uno o dos
+minutos; luego abre **https://miflota.duckdns.org** desde cualquier lugar. Con un dominio
+propio es igual: crea el registro **A** hacia tu IP pública y ejecuta `./dominio.sh
+flota.midominio.cl` (sin token).
+
+**Seguridad**: la app queda en internet. Cambia de inmediato la clave de los usuarios demo
+(`Demo1234!`) o desactívalos, y usa claves largas.
+
+Si el router no permite entrar a tu propio dominio desde dentro de casa (*NAT loopback*), en casa
+usa `https://IP-LOCAL` o los datos del celular.
 
 ## 10. Problemas comunes
 
@@ -187,6 +229,12 @@ servidor (100.x.y.z) en `PUBLIC_HOST` de `deploy/.env` y ejecuta `docker compose
   que el celular lo sigue aceptando.
 - **El celular no pide permiso de ubicación**: estás entrando por `http://` o el certificado no
   es de confianza. Usa `https://` e instala el certificado del paso 8.
+- **`ERR_SSL_PROTOCOL_ERROR` o certificado «Caddy Local Authority» al entrar por la IP pública**:
+  Caddy solo tiene certificado para `PUBLIC_HOST` (y `LAN_HOST`). Para entrar desde internet
+  usa un dominio (sección DuckDNS del paso 9), no la IP.
+- **Let's Encrypt no entrega el certificado** (`docker compose logs web` muestra errores de
+  *challenge*): el dominio no apunta a tu IP pública (`ping miflota.duckdns.org`), el puerto 80
+  no llega al servidor, o tu proveedor usa CGNAT. Corrige y ejecuta `docker compose restart web`.
 - **Puerto 80 o 443 ocupado** (`address already in use`): hay otro servidor web en el equipo.
   Revisa con `sudo ss -ltnp | grep -E ':80|:443'` y desactívalo (por ejemplo
   `sudo systemctl disable --now apache2` o `nginx`).
@@ -195,7 +243,7 @@ servidor (100.x.y.z) en `PUBLIC_HOST` de `deploy/.env` y ejecuta `docker compose
 
 1. VPS con Ubuntu Server 24.04 y Docker (pasos 2 y 3), dominio apuntando a su IP con un registro
    **A** y puertos 80 y 443 abiertos.
-2. `./preparar.sh flota.midominio.cl` (paso 5) y `DEMO_SEED=false` si no quieres la empresa demo.
+2. `./preparar.sh flota.midominio.cl` (paso 5; con DuckDNS: `./preparar.sh miflota.duckdns.org TOKEN`) y `DEMO_SEED=false` si no quieres la empresa demo.
 3. Sube los límites de memoria en `deploy/.env` (`POSTGRES_MEMORY`, `API_MEMORY`, `API_HEAP_MB`)
    según el plan del VPS: los valores de fábrica están pensados para un equipo de 4 GB.
 4. Correo SMTP y WhatsApp se configuran desde el panel del dueño, no en archivos.
