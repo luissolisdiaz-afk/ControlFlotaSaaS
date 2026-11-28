@@ -35,6 +35,7 @@ export function RenewalReviewDialog({ renewalId, onClose, onDone }: { renewalId:
   const [note, setNote] = useState('');
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canReview = session.user.role === 'ADMIN' || can('documents.review');
@@ -48,6 +49,7 @@ export function RenewalReviewDialog({ renewalId, onClose, onDone }: { renewalId:
     setError(null);
     setRejecting(false);
     setReason('');
+    setReasonError(false);
     setNote('');
     api
       .getRenewal(renewalId)
@@ -84,7 +86,12 @@ export function RenewalReviewDialog({ renewalId, onClose, onDone }: { renewalId:
   };
 
   const reject = async () => {
-    if (!detail || reason.trim().length < 3) return;
+    if (!detail) return;
+    if (reason.trim().length < 3) {
+      setReasonError(true);
+      document.getElementById('renewal-reject-reason')?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -113,7 +120,7 @@ export function RenewalReviewDialog({ renewalId, onClose, onDone }: { renewalId:
           rejecting ? (
             <>
               <Button variant="outline" onClick={() => setRejecting(false)}>{t('common.back')}</Button>
-              <Button variant="danger" disabled={busy || reason.trim().length < 3} onClick={() => void reject()}>
+              <Button variant="danger" disabled={busy} onClick={() => void reject()}>
                 <XCircle aria-hidden="true" />
                 {t('documents.review.confirmReject')}
               </Button>
@@ -208,13 +215,13 @@ export function RenewalReviewDialog({ renewalId, onClose, onDone }: { renewalId:
                 <p className="text-sm font-semibold">{t('documents.review.rejectHelp')}</p>
                 <div className="flex flex-wrap gap-1">
                   {QUICK_REASONS.map((r) => (
-                    <Button key={r} size="sm" variant="outline" onClick={() => setReason(t(`documents.review.reasons.${r}`))}>
+                    <Button key={r} size="sm" variant="outline" onClick={() => { setReason(t(`documents.review.reasons.${r}`)); setReasonError(false); }}>
                       {t(`documents.review.reasons.${r}`)}
                     </Button>
                   ))}
                 </div>
-                <Field label={t('documents.review.reason')} required>
-                  {(p) => <Textarea {...p} rows={3} required maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />}
+                <Field id="renewal-reject-reason" label={t('documents.review.reason')} required error={reasonError ? t('common.minChars', { n: 3 }) : null}>
+                  {(p) => <Textarea {...p} rows={3} required maxLength={500} value={reason} onChange={(e) => { setReason(e.target.value); setReasonError(false); }} />}
                 </Field>
               </div>
             ) : null}

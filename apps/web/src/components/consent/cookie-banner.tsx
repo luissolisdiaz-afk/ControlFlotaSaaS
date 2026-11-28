@@ -19,7 +19,7 @@ export function CookieBanner() {
   return (
     <section
       aria-labelledby="cookie-banner-title"
-      className="fixed inset-x-0 bottom-0 z-40 border-t-4 border-signal bg-asphalt text-on-asphalt shadow-[0_-8px_24px_rgb(0_0_0/0.25)] on-dark"
+      className="fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)] border-t-4 border-signal bg-asphalt text-on-asphalt shadow-[0_-8px_24px_rgb(0_0_0/0.25)] on-dark"
     >
       <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:items-center">
         <div className="flex flex-1 gap-3">

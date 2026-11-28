@@ -1,6 +1,6 @@
 import { KPI_DASHBOARD_LIMITS, KPI_WIDGET_TYPES } from '@kpis/kpi-rules';
 import { ArrowDown, ArrowUp, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
@@ -9,6 +9,7 @@ import { Field } from '@/components/ui/field';
 import { Checkbox, Input, Select } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
+import { useUnsavedChangesWarning } from '@/hooks/use-unsaved-changes';
 import type { KpiWidget, KpiWidgetType } from '@/lib/api';
 
 interface Option {
@@ -71,6 +72,8 @@ export function KpiDashboardEditor({
   const [widgets, setWidgets] = useState<KpiWidget[]>(() => structuredClone(initial));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const savedSnapshot = useRef(JSON.stringify(initial));
+  useUnsavedChangesWarning(JSON.stringify(widgets) !== savedSnapshot.current);
   const types = KPI_WIDGET_TYPES.filter((x) => manager || x !== 'SUPERVISOR_TABLE');
 
   const update = (i: number, patch: Partial<KpiWidget>) => setWidgets((ws) => ws.map((w, k) => (k === i ? { ...w, ...patch } : w)));
@@ -88,6 +91,7 @@ export function KpiDashboardEditor({
     setError(null);
     try {
       await onSave(widgets.map((w) => ({ ...w, title: w.title?.trim() || null })));
+      savedSnapshot.current = JSON.stringify(widgets);
       toast(t('kpis.editor.saved'));
     } catch (err) {
       setError(errorMessage(err));

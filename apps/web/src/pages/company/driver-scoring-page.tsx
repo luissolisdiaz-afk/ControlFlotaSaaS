@@ -397,6 +397,7 @@ function EventsTable({ events, onChanged, assign }: { events: DrivingEvent[]; on
   const errorOf = useScoringError();
   const [dismissing, setDismissing] = useState<DrivingEvent | null>(null);
   const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -482,6 +483,7 @@ function EventsTable({ events, onChanged, assign }: { events: DrivingEvent[]; on
                       disabled={busy}
                       onClick={() => {
                         setReason('');
+                        setReasonError(false);
                         setError(null);
                         setDismissing(e);
                       }}
@@ -505,8 +507,13 @@ function EventsTable({ events, onChanged, assign }: { events: DrivingEvent[]; on
           <>
             <Button variant="outline" onClick={() => setDismissing(null)}>{t('common.cancel')}</Button>
             <Button
-              disabled={busy || reason.trim().length < 3}
+              disabled={busy}
               onClick={async () => {
+                if (reason.trim().length < 3) {
+                  setReasonError(true);
+                  document.getElementById('dismiss-reason')?.focus();
+                  return;
+                }
                 if (dismissing && (await patch(dismissing, { dismissed: true, reason: reason.trim() }, t('scoring.event.dismissedToast')))) setDismissing(null);
               }}
             >
@@ -516,8 +523,8 @@ function EventsTable({ events, onChanged, assign }: { events: DrivingEvent[]; on
         }
       >
         {error ? <Callout tone="danger" role="alert" className="mb-3">{error}</Callout> : null}
-        <Field label={t('scoring.event.reason')} required>
-          {(p) => <Textarea {...p} rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />}
+        <Field id="dismiss-reason" label={t('scoring.event.reason')} required error={reasonError ? t('common.minChars', { n: 3 }) : null}>
+          {(p) => <Textarea {...p} rows={3} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setReasonError(false); }} />}
         </Field>
       </Dialog>
     </>
@@ -734,7 +741,7 @@ function FineDialog({ open, fine, vehicles, drivers, onClose, onSaved }: { open:
       footer={
         <>
           <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button type="submit" form="fine-form" disabled={busy || !vehicleId || !occurredAt}>
+          <Button type="submit" form="fine-form" disabled={busy}>
             {busy ? t('common.saving') : t('common.save')}
           </Button>
         </>

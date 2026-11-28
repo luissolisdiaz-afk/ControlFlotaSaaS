@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { PlugZap } from 'lucide-react';
 import { Link } from 'react-router';
 import { buttonVariants } from '@/components/ui/button';
@@ -15,6 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DocumentRulesSettings } from '@/components/documents/document-rules-settings';
 import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
+import { useUnsavedChangesWarning } from '@/hooks/use-unsaved-changes';
 import { LOCALE_NAMES, SUPPORTED_LOCALES } from '@/i18n';
 import { api, DEFAULT_GPS_RULES, SUBADMIN_PERMISSIONS, type GpsRules, type NotificationSettings, type SubadminPermission, type DataExportInfo, type Tenant, type TenantSettingsInput } from '@/lib/api';
 
@@ -84,8 +85,12 @@ export function SettingsPage() {
     });
   }, [setTenant]);
 
+  /** Formulario tal como vino del servidor, para avisar si se cierra la pestaña con cambios sin guardar */
+  const baseline = useRef<string | null>(null);
+  useUnsavedChangesWarning(baseline.current !== null && JSON.stringify({ form, recipients, waNumbers }) !== baseline.current);
+
   useEffect(() => {
-    setForm({
+    const next: TenantSettingsInput = {
       name: tenant.name,
       legalName: tenant.legalName,
       taxId: tenant.taxId,
@@ -97,9 +102,13 @@ export function SettingsPage() {
       subadminPermissions: tenant.settings.subadminPermissions ?? [],
       notifications: tenant.settings.notifications ?? DEFAULT_NOTIFICATIONS,
       gpsRules: { ...DEFAULT_GPS_RULES, ...tenant.settings.gpsRules },
-    });
-    setRecipients((tenant.settings.notifications?.recipients ?? []).join(', '));
-    setWaNumbers((tenant.settings.notifications?.whatsappNumbers ?? []).join(', '));
+    };
+    const nextRecipients = (tenant.settings.notifications?.recipients ?? []).join(', ');
+    const nextWa = (tenant.settings.notifications?.whatsappNumbers ?? []).join(', ');
+    setForm(next);
+    setRecipients(nextRecipients);
+    setWaNumbers(nextWa);
+    baseline.current = JSON.stringify({ form: next, recipients: nextRecipients, waNumbers: nextWa });
   }, [tenant]);
 
   const set = <K extends keyof TenantSettingsInput>(k: K, v: TenantSettingsInput[K]) => setForm((f) => ({ ...f, [k]: v }));
@@ -436,7 +445,7 @@ function DataRetentionCard({ tenant }: { tenant: Tenant }) {
     };
   }, []);
   const date = formatDate(tenant.dataPurgeAt!, i18n.language, tenant.timezone);
-  const mb = (n: number) => `${Math.max(1, Math.round(n / 1024 / 1024)).toLocaleString(i18n.language)} MB`;
+  const mb = (n: number) => `${Math.max(1, Math.round(n / 1024 / 1024)).toLocaleString(i18n.language)}\u00a0MB`;
   return (
     <Card>
       <CardHeader>

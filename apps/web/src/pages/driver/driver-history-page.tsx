@@ -2,6 +2,7 @@ import { CloudOff, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/dialog';
 import { PageHeader } from '@/components/ui/misc';
 import { useErrorMessage } from '@/hooks/use-error-message';
 import { ApiError } from '@/lib/api';
@@ -13,6 +14,7 @@ export function DriverHistoryPage() {
   const { t, i18n } = useTranslation();
   const errorMessage = useErrorMessage();
   const [pending, setPending] = useState<OutboxItem[]>([]);
+  const [discarding, setDiscarding] = useState<OutboxItem | null>(null);
   useEffect(() => subscribeOutbox(setPending), []);
   return (
     <>
@@ -27,13 +29,13 @@ export function DriverHistoryPage() {
             {pending.map((item) => (
               <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-surface px-3 py-2">
                 <span>
-                  <span className="font-mono font-semibold">{item.summary.vehicleIdentifier}</span> · {item.summary.title} · {formatDateTime(item.createdAt, i18n.language)}
+                  <span translate="no" className="font-mono font-semibold">{item.summary.vehicleIdentifier}</span> · {item.summary.title} · {formatDateTime(item.createdAt, i18n.language)}
                   {item.failedCode ? (
                     <span className="block text-sm font-semibold text-danger">{t('layout.syncFailed', { error: errorMessage(new ApiError(item.failedCode, 400)) })}</span>
                   ) : null}
                 </span>
                 {item.failedCode ? (
-                  <Button size="sm" variant="ghost" className="text-danger" onClick={() => void discard(item.id)}>
+                  <Button size="sm" variant="ghost" className="text-danger" onClick={() => setDiscarding(item)}>
                     <Trash2 aria-hidden="true" />
                     {t('layout.discard')}
                   </Button>
@@ -43,6 +45,18 @@ export function DriverHistoryPage() {
           </ul>
         </section>
       ) : null}
+      <ConfirmDialog
+        open={!!discarding}
+        onOpenChange={(o) => !o && setDiscarding(null)}
+        title={t('layout.discardTitle')}
+        description={t('layout.discardBody', { vehicle: discarding?.summary.vehicleIdentifier ?? '' })}
+        confirmLabel={t('layout.discard')}
+        destructive
+        onConfirm={() => {
+          if (discarding) void discard(discarding.id);
+          setDiscarding(null);
+        }}
+      />
       <SubmissionsTable mine />
     </>
   );

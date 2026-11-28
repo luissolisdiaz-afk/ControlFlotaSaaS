@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { BarChart3, Copy, KeyRound, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
@@ -37,6 +37,8 @@ export function ReportingSettings({ timeZone }: { timeZone: string }) {
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
+  const [tablesError, setTablesError] = useState(false);
+  const firstTable = useRef<HTMLInputElement>(null);
   const [tables, setTables] = useState<string[]>([]);
   const [expires, setExpires] = useState('');
   const [created, setCreated] = useState<CreatedApiKey | null>(null);
@@ -68,12 +70,17 @@ export function ReportingSettings({ timeZone }: { timeZone: string }) {
     setName('');
     setTables(allNames);
     setExpires('');
+    setTablesError(false);
     setCreating(true);
   };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (tables.length === 0) return;
+    if (tables.length === 0) {
+      setTablesError(true);
+      firstTable.current?.focus();
+      return;
+    }
     setBusy(true);
     try {
       const result = await api.createApiKey({
@@ -252,7 +259,7 @@ export function ReportingSettings({ timeZone }: { timeZone: string }) {
         description={t('reporting.createHelp')}
         size="lg"
         footer={
-          <Button type="submit" form="api-key-form" disabled={busy || tables.length === 0 || name.trim().length < 2}>
+          <Button type="submit" form="api-key-form" disabled={busy}>
             <KeyRound aria-hidden />
             {busy ? t('reporting.creating') : t('reporting.create')}
           </Button>
@@ -262,13 +269,25 @@ export function ReportingSettings({ timeZone }: { timeZone: string }) {
           <Field label={t('reporting.name')} required>
             {(p) => <Input {...p} required minLength={2} maxLength={80} placeholder={t('reporting.namePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} />}
           </Field>
-          <fieldset>
+          <fieldset aria-describedby={tablesError ? 'api-key-tables-error' : undefined}>
             <legend className="text-sm font-semibold">{t('reporting.tablesLabel')}</legend>
             <p className="text-sm text-ink-muted">{t('reporting.tablesHelp')}</p>
+            {tablesError ? (
+              <p id="api-key-tables-error" role="alert" className="mt-1 text-sm font-semibold text-danger">
+                {t('reporting.tablesError')}
+              </p>
+            ) : null}
             <div className="mt-2 grid gap-x-6 sm:grid-cols-2">
-              {data.datasets.map((d) => (
+              {data.datasets.map((d, i) => (
                 <label key={d.name} className="flex min-h-11 cursor-pointer items-center gap-3">
-                  <Checkbox checked={tables.includes(d.name)} onChange={(e) => setTables((cur) => (e.target.checked ? [...cur, d.name] : cur.filter((x) => x !== d.name)))} />
+                  <Checkbox
+                    ref={i === 0 ? firstTable : undefined}
+                    checked={tables.includes(d.name)}
+                    onChange={(e) => {
+                      setTablesError(false);
+                      setTables((cur) => (e.target.checked ? [...cur, d.name] : cur.filter((x) => x !== d.name)));
+                    }}
+                  />
                   {d.title}
                 </label>
               ))}

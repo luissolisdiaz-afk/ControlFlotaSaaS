@@ -310,7 +310,7 @@ export function ChecklistRunPage() {
       )}
 
       {/* Navegación del asistente */}
-      <div className="sticky bottom-0 -mx-4 mt-6 flex justify-between gap-3 border-t border-line bg-paper/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
+      <div className="sticky bottom-0 -mx-4 mt-6 flex justify-between gap-3 border-t border-line bg-paper/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
         <Button variant="outline" size="lg" onClick={() => goTo(step - 1)} disabled={step === 0 || submitting}>
           <ArrowLeft aria-hidden="true" />
           {t('common.previous')}
@@ -337,7 +337,7 @@ function Shell({ children, plate }: { children: React.ReactNode; plate?: string 
   return (
     <div className="min-h-dvh">
       <SkipLink />
-      <header className="on-dark sticky top-0 z-30 bg-asphalt">
+      <header className="on-dark sticky top-0 z-30 bg-asphalt pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-2">
           <Link to="/driver" className={cn(buttonVariants({ variant: 'nav', size: 'sm' }), 'no-underline')}>
             <ArrowLeft aria-hidden="true" />
