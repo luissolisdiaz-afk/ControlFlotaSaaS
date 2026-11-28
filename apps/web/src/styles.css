@@ -67,6 +67,18 @@
   html {
     -webkit-text-size-adjust: 100%;
     color-scheme: light;
+    /* Sin retardo de doble toque para zoom en controles; el zoom con pellizco sigue disponible */
+    touch-action: manipulation;
+    /* Que la barra superior fija (móvil) y la barra inferior del checklist no tapen lo enfocado con Tab */
+    scroll-padding-top: calc(4.5rem + env(safe-area-inset-top));
+    scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+    -webkit-tap-highlight-color: rgb(245 179 1 / 0.25);
+  }
+  /* Evita el "rebote" de toda la página con mouse/trackpad; en táctil se mantiene el gesto nativo */
+  @media (pointer: fine) {
+    html {
+      overscroll-behavior: none;
+    }
   }
   body {
     @apply bg-paper text-ink font-sans antialiased;

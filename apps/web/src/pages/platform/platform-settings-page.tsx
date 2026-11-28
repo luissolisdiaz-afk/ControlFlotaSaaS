@@ -120,7 +120,7 @@ function SmtpCard() {
             <span className="font-semibold">{t('platformSettings.smtpEnabled')}</span>
           </label>
           <Field label={t('platformSettings.host')} required className="md:col-span-3">
-            {(p) => <Input {...p} required autoComplete="off" placeholder="smtp.ejemplo.com" value={form.host} onChange={(e) => set('host', e.target.value)} />}
+            {(p) => <Input {...p} required autoComplete="off" spellCheck={false} placeholder="smtp.ejemplo.com…" value={form.host} onChange={(e) => set('host', e.target.value)} />}
           </Field>
           <Field label={t('platformSettings.security')} className="md:col-span-2">
             {(p) => (

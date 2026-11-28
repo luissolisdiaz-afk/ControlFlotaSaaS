@@ -1,5 +1,5 @@
 import { CheckCheck, Eye, Lock, Wrench } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/auth/auth-context';
 import { Plate } from '@/components/domain/plate';
@@ -30,6 +30,8 @@ export function AlertsPage() {
   const vehicles = useResource(() => api.listVehicles(), []);
   const [resolving, setResolving] = useState<{ alert: MaintenanceAlert; status: 'RESOLVED' | 'DISMISSED' } | null>(null);
   const [notes, setNotes] = useState('');
+  const [notesError, setNotesError] = useState(false);
+  useEffect(() => setNotesError(false), [resolving]);
   const [busy, setBusy] = useState(false);
   const canClose = can('maintenance.close');
   const tz = session?.tenant?.timezone;
@@ -152,15 +154,25 @@ export function AlertsPage() {
         footer={
           <>
             <Button variant="outline" onClick={() => setResolving(null)}>{t('common.cancel')}</Button>
-            <Button disabled={busy || notes.trim().length < 3} onClick={() => resolving && void change(resolving.alert, resolving.status, notes.trim())}>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                if (notes.trim().length < 3) {
+                  setNotesError(true);
+                  document.getElementById('resolve-notes')?.focus();
+                  return;
+                }
+                if (resolving) void change(resolving.alert, resolving.status, notes.trim());
+              }}
+            >
               {resolving?.status === 'DISMISSED' ? t('alerts.dismiss') : t('alerts.resolve')}
             </Button>
           </>
         }
       >
         {resolving?.alert.blocksVehicle ? <Callout tone="info" className="mb-4">{t('alerts.unblockNotice')}</Callout> : null}
-        <Field label={t('alerts.resolutionNotes')} hint={t('alerts.resolutionHelp')} required>
-          {(p) => <Textarea {...p} value={notes} onChange={(e) => setNotes(e.target.value)} />}
+        <Field id="resolve-notes" label={t('alerts.resolutionNotes')} hint={t('alerts.resolutionHelp')} required error={notesError ? t('common.minChars', { n: 3 }) : null}>
+          {(p) => <Textarea {...p} value={notes} onChange={(e) => { setNotes(e.target.value); setNotesError(false); }} />}
         </Field>
       </Dialog>
     </>

@@ -243,17 +243,17 @@ function IncidentDialog({ vehicleId, home, onClose, onDone }: { vehicleId: strin
       footer={
         <>
           <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button type="submit" form="incident-form" disabled={busy || title.trim().length < 3 || description.trim().length < 3}>{t('incident.submit')}</Button>
+          <Button type="submit" form="incident-form" disabled={busy}>{t('incident.submit')}</Button>
         </>
       }
     >
       <form id="incident-form" onSubmit={submit} className="flex flex-col gap-4">
         {error ? <Callout tone="danger" role="alert">{error}</Callout> : null}
         <Field label={t('incident.what')} required>
-          {(p) => <Input {...p} required placeholder={t('incident.whatPlaceholder')} value={title} onChange={(e) => setTitle(e.target.value)} />}
+          {(p) => <Input {...p} required minLength={3} placeholder={t('incident.whatPlaceholder')} value={title} onChange={(e) => setTitle(e.target.value)} />}
         </Field>
         <Field label={t('incident.description')} required>
-          {(p) => <Textarea {...p} required value={description} onChange={(e) => setDescription(e.target.value)} />}
+          {(p) => <Textarea {...p} required minLength={3} value={description} onChange={(e) => setDescription(e.target.value)} />}
         </Field>
         <Field label={t('incident.severity')}>
           {(p) => (

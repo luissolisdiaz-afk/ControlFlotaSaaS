@@ -22,7 +22,7 @@ interface DialogProps {
 
 const overlay = 'fixed inset-0 z-50 bg-asphalt/70 backdrop-blur-[2px]';
 const panel =
-  'fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-lg bg-surface shadow-2xl border-t-4 border-signal';
+  'fixed z-50 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain rounded-lg bg-surface shadow-2xl border-t-4 border-signal';
 
 export function Dialog({ open, onOpenChange, title, description, children, footer, size = 'md' }: DialogProps) {
   const { t } = useTranslation();

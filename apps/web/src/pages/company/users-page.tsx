@@ -258,7 +258,7 @@ export function UsersPage() {
             {(p) => <Input {...p} type="tel" inputMode="tel" value={form.phone ?? ''} onChange={(e) => set('phone', e.target.value)} />}
           </Field>
           <Field label={t('users.nationalId')}>
-            {(p) => <Input {...p} value={form.nationalId ?? ''} onChange={(e) => set('nationalId', e.target.value)} />}
+            {(p) => <Input {...p} spellCheck={false} value={form.nationalId ?? ''} onChange={(e) => set('nationalId', e.target.value)} />}
           </Field>
           <Field label={t('users.locale')}>
             {(p) => (
@@ -272,7 +272,7 @@ export function UsersPage() {
           {form.role === 'WORKER' ? (
             <>
               <Field label={t('users.licenseNumber')}>
-                {(p) => <Input {...p} value={form.driverLicenseNumber ?? ''} onChange={(e) => set('driverLicenseNumber', e.target.value)} />}
+                {(p) => <Input {...p} spellCheck={false} value={form.driverLicenseNumber ?? ''} onChange={(e) => set('driverLicenseNumber', e.target.value)} />}
               </Field>
               <Field label={t('users.licenseClass')}>
                 {(p) => <Input {...p} value={form.driverLicenseClass ?? ''} onChange={(e) => set('driverLicenseClass', e.target.value)} />}

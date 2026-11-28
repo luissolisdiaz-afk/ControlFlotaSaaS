@@ -348,7 +348,7 @@ export function FleetPage() {
           <form id="vehicle-form" onSubmit={save} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {formError ? <Callout tone="danger" role="alert" className="sm:col-span-2 lg:col-span-3">{formError}</Callout> : null}
             <Field label={idLabel} required>
-              {(p) => <Input {...p} required maxLength={32} className="font-mono uppercase" value={form.identifier} onChange={(e) => set('identifier', e.target.value)} />}
+              {(p) => <Input {...p} required maxLength={32} spellCheck={false} className="font-mono uppercase" value={form.identifier} onChange={(e) => set('identifier', e.target.value)} />}
             </Field>
             <Field label={t('fleet.brand')} required>
               {(p) => <Input {...p} required value={form.brand} onChange={(e) => set('brand', e.target.value)} />}
@@ -372,7 +372,7 @@ export function FleetPage() {
               {(p) => <Input {...p} value={form.color} onChange={(e) => set('color', e.target.value)} />}
             </Field>
             <Field label={t('fleet.vin')}>
-              {(p) => <Input {...p} className="font-mono uppercase" value={form.vin} onChange={(e) => set('vin', e.target.value)} />}
+              {(p) => <Input {...p} spellCheck={false} className="font-mono uppercase" value={form.vin} onChange={(e) => set('vin', e.target.value)} />}
             </Field>
             <Field label={t('fleet.odometer', { unit: distUnit })} required>
               {(p) => <Input {...p} type="number" min={0} inputMode="numeric" required value={form.odometer} onChange={(e) => set('odometer', e.target.value)} />}

@@ -217,7 +217,7 @@ export function TenantsPage() {
             {(p) => <Input {...p} value={form.legalName ?? ''} onChange={(e) => set('legalName', e.target.value)} />}
           </Field>
           <Field label={t('superadmin.taxId')} hint={t('superadmin.taxIdHelp')}>
-            {(p) => <Input {...p} value={form.taxId ?? ''} onChange={(e) => set('taxId', e.target.value)} />}
+            {(p) => <Input {...p} spellCheck={false} value={form.taxId ?? ''} onChange={(e) => set('taxId', e.target.value)} />}
           </Field>
           <Field label={t('superadmin.country')} required>
             {(p) => (

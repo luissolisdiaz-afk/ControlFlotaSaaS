@@ -132,7 +132,7 @@ export function AssignmentsPage() {
         footer={
           <>
             <Button variant="outline" onClick={() => setOpen(null)}>{t('common.cancel')}</Button>
-            <Button type="submit" form="assign-form" disabled={busy || !driverId}>{t('assignments.assign')}</Button>
+            <Button type="submit" form="assign-form" disabled={busy}>{t('assignments.assign')}</Button>
           </>
         }
       >

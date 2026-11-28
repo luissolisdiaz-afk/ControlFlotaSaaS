@@ -1,4 +1,4 @@
-import { Eye, EyeOff, LogIn } from 'lucide-react';
+import { Eye, EyeOff, Loader2, LogIn } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useLocation, useNavigate } from 'react-router';
@@ -33,11 +33,18 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [missing, setMissing] = useState<{ email?: boolean; password?: boolean }>({});
 
   if (session) return <Navigate to={homePathFor(session.user.role)} replace />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    const gaps = { email: !email.trim(), password: !password };
+    if (gaps.email || gaps.password) {
+      setMissing(gaps);
+      document.getElementById(gaps.email ? 'login-email' : 'login-password')?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -83,18 +90,21 @@ export function LoginPage() {
                 {error}
               </Callout>
             ) : null}
-            <Field label={t('auth.email')} required>
-              {(p) => <Input {...p} type="email" autoComplete="username" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} />}
+            <Field id="login-email" label={t('auth.email')} required error={missing.email ? t('auth.emailMissing') : null}>
+              {(p) => <Input {...p} name="email" type="email" required autoComplete="username" inputMode="email" value={email} onChange={(e) => { setEmail(e.target.value); setMissing((m) => ({ ...m, email: false })); }} />}
             </Field>
-            <Field label={t('auth.password')} required>
+            <Field id="login-password" label={t('auth.password')} required error={missing.password ? t('auth.passwordMissing') : null}>
               {(p) => (
                 <div className="relative">
                   <Input
                     {...p}
+                    name="password"
+                    required
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="current-password"
+                    spellCheck={false}
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => { setPassword(e.target.value); setMissing((m) => ({ ...m, password: false })); }}
                     className="pr-12"
                   />
                   <Button
@@ -110,8 +120,8 @@ export function LoginPage() {
                 </div>
               )}
             </Field>
-            <Button type="submit" size="lg" disabled={busy || !email || !password}>
-              <LogIn aria-hidden="true" />
+            <Button type="submit" size="lg" disabled={busy} aria-busy={busy || undefined}>
+              {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : <LogIn aria-hidden="true" />}
               {busy ? t('auth.submitting') : t('auth.submit')}
             </Button>
           </form>

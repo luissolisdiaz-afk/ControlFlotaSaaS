@@ -178,7 +178,7 @@ export function ReviewExpenseDialog({
             {(p) => <Input {...p} value={form.supplierName} maxLength={200} onChange={(e) => set('supplierName', e.target.value)} />}
           </Field>
           <Field label={t('expenses.supplierTaxId')}>
-            {(p) => <Input {...p} value={form.supplierTaxId} maxLength={20} placeholder="76.543.210-3" onChange={(e) => set('supplierTaxId', e.target.value)} />}
+            {(p) => <Input {...p} spellCheck={false} value={form.supplierTaxId} maxLength={20} placeholder="76.543.210-3…" onChange={(e) => set('supplierTaxId', e.target.value)} />}
           </Field>
           <Field label={t('expenses.issueDate')} hint={t('expenses.issueDateHint')} required>
             {(p) => <Input {...p} type="date" value={form.issueDate} onChange={(e) => set('issueDate', e.target.value)} />}

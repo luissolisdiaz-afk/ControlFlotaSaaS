@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 /** Logotipo propio (señal de advertencia vial estilizada). Licencia: propiedad del proyecto. */
 export function Logo({ className, onDark = false }: { className?: string; onDark?: boolean }) {
   return (
-    <span className={cn('inline-flex items-center gap-2', className)}>
+    <span translate="no" className={cn('inline-flex items-center gap-2', className)}>
       <svg viewBox="0 0 32 32" className="size-8 shrink-0" aria-hidden="true" focusable="false">
         <rect width="32" height="32" rx="6" fill={onDark ? '#f5b301' : '#1c2027'} />
         <path d="M7 23 L16 7 L25 23 Z" fill={onDark ? '#1c2027' : '#f5b301'} />

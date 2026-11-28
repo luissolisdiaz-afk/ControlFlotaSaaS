@@ -11,6 +11,7 @@ import { Checkbox, Input, Select, Textarea } from '@/components/ui/input';
 import { PageHeader, Spinner } from '@/components/ui/misc';
 import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
+import { useUnsavedChangesWarning } from '@/hooks/use-unsaved-changes';
 import { LOCALE_NAMES, SUPPORTED_LOCALES } from '@/i18n';
 import { api, VEHICLE_TYPES, type ChecklistKind, type ChecklistTemplate, type Locale, type TemplateInput, type VehicleType } from '@/lib/api';
 import {
@@ -97,8 +98,16 @@ export function TemplateBuilderPage({ scope }: { scope: 'global' | 'tenant' }) {
   const [errors, setErrors] = useState<{ key: string; message: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const summaryRef = useRef<HTMLDivElement>(null);
+  /** Copia serializada del borrador tal como se cargó o se guardó por última vez */
+  const savedSnapshot = useRef<string | null>(null);
+  const serialized = useMemo(() => (draft ? JSON.stringify(draft) : null), [draft]);
+  useEffect(() => {
+    if (serialized && savedSnapshot.current === null) savedSnapshot.current = serialized;
+  }, [serialized]);
+  useUnsavedChangesWarning(!!serialized && savedSnapshot.current !== null && serialized !== savedSnapshot.current);
 
   useEffect(() => {
+    savedSnapshot.current = null;
     if (isNew) {
       setDraft({
         name: '',
@@ -165,6 +174,7 @@ export function TemplateBuilderPage({ scope }: { scope: 'global' | 'tenant' }) {
     try {
       let saved = isNew ? await api.createTemplate(input) : await api.updateTemplate(template!.id, input);
       if (publish) saved = await api.publishTemplate(saved.id);
+      savedSnapshot.current = serialized;
       toast(publish ? t('templates.published', { version: saved.version }) : t('builder.savedDraft'));
       if (isNew) navigate(`${base}/${saved.id}`, { replace: true });
       setTemplate(saved);

@@ -75,6 +75,14 @@ export function AppShell() {
 
   useEffect(() => {
     if (!menuOpen) return;
+    const desktop = window.matchMedia('(min-width: 64rem)');
+    const onResize = () => desktop.matches && setMenuOpen(false);
+    desktop.addEventListener('change', onResize);
+    return () => desktop.removeEventListener('change', onResize);
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMenuOpen(false);
@@ -86,7 +94,7 @@ export function AppShell() {
   }, [menuOpen]);
 
   const nav = (
-    <nav aria-label={t('nav.main')} className="flex-1 overflow-y-auto px-3 py-4">
+    <nav aria-label={t('nav.main')} className="flex-1 overflow-y-auto overscroll-contain px-3 py-4">
       <ul className="flex flex-col gap-1">
         {items.map(({ to, label, icon: Icon, end }) => (
           <li key={to}>
@@ -135,7 +143,7 @@ export function AppShell() {
       </a>
 
       {/* Barra superior móvil */}
-      <header className="sticky top-0 z-30 flex items-center justify-between bg-asphalt px-4 py-2 on-dark lg:hidden">
+      <header className="sticky top-0 z-30 flex items-center justify-between bg-asphalt px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] on-dark lg:hidden">
         <Logo onDark />
         <Button
           ref={menuButton}
@@ -154,7 +162,7 @@ export function AppShell() {
       <aside
         id="app-sidebar"
         className={cn(
-          'on-dark fixed inset-y-0 left-0 z-40 flex w-72 flex-col bg-asphalt text-on-asphalt transition-transform lg:sticky lg:top-0 lg:h-dvh lg:w-auto lg:translate-x-0',
+          'on-dark fixed inset-y-0 left-0 z-40 flex w-72 flex-col bg-asphalt pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-on-asphalt transition-transform lg:sticky lg:top-0 lg:h-dvh lg:w-auto lg:translate-x-0',
           menuOpen ? 'translate-x-0' : '-translate-x-full invisible lg:visible',
         )}
       >
@@ -167,7 +175,8 @@ export function AppShell() {
       </aside>
       {menuOpen ? <div className="fixed inset-0 z-30 bg-asphalt/60 lg:hidden" aria-hidden="true" onClick={() => setMenuOpen(false)} /> : null}
 
-      <div className="flex min-w-0 flex-col">
+      {/* Con el cajón móvil abierto, el resto queda inerte: Tab no se escapa detrás del menú */}
+      <div className="flex min-w-0 flex-col" inert={menuOpen || undefined}>
         <SyncStatusBar />
         <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 outline-none sm:px-6 lg:py-10">
           {api.mode === 'mock' ? (

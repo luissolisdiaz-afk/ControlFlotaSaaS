@@ -54,6 +54,7 @@ export function RenewalUploadDialog({
   const [number, setNumber] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pickButton = useRef<HTMLButtonElement>(null);
   const [rejectedPick, setRejectedPick] = useState<string | null>(null);
   const open = vehicle !== null && type !== null;
 
@@ -114,7 +115,12 @@ export function RenewalUploadDialog({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!vehicle || !type || !files.length) return;
+    if (!vehicle || !type) return;
+    if (!files.length) {
+      setRejectedPick(t('documents.upload.needFile'));
+      pickButton.current?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -154,7 +160,7 @@ export function RenewalUploadDialog({
       footer={
         <>
           <Button variant="outline" onClick={close}>{t('common.cancel')}</Button>
-          <Button type="submit" form="renewal-form" disabled={busy || !files.length || !expiresAt || !issuedAt}>
+          <Button type="submit" form="renewal-form" disabled={busy}>
             {busy ? t('documents.upload.sending') : t('documents.upload.submit')}
           </Button>
         </>
@@ -220,7 +226,7 @@ export function RenewalUploadDialog({
                 </>
               )}
               <input ref={fileInput} id={fileId} type="file" accept="application/pdf,.pdf,image/jpeg,image/png" multiple className="sr-only" onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ''; }} />
-              <Button variant="outline" onClick={() => fileInput.current?.click()}>
+              <Button ref={pickButton} variant="outline" onClick={() => fileInput.current?.click()}>
                 <ImagePlus aria-hidden="true" />
                 {t('documents.upload.pickFile')}
               </Button>
