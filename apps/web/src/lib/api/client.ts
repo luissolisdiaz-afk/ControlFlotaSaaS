@@ -9,6 +9,7 @@
  *
  * Al lado de cada método se indica el endpoint REST que debe exponer el Paso 3.
  */
+import type { PaymentMethod } from './types';
 import type { AnswerMap } from '@/lib/checklist/types';
 import type { ExpenseFilter, ExpenseInvoice, ExpensePatch, ExpenseSummary, ExpenseUploadInput } from './expense-types';
 import type { DocumentRules } from '@documents/prt-rules';
@@ -324,7 +325,7 @@ export interface ApiClient {
   /** GET /platform/invoices?status=&overdue=&tenantId=&limit=&offset= */
   listInvoices(filter?: { status?: InvoiceStatus[]; overdue?: boolean; tenantId?: UUID; limit?: number; offset?: number }): Promise<Page<Invoice>>;
   /** POST /platform/invoices/:id/mark-paid — paga el saldo restante. */
-  markInvoicePaid(id: UUID, input?: { method?: string; reference?: string }): Promise<Invoice>;
+  markInvoicePaid(id: UUID, input?: { method?: PaymentMethod; reference?: string }): Promise<Invoice>;
   /** POST /platform/tenants/:id/status */
   setTenantStatus(id: UUID, status: Extract<TenantStatus, 'ACTIVE' | 'SUSPENDED'>, reason?: string): Promise<TenantWithUsage>;
 
