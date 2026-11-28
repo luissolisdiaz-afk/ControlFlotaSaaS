@@ -2,6 +2,8 @@
 # Crea deploy/.env con secretos aleatorios y la dirección de este servidor Ubuntu.
 #   ./preparar.sh                       -> usa la IP local (https://<ip>, certificado propio)
 #   ./preparar.sh flota.midominio.cl    -> usa ese dominio con Let's Encrypt
+#   ./preparar.sh miflota.duckdns.org <token>  -> DuckDNS (actualiza la IP pública sola)
+# Para pasar a dominio una instalación que ya existe: ./dominio.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -40,6 +42,15 @@ chmod 600 .env
 if [ -z "$TLS" ]; then
   # Servidor con dominio público: no permitir URLs de la red interna (protección SSRF).
   sed -i -e 's|^ALLOW_PRIVATE_URLS=.*|ALLOW_PRIVATE_URLS=false|' .env
+  # Desde la red local también se entra por la IP del equipo (certificado propio).
+  IP="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^(10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.' | head -n1 || true)"
+  [ -n "$IP" ] && sed -i -e "s|^LAN_HOST=.*|LAN_HOST=$IP|" .env
+  if [[ "$HOST" == *.duckdns.org ]]; then
+    [ -n "${2:-}" ] || echo "Aviso: falta el token de DuckDNS (./preparar.sh $HOST <token>); la IP no se actualizará sola."
+    if [ -n "${2:-}" ]; then
+      sed -i -e "s|^DUCKDNS_TOKEN=.*|DUCKDNS_TOKEN=$2|" -e "s|^COMPOSE_PROFILES=.*|COMPOSE_PROFILES=duckdns|" .env
+    fi
+  fi
 fi
 
 echo "Listo: deploy/.env creado para https://$HOST"

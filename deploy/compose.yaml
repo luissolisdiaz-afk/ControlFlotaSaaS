@@ -78,6 +78,8 @@ services:
     environment:
       PUBLIC_HOST: "${PUBLIC_HOST:?Falta PUBLIC_HOST, ejecuta ./preparar.sh}"
       TLS_MODE: ${TLS_MODE:-}
+      LAN_HOST: ${LAN_HOST:-}
+      DEFAULT_SNI: ${LAN_HOST:-${PUBLIC_HOST}}
     ports:
       - "80:80"
       - "443:443"
@@ -90,6 +92,31 @@ services:
       resources:
         limits:
           memory: ${WEB_MEMORY:-128M}
+
+  # Mantiene al día la IP pública en DuckDNS (servidor en casa, con IP que puede cambiar).
+  # Se activa con COMPOSE_PROFILES=duckdns y DUCKDNS_TOKEN en deploy/.env (./dominio.sh lo hace).
+  duckdns:
+    image: curlimages/curl:8.11.1
+    profiles: ["duckdns"]
+    restart: unless-stopped
+    environment:
+      PUBLIC_HOST: "${PUBLIC_HOST}"
+      DUCKDNS_TOKEN: "${DUCKDNS_TOKEN:-}"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        case "$$PUBLIC_HOST" in *.duckdns.org) ;; *) echo "PUBLIC_HOST=$$PUBLIC_HOST no termina en .duckdns.org"; exit 1 ;; esac
+        [ -n "$$DUCKDNS_TOKEN" ] || { echo "Falta DUCKDNS_TOKEN en deploy/.env"; exit 1; }
+        SUB=$$(echo "$$PUBLIC_HOST" | sed 's/[.]duckdns[.]org$$//')
+        while true; do
+          R=$$(curl -fsS --max-time 20 "https://www.duckdns.org/update?domains=$$SUB&token=$$DUCKDNS_TOKEN&ip=" || echo ERROR)
+          echo "$$(date -u '+%F %T') DuckDNS $$SUB.duckdns.org: $$R"
+          sleep 300
+        done
+    deploy:
+      resources:
+        limits:
+          memory: 32M
 
 volumes:
   pgdata:
