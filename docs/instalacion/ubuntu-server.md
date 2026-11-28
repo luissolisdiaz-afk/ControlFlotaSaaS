@@ -68,16 +68,16 @@ docker run --rm hello-world   # comprueba que funciona
 
 El repositorio es privado: necesitas un *token* de GitHub (GitHub → Settings → Developer
 settings → Personal access tokens → *Fine-grained*, con permiso de lectura de *Contents* sobre
-`ControlFlotaSaaS`). Cuando `git` pida la clave, pega el token.
+`ControlFlotaSaaS`). Cuando `git` pida usuario pon tu usuario de GitHub y, como clave, pega el token.
 
 ```bash
 sudo apt install -y git
-git clone https://github.com/luissolisdiaz-afk/ControlFlotaSaaS.git
+git clone -b main https://github.com/luissolisdiaz-afk/ControlFlotaSaaS.git
 cd ControlFlotaSaaS
 ```
 
-Todo está en la rama `main` (la que se descarga por defecto). Para actualizar más
-adelante: `git pull` dentro de la carpeta y volver a levantar los contenedores.
+Todo está en la rama `main`; el `-b main` asegura descargar esa rama aunque la portada de
+GitHub muestre otra. Para actualizar más adelante: `git pull` dentro de la carpeta y volver a levantar los contenedores.
 
 ## 5. Configurar
 
@@ -96,6 +96,7 @@ que cifra las credenciales GPS y de correo; si se pierde hay que volver a ingres
 ## 6. Construir y arrancar
 
 ```bash
+sudo apt install -y tmux && tmux   # opcional: la construcción sigue aunque se corte el SSH
 docker compose up -d --build
 ```
 
