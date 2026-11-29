@@ -24,6 +24,11 @@ export interface OutboxItem {
   attempts: number;
   /** Error permanente (validación 4xx): requiere atención, no se reintenta solo. */
   failedCode: string | null;
+  /**
+   * Archivos ya subidos: clave local → clave en el servidor. Así un reintento (tras un corte
+   * a mitad de envío) no vuelve a subirlos ni necesita que sigan en el dispositivo.
+   */
+  uploaded?: Record<string, string>;
 }
 
 const outbox = localforage.createInstance({ name: 'controlflota', storeName: 'outbox' });
@@ -70,7 +75,9 @@ export function subscribeOutbox(listener: Listener): () => void {
 }
 
 export async function enqueue(item: Omit<OutboxItem, 'createdAt' | 'attempts' | 'failedCode'>): Promise<void> {
-  await outbox.setItem(item.id, { ...item, createdAt: new Date().toISOString(), attempts: 0, failedCode: null });
+  // Un reenvío del mismo checklist conserva lo que ya se había subido.
+  const prev = await outbox.getItem<OutboxItem>(item.id);
+  await outbox.setItem(item.id, { ...item, uploaded: { ...prev?.uploaded, ...item.uploaded }, createdAt: prev?.createdAt ?? new Date().toISOString(), attempts: 0, failedCode: null });
   await notify();
 }
 
@@ -90,14 +97,32 @@ function localKeysOf(item: OutboxItem): string[] {
   ]);
 }
 
-/** Sube los archivos locales y devuelve el mapa clave local → clave en S3. */
-async function uploadLocalFiles(api: ApiClient, keys: string[], signatureKeys: Set<string>): Promise<Map<string, string>> {
+/** Claves locales cuyo archivo ya no está en el dispositivo (y tampoco se alcanzó a subir). */
+export async function missingLocalFiles(keys: string[], uploaded: Record<string, string> = {}): Promise<string[]> {
+  const missing: string[] = [];
+  for (const key of keys) if (isLocalKey(key) && !uploaded[key] && !(await getLocalFile(key))) missing.push(key);
+  return missing;
+}
+
+/**
+ * Sube los archivos locales y devuelve el mapa clave local → clave en el servidor. Cada
+ * subida queda anotada en el elemento de la cola, para no repetirla en un reintento.
+ */
+async function uploadLocalFiles(api: ApiClient, item: OutboxItem, keys: string[], signatureKeys: Set<string>): Promise<Map<string, string>> {
+  const uploaded: Record<string, string> = { ...(await outbox.getItem<OutboxItem>(item.id))?.uploaded, ...item.uploaded };
   const map = new Map<string, string>();
   for (const key of keys) {
+    if (uploaded[key]) {
+      map.set(key, uploaded[key]!);
+      continue;
+    }
     const blob = await getLocalFile(key);
-    if (!blob) throw new ApiError('local_file_missing', 400);
+    if (!blob) throw new ApiError('local_file_missing', 400, undefined, { keys: [key] });
     const { key: remote } = await api.uploadFile(blob, signatureKeys.has(key) ? 'SIGNATURE' : 'PHOTO');
     map.set(key, remote);
+    uploaded[key] = remote;
+    const stored = await outbox.getItem<OutboxItem>(item.id);
+    if (stored) await outbox.setItem(item.id, { ...stored, uploaded: { ...stored.uploaded, [key]: remote } });
   }
   return map;
 }
@@ -123,16 +148,30 @@ async function sendItem(api: ApiClient, item: OutboxItem): Promise<SubmitCheckli
         .map((a) => a.value)
         .filter((v): v is string => typeof v === 'string' && isLocalKey(v)),
     );
-    const map = await uploadLocalFiles(api, keys, signatureKeys);
+    const map = await uploadLocalFiles(api, item, keys, signatureKeys);
     const result = await api.submitChecklist({ ...payload, answers: replaceKeys(payload.answers, map) });
     for (const key of keys) await removeLocalFile(key);
     return result;
   }
   const payload = item.payload as IncidentInput;
-  const map = await uploadLocalFiles(api, keys, new Set());
+  const map = await uploadLocalFiles(api, item, keys, new Set());
   await api.reportIncident({ ...payload, photoKeys: payload.photoKeys.map((k) => map.get(k) ?? k) });
   for (const key of keys) await removeLocalFile(key);
   return null;
+}
+
+/**
+ * Un mismo elemento nunca se envía dos veces a la vez. Antes, si la sincronización automática
+ * (cada 60 s) lo tomaba mientras la pantalla del checklist lo estaba enviando, el primero que
+ * terminaba borraba las fotos del dispositivo y el otro fallaba con "Falta una foto".
+ */
+const inFlight = new Map<string, Promise<SubmitChecklistResult | null>>();
+function sendOnce(api: ApiClient, item: OutboxItem): Promise<SubmitChecklistResult | null> {
+  const running = inFlight.get(item.id);
+  if (running) return running;
+  const p = sendItem(api, item).finally(() => inFlight.delete(item.id));
+  inFlight.set(item.id, p);
+  return p;
 }
 
 /**
@@ -145,7 +184,8 @@ export async function submitOrQueue(
 ): Promise<{ status: 'sent'; result: SubmitChecklistResult | null } | { status: 'queued' }> {
   await enqueue(item);
   try {
-    const result = await sendItem(api, { ...item, createdAt: '', attempts: 0, failedCode: null });
+    const stored = await outbox.getItem<OutboxItem>(item.id);
+    const result = await sendOnce(api, stored ?? { ...item, createdAt: '', attempts: 0, failedCode: null });
     await outbox.removeItem(item.id);
     await notify();
     return { status: 'sent', result };
@@ -168,7 +208,7 @@ export function flushOutbox(api: ApiClient): Promise<number> {
       for (const item of await listOutbox()) {
         if (item.failedCode) continue;
         try {
-          await sendItem(api, item);
+          await sendOnce(api, item);
           await outbox.removeItem(item.id);
           sent++;
         } catch (e) {

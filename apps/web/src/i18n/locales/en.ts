@@ -632,6 +632,7 @@ const en: Messages = {
     goToError: 'Go to the first pending field',
     submit: 'Submit checklist',
     submitting: 'Submitting…',
+    retakePhoto: 'A photo is no longer saved on the device. Take it again in the highlighted question and send again.',
     resultApproved: 'Checklist approved. Trip started, have a safe trip!',
     resultObservations: 'Checklist submitted with observations. Trip started; your supervisor was notified.',
     resultRejected: 'Critical failure recorded. The vehicle is blocked and your supervisor was alerted. Do not start the trip.',

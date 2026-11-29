@@ -655,6 +655,7 @@ const es = {
     goToError: 'Ir al primer campo pendiente',
     submit: 'Enviar checklist',
     submitting: 'Enviando…',
+    retakePhoto: 'Una foto ya no está guardada en el dispositivo. Vuelve a tomarla en la pregunta marcada y envía de nuevo.',
     resultApproved: 'Checklist aprobado. Ruta iniciada, ¡buen viaje!',
     resultObservations: 'Checklist enviado con observaciones. Ruta iniciada; tu supervisor fue notificado.',
     resultRejected: 'Falla crítica registrada. El vehículo quedó bloqueado y tu supervisor fue alertado. No inicies la ruta.',
