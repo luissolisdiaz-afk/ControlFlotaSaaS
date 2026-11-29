@@ -632,6 +632,7 @@ const pt: Messages = {
     goToError: 'Ir ao primeiro campo pendente',
     submit: 'Enviar checklist',
     submitting: 'Enviando…',
+    retakePhoto: 'Uma foto não está mais salva no dispositivo. Tire-a novamente na pergunta marcada e envie de novo.',
     resultApproved: 'Checklist aprovado. Rota iniciada, boa viagem!',
     resultObservations: 'Checklist enviado com observações. Rota iniciada; seu supervisor foi notificado.',
     resultRejected: 'Falha crítica registrada. O veículo ficou bloqueado e seu supervisor foi alertado. Não inicie a rota.',

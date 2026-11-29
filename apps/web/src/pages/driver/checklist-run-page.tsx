@@ -15,7 +15,7 @@ import { captureFix, GeoError } from '@/lib/device/geolocation';
 import { completion, evaluateSubmission, validateAnswers, type AnswerError } from '@/lib/checklist/rules';
 import type { Answer, AnswerMap } from '@/lib/checklist/types';
 import { DEFAULT_REGIONAL, localized } from '@/lib/format';
-import { submitOrQueue } from '@/lib/offline/outbox';
+import { isLocalKey, missingLocalFiles, submitOrQueue } from '@/lib/offline/outbox';
 import { kv } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import { SkipLink } from '@/components/layout/skip-link';
@@ -116,6 +116,30 @@ export function ChecklistRunPage() {
 
   const setAnswer = (qid: string, answer: Answer) => setDraft((d) => (d ? { ...d, answers: { ...d.answers, [qid]: answer } } : d));
 
+  /**
+   * Una foto del borrador ya no está en el dispositivo (el navegador la borró, o se usó en
+   * otro envío): se quita de la respuesta y se lleva al conductor a esa pregunta para que la
+   * vuelva a tomar, en vez de dejarlo con un error sin salida.
+   */
+  const dropMissingPhotos = async () => {
+    if (!draft) return;
+    const keys = Object.values(draft.answers).flatMap((a) => [...(a.photoKeys ?? []), ...(typeof a.value === 'string' ? [a.value] : [])]).filter(isLocalKey);
+    const missing = new Set(await missingLocalFiles(keys));
+    const answers: AnswerMap = {};
+    const affected: string[] = [];
+    for (const [qid, a] of Object.entries(draft.answers)) {
+      const photos = a.photoKeys?.filter((k) => !missing.has(k));
+      const lostValue = typeof a.value === 'string' && missing.has(a.value);
+      if ((a.photoKeys && photos!.length !== a.photoKeys.length) || lostValue) affected.push(qid);
+      answers[qid] = { ...a, ...(a.photoKeys ? { photoKeys: photos } : {}), ...(lostValue ? { value: null } : {}) };
+    }
+    setDraft({ ...draft, answers });
+    setTouched(new Set(sections.map((_, i) => i)));
+    setSubmitError(t('checklist.retakePhoto'));
+    const idx = sections.findIndex((sec) => sec.questions.some((q) => affected.includes(q.id)));
+    if (idx >= 0) goTo(idx + 1);
+  };
+
   const submit = async () => {
     if (!template || !vehicle || !draft?.start) return;
     const allBad = sections.map((_, i) => i).filter((i) => sectionErrors(i).length);
@@ -161,6 +185,10 @@ export function ChecklistRunPage() {
       setResult(outcome.status === 'sent' ? { kind: 'sent', status: outcome.result?.submission.status ?? 'APPROVED' } : { kind: 'queued', critical: (evaluation?.criticalFailCount ?? 0) > 0 });
       requestAnimationFrame(() => stepHeading.current?.focus());
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'local_file_missing') {
+        await dropMissingPhotos();
+        return;
+      }
       setSubmitError(errorMessage(e));
       if (e instanceof ApiError && e.code === 'invalid_answers') setTouched(new Set(sections.map((_, i) => i)));
     } finally {
@@ -228,6 +256,11 @@ export function ChecklistRunPage() {
       <h1 ref={stepHeading} tabIndex={-1} className="mb-4 font-display text-3xl font-bold uppercase tracking-wide outline-none">
         {stepLabel}
       </h1>
+      {submitError && step >= 1 && step <= sections.length ? (
+        <Callout tone="danger" role="alert" className="mb-4">
+          {submitError}
+        </Callout>
+      ) : null}
 
       {step === 0 ? (
         <div className="rounded-lg border border-line bg-surface p-5">
