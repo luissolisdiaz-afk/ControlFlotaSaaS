@@ -72,7 +72,30 @@ export function jpegOrientation(buf: Buffer): number {
 }
 
 type CompressedPhoto = { buffer: Buffer; mime: 'image/jpeg'; ext: 'jpg' };
-const PHOTO_TIMEOUT_MS = 60_000;
+/** Una foto de celular se procesa en 1-3 s incluso en una Raspberry Pi; más que esto = no responde. */
+const PHOTO_TIMEOUT_MS = 20_000;
+
+/**
+ * Si el compresor no responde (se vio en la Raspberry Pi: la foto agotaba el tiempo), se
+ * desactiva hasta reiniciar la API para no hacer esperar cada subida. Las fotos y PDF se
+ * guardan tal cual; la app del conductor ya envía las fotos achicadas.
+ * COMPRESS_UPLOADS=false en deploy/.env lo desactiva desde el arranque.
+ */
+let compressorDown = process.env.COMPRESS_UPLOADS === 'false';
+const compressionEnabled = () => !compressorDown;
+function onCompressError(what: string, e: unknown) {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (msg === 'pdf_timeout' || msg.startsWith('pdf_worker_exit')) {
+    if (!compressorDown) logger.error(`El compresor no respondió (${what}): se desactiva hasta reiniciar la API y se guardan los originales.`);
+    compressorDown = true;
+  } else {
+    logger.warn(`No se pudo comprimir ${what}, se guarda el original: ${msg}`);
+  }
+}
+/** Solo para pruebas. */
+export function resetCompressorForTests(down = false) {
+  compressorDown = down;
+}
 
 /**
  * Re-codifica una foto. Devuelve null si no conviene (pequeña, formato no soportado como HEIC,
@@ -80,12 +103,12 @@ const PHOTO_TIMEOUT_MS = 60_000;
  * para no frenar la API mientras se procesan las fotos de un checklist.
  */
 export async function compressPhoto(buf: Buffer, mime: string, timeoutMs = PHOTO_TIMEOUT_MS): Promise<CompressedPhoto | null> {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) return null;
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime) || !compressionEnabled()) return null;
   try {
     const r = await runPdfJob<{ buffer: Uint8Array; mime: 'image/jpeg'; ext: 'jpg' } | null>({ kind: 'photo', data: new Uint8Array(buf), mime }, timeoutMs);
     return r ? { ...r, buffer: Buffer.from(r.buffer.buffer, r.buffer.byteOffset, r.buffer.byteLength) } : null;
   } catch (e) {
-    logger.warn(`No se pudo comprimir la foto (${mime}), se guarda la original: ${e instanceof Error ? e.message : e}`);
+    onCompressError(`la foto (${mime})`, e);
     return null;
   }
 }
@@ -127,12 +150,12 @@ const worthCompressing = (buf: Buffer, hasText: boolean) =>
  * hilo aparte con tiempo máximo (pdf-jobs.ts): nunca bloquea la API.
  */
 export async function compressPdf(buf: Buffer, hasText: boolean, timeoutMs = PDF_COMPRESS_TIMEOUT_MS): Promise<Buffer | null> {
-  if (!worthCompressing(buf, hasText)) return null;
+  if (!worthCompressing(buf, hasText) || !compressionEnabled()) return null;
   try {
     const out = await runPdfJob<Uint8Array | null>({ kind: 'compress', data: new Uint8Array(buf), hasText }, timeoutMs);
     return out ? Buffer.from(out.buffer, out.byteOffset, out.byteLength) : null;
   } catch (e) {
-    logger.warn(`No se pudo comprimir el PDF (se guarda el original): ${e instanceof Error ? e.message : e}`);
+    onCompressError('el PDF', e);
     return null;
   }
 }
