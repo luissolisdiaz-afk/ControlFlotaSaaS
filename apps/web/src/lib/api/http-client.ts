@@ -3,6 +3,9 @@ import { ApiError, NetworkError, type ApiClient } from './client';
 import type { AuthSession } from './types';
 
 const SESSION_KEY = 'cf_session';
+/** Tiempo máximo de una petición normal y de una subida de fotos/PDF (redes móviles lentas). */
+const REQUEST_TIMEOUT_MS = 45_000;
+const UPLOAD_TIMEOUT_MS = 180_000;
 
 interface StoredTokens {
   accessToken: string;
@@ -80,10 +83,16 @@ export class HttpApiClient implements ApiClient {
 
     let res: Response;
     try {
-      res = await fetch(`${this.baseUrl}${path}`, { method, headers, body: payload });
+      // Sin tiempo máximo, un servidor que no responde dejaba la pantalla en "Enviando…" para
+      // siempre. Al vencer cuenta como sin conexión: el checklist queda en la bandeja y se
+      // reenvía solo (el servidor ignora duplicados por clientSubmissionId).
+      const timeoutMs = payload instanceof FormData ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
+      res = await fetch(`${this.baseUrl}${path}`, { method, headers, body: payload, signal: AbortSignal.timeout(timeoutMs) });
     } catch {
       throw new NetworkError();
     }
+    // Proxy sin API detrás (reiniciando o caída): igual que sin conexión, se reintenta después.
+    if (res.status === 502 || res.status === 503 || res.status === 504) throw new NetworkError(`http_${res.status}`);
 
     if (res.status === 401 && auth && retry && (await this.refresh())) {
       return this.request<T>(method, path, body, { auth, retry: false, blob });

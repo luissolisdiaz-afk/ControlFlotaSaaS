@@ -71,11 +71,27 @@ export function jpegOrientation(buf: Buffer): number {
   return 1;
 }
 
+type CompressedPhoto = { buffer: Buffer; mime: 'image/jpeg'; ext: 'jpg' };
+const PHOTO_TIMEOUT_MS = 60_000;
+
 /**
  * Re-codifica una foto. Devuelve null si no conviene (pequeña, formato no soportado como HEIC,
- * o el resultado no es más liviano).
+ * o el resultado no es más liviano). Se hace en un hilo aparte con tiempo máximo (pdf-jobs.ts)
+ * para no frenar la API mientras se procesan las fotos de un checklist.
  */
-export async function compressPhoto(buf: Buffer, mime: string): Promise<{ buffer: Buffer; mime: 'image/jpeg'; ext: 'jpg' } | null> {
+export async function compressPhoto(buf: Buffer, mime: string, timeoutMs = PHOTO_TIMEOUT_MS): Promise<CompressedPhoto | null> {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) return null;
+  try {
+    const r = await runPdfJob<{ buffer: Uint8Array; mime: 'image/jpeg'; ext: 'jpg' } | null>({ kind: 'photo', data: new Uint8Array(buf), mime }, timeoutMs);
+    return r ? { ...r, buffer: Buffer.from(r.buffer.buffer, r.buffer.byteOffset, r.buffer.byteLength) } : null;
+  } catch (e) {
+    logger.warn(`No se pudo comprimir la foto (${mime}), se guarda la original: ${e instanceof Error ? e.message : e}`);
+    return null;
+  }
+}
+
+/** Lo que hace compressPhoto, en el hilo actual. Solo para pdf-worker.ts y pruebas. */
+export async function compressPhotoInProcess(buf: Buffer, mime: string): Promise<CompressedPhoto | null> {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) return null;
   try {
     const { loadImage, createCanvas } = canvas();

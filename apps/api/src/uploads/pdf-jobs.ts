@@ -12,7 +12,8 @@ import { Worker } from 'node:worker_threads';
 
 export type PdfJob =
   | { kind: 'lines'; data: Uint8Array; maxPages: number }
-  | { kind: 'compress'; data: Uint8Array; hasText: boolean };
+  | { kind: 'compress'; data: Uint8Array; hasText: boolean }
+  | { kind: 'photo'; data: Uint8Array; mime: string };
 
 /** Memoria JS máxima del hilo (las imágenes de @napi-rs/canvas van aparte). */
 const WORKER_HEAP_MB = 192;
