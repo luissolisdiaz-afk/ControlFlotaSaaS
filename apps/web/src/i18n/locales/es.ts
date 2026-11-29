@@ -7,6 +7,7 @@ import { scoringEs } from './scoring';
 import { kpisEs } from './kpis';
 import { extraEs } from './extra';
 import { vacationsEs } from './vacations';
+import { auditLogEs } from './audit-log';
 
 const es = {
   ...extraEs,
@@ -14,6 +15,7 @@ const es = {
   ...groupsEs,
   ...documentsEs,
   ...vacationsEs,
+  ...auditLogEs,
   ...reportingEs,
   ...scoringEs,
   ...kpisEs,

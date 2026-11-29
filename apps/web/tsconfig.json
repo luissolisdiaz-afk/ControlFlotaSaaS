@@ -18,7 +18,7 @@
     "noEmit": true,
     "types": ["vite/client"],
     "baseUrl": ".",
-    "paths": { "@/*": ["src/*"], "@contract/*": ["../api/src/checklists/*"], "@seed/*": ["../api/prisma/seed/*"], "@expenses/*": ["../api/src/expenses/*"], "@documents/*": ["../api/src/documents/*"], "@reporting/*": ["../api/src/reporting/*"], "@scoring/*": ["../api/src/driver-scoring/*"], "@kpis/*": ["../api/src/kpis/*"] }
+    "paths": { "@/*": ["src/*"], "@contract/*": ["../api/src/checklists/*"], "@seed/*": ["../api/prisma/seed/*"], "@expenses/*": ["../api/src/expenses/*"], "@documents/*": ["../api/src/documents/*"], "@reporting/*": ["../api/src/reporting/*"], "@scoring/*": ["../api/src/driver-scoring/*"], "@kpis/*": ["../api/src/kpis/*"], "@audit/*": ["../api/src/audit/*"] }
   },
   "include": ["src", "vite.config.ts", "vitest.config.ts", "capacitor.config.ts"]
 }

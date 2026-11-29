@@ -61,17 +61,7 @@ export const vacationsEs = {
     onVacationBadge: 'De vacaciones · lo cubre {{name}} hasta el {{date}}',
     coveringBadge: 'Reemplaza a {{name}} hasta el {{date}}',
     auditTitle: 'Registro de auditoría',
-    auditEmpty: 'Sin movimientos todavía.',
-    auditAction: {
-      'substitution.created': 'Activó un reemplazo por {{kindLabel}}: {{substituteName}} cubre a {{absentName}} ({{startsOn}} → {{endsOn}})',
-      'substitution.end_changed': 'Cambió el término del reemplazo de {{absentName}} ({{kindLabel}}) del {{previousEndsOn}} al {{endsOn}}',
-      'substitution.cancelled': 'Canceló el reemplazo de {{absentName}} por {{substituteName}}',
-      'substitution.ended_early': 'Terminó antes el reemplazo de {{absentName}} por {{substituteName}}',
-      'user.scope_changed': 'Cambió el alcance o los permisos de {{name}}',
-      'user.created': 'Dio de alta a {{name}}',
-      'document_renewal.approved': 'Aprobó la renovación de un documento del vehículo (nuevo vencimiento {{expiresAt}})',
-      'document_renewal.rejected': 'Rechazó la renovación de un documento: {{reason}}',
-    },
+    auditEmpty: 'Todavía no hay reemplazos registrados.',
   },
 };
 
@@ -134,17 +124,7 @@ export const vacationsEn: VacationsMessages = {
     onVacationBadge: 'On vacation · covered by {{name}} until {{date}}',
     coveringBadge: 'Covers for {{name}} until {{date}}',
     auditTitle: 'Audit log',
-    auditEmpty: 'No activity yet.',
-    auditAction: {
-      'substitution.created': 'Activated a {{kindLabel}} cover: {{substituteName}} covers for {{absentName}} ({{startsOn}} → {{endsOn}})',
-      'substitution.end_changed': 'Changed the end of the cover for {{absentName}} ({{kindLabel}}) from {{previousEndsOn}} to {{endsOn}}',
-      'substitution.cancelled': 'Cancelled the cover of {{absentName}} by {{substituteName}}',
-      'substitution.ended_early': 'Ended early the cover of {{absentName}} by {{substituteName}}',
-      'user.scope_changed': 'Changed the scope or permissions of {{name}}',
-      'user.created': 'Added {{name}}',
-      'document_renewal.approved': 'Approved a vehicle document renewal (new expiry {{expiresAt}})',
-      'document_renewal.rejected': 'Rejected a document renewal: {{reason}}',
-    },
+    auditEmpty: 'No covers recorded yet.',
   },
 };
 
@@ -205,16 +185,6 @@ export const vacationsPt: VacationsMessages = {
     onVacationBadge: 'De férias · substituído por {{name}} até {{date}}',
     coveringBadge: 'Substitui {{name}} até {{date}}',
     auditTitle: 'Registro de auditoria',
-    auditEmpty: 'Ainda sem movimentos.',
-    auditAction: {
-      'substitution.created': 'Ativou uma substituição por {{kindLabel}}: {{substituteName}} substitui {{absentName}} ({{startsOn}} → {{endsOn}})',
-      'substitution.end_changed': 'Mudou o término da substituição de {{absentName}} ({{kindLabel}}) de {{previousEndsOn}} para {{endsOn}}',
-      'substitution.cancelled': 'Cancelou a substituição de {{absentName}} por {{substituteName}}',
-      'substitution.ended_early': 'Encerrou antes a substituição de {{absentName}} por {{substituteName}}',
-      'user.scope_changed': 'Alterou o escopo ou as permissões de {{name}}',
-      'user.created': 'Cadastrou {{name}}',
-      'document_renewal.approved': 'Aprovou a renovação de um documento do veículo (novo vencimento {{expiresAt}})',
-      'document_renewal.rejected': 'Recusou a renovação de um documento: {{reason}}',
-    },
+    auditEmpty: 'Ainda não há substituições registradas.',
   },
 };

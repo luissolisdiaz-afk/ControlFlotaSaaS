@@ -11,6 +11,8 @@ export default defineConfig({
       '@reporting': fileURLToPath(new URL('../api/src/reporting', import.meta.url)),
       '@scoring': fileURLToPath(new URL('../api/src/driver-scoring', import.meta.url)),
       '@kpis': fileURLToPath(new URL('../api/src/kpis', import.meta.url)),
+      // Catálogo de acciones de auditoría: cada código tiene su texto traducido
+      '@audit': fileURLToPath(new URL('../api/src/audit', import.meta.url)),
     },
   },
   test: { environment: 'node', include: ['src/**/*.test.ts'] },

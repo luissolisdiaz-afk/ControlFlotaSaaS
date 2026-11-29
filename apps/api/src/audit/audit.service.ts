@@ -5,11 +5,12 @@ import { Roles, TenantUser } from '../common/decorators';
 import type { TenantPrincipal } from '../common/principal';
 import { parse } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
+import type { AuditAction } from './audit-actions';
 
 export interface AuditEntry {
   tenantId: string;
   actorId: string | null;
-  action: string;
+  action: AuditAction;
   entityType: string;
   entityId?: string | null;
   data?: Prisma.InputJsonObject;
