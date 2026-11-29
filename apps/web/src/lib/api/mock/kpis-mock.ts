@@ -3,6 +3,7 @@
  * catálogo, los períodos y la evaluación vienen del mismo archivo (@kpis/kpi-rules); aquí solo
  * se miden los datos demo (gastos, rutas, checklists, alertas, documentos y multas).
  */
+import type { AuditAction } from '@audit/audit-actions';
 import {
   addDays,
   complianceScore,
@@ -75,7 +76,7 @@ type DbWithKpis = MockDb & {
 interface Ctx {
   me(...roles: UserRole[]): Promise<{ db: MockDb; user: MockUser }>;
   persist(): Promise<void>;
-  audit(db: MockDb, user: MockUser, entry: Pick<AuditLogEntry, 'action' | 'entityType' | 'entityId' | 'data'>): void;
+  audit(db: MockDb, user: MockUser, entry: Pick<AuditLogEntry, 'entityType' | 'entityId' | 'data'> & { action: AuditAction }): void;
 }
 
 interface Scope {

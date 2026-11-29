@@ -1,0 +1,36 @@
+/**
+ * Catálogo de acciones del registro de auditoría. Compartido con la web (alias `@audit`):
+ * cada código debe tener su texto en es/en/pt (`audit.action.*`); una prueba de la web lo exige.
+ * Para auditar algo nuevo, agrega el código aquí primero: `AuditService.log` no acepta otro.
+ */
+export const AUDIT_ACTIONS = [
+  'substitution.created',
+  'substitution.end_changed',
+  'substitution.cancelled',
+  'substitution.ended_early',
+  'user.created',
+  'user.scope_changed',
+  'document_renewal.approved',
+  'document_renewal.rejected',
+  'vehicle_group.created',
+  'vehicle_group.vehicles_added',
+  'vehicle_group.archived',
+  'kpi.created',
+  'kpi.updated',
+  'kpi.archived',
+  'kpi.assigned',
+  'kpi.assignment_updated',
+  'kpi.unassigned',
+  'kpi.dashboard_delivered',
+  'driver_scoring.settings_changed',
+  'driving_event.dismissed',
+  'driving_event.restored',
+  'driving_event.driver_changed',
+  'traffic_fine.created',
+  'traffic_fine.updated',
+] as const;
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+/** Tipo de entidad de los reemplazos por vacaciones o licencia médica. */
+export const SUBSTITUTION_ENTITY = 'substitution';

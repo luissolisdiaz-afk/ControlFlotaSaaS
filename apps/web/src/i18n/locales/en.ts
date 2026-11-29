@@ -7,6 +7,7 @@ import { scoringEn } from './scoring';
 import { kpisEn } from './kpis';
 import { extraEn } from './extra';
 import { vacationsEn } from './vacations';
+import { auditLogEn } from './audit-log';
 
 const en: Messages = {
   ...extraEn,
@@ -14,6 +15,7 @@ const en: Messages = {
   ...groupsEn,
   ...documentsEn,
   ...vacationsEn,
+  ...auditLogEn,
   ...reportingEn,
   ...scoringEn,
   ...kpisEn,

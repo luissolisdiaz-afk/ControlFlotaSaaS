@@ -1,3 +1,4 @@
+import type { AuditAction } from '@audit/audit-actions';
 import { iterateQuestions, templateSchema } from '@/lib/checklist/types';
 import { evaluateSubmission, validateAnswers } from '@/lib/checklist/rules';
 import { kv } from '@/lib/storage';
@@ -192,7 +193,7 @@ export class MockApiClient implements ApiClient {
     const scope = this.accessOf(db, user).driverScope;
     return !scope || scope.includes(driverId);
   }
-  private audit(db: MockDb, user: MockUser, entry: Pick<AuditLogEntry, 'action' | 'entityType' | 'entityId' | 'data'>): void {
+  private audit(db: MockDb, user: MockUser, entry: Pick<AuditLogEntry, 'entityType' | 'entityId' | 'data'> & { action: AuditAction }): void {
     db.auditLogs.unshift({ ...entry, id: uuid(), tenantId: user.tenantId!, actorId: user.id, actorName: `${user.firstName} ${user.lastName}`, createdAt: now() });
   }
   private publicSubstitution(db: MockDb, s: MockSubstitution): Substitution {

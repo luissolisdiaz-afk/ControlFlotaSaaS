@@ -1,6 +1,7 @@
 /**
  * Renovación de documentos en el modo demo: mismas reglas que la API (apps/api/src/documents).
  */
+import type { AuditAction } from '@audit/audit-actions';
 import {
   daysBetween,
   documentRulesOf,
@@ -27,7 +28,7 @@ interface Ctx {
   visibleVehicleIds(db: MockDb, user: MockUser): Set<string>;
   permissions(db: MockDb, user: MockUser): string[];
   today(db: MockDb, tenantId: string): string;
-  audit(db: MockDb, user: MockUser, entry: Pick<AuditLogEntry, 'action' | 'entityType' | 'entityId' | 'data'>): void;
+  audit(db: MockDb, user: MockUser, entry: Pick<AuditLogEntry, 'entityType' | 'entityId' | 'data'> & { action: AuditAction }): void;
 }
 
 const MAX_ISSUED_AGE_DAYS = 120;

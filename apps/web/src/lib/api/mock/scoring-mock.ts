@@ -3,6 +3,7 @@
  * El puntaje usa el mismo archivo que la API (@scoring/scoring). Los eventos de manejo y las
  * multas de ejemplo se generan una vez, a partir de las rutas demo de vehículos con GPS.
  */
+import type { AuditAction } from '@audit/audit-actions';
 import {
   computeDriverScore,
   driverScoringRulesOf,
@@ -32,7 +33,7 @@ interface Ctx {
   me(...roles: UserRole[]): Promise<{ db: MockDb; user: MockUser }>;
   persist(): Promise<void>;
   access(db: MockDb, user: MockUser): EffectiveAccess;
-  audit(db: MockDb, user: MockUser, entry: Pick<AuditLogEntry, 'action' | 'entityType' | 'entityId' | 'data'>): void;
+  audit(db: MockDb, user: MockUser, entry: Pick<AuditLogEntry, 'entityType' | 'entityId' | 'data'> & { action: AuditAction }): void;
 }
 
 const DAY = 86_400_000;

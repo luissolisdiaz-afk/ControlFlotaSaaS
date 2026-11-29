@@ -23,6 +23,8 @@ export default defineConfig({
       '@scoring': fileURLToPath(new URL('../api/src/driver-scoring', import.meta.url)),
       // KPI de supervisores: catálogo, períodos y evaluación compartidos con la API
       '@kpis': fileURLToPath(new URL('../api/src/kpis', import.meta.url)),
+      // Catálogo de acciones de auditoría: cada código tiene su texto traducido
+      '@audit': fileURLToPath(new URL('../api/src/audit', import.meta.url)),
     },
   },
   server: {

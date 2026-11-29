@@ -7,6 +7,7 @@ import { scoringPt } from './scoring';
 import { kpisPt } from './kpis';
 import { extraPt } from './extra';
 import { vacationsPt } from './vacations';
+import { auditLogPt } from './audit-log';
 
 const pt: Messages = {
   ...extraPt,
@@ -14,6 +15,7 @@ const pt: Messages = {
   ...groupsPt,
   ...documentsPt,
   ...vacationsPt,
+  ...auditLogPt,
   ...reportingPt,
   ...scoringPt,
   ...kpisPt,

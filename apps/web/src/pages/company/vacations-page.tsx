@@ -14,6 +14,8 @@ import { Table, Td, Th, Tr } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
 import { useResource } from '@/hooks/use-resource';
+import { SUBSTITUTION_ENTITY } from '@audit/audit-actions';
+import { describeAuditEntry } from '@/lib/audit-text';
 import { api, type AuditLogEntry, type Substitution, type SubstitutionKind, type SubstitutionStatus, type User } from '@/lib/api';
 import { formatDate, formatDateTime, fullName } from '@/lib/format';
 
@@ -39,7 +41,7 @@ const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) 
 /**
  * Modo vacaciones (solo Admin): un supervisor reemplaza a otro entre dos fechas. Durante el
  * periodo el reemplazante suma el alcance y los permisos del titular; al terminar vuelve solo
- * a lo suyo. Abajo, el registro de auditoría de reemplazos y cambios de alcance.
+ * a lo suyo. Abajo, el registro de auditoría solo de reemplazos (creados, cambiados y cancelados).
  */
 export function VacationsPage() {
   const { t, i18n } = useTranslation();
@@ -52,7 +54,7 @@ export function VacationsPage() {
 
   const users = useResource(() => api.listUsers(), []);
   const subs = useResource(() => api.listSubstitutions(), []);
-  const audit = useResource(() => api.listAuditLogs({ limit: 50 }), []);
+  const audit = useResource(() => api.listAuditLogs({ entityType: SUBSTITUTION_ENTITY, limit: 50 }), []);
 
   const empty = { kind: 'VACATION' as SubstitutionKind, absentId: '', substituteId: '', startsOn: today, endsOn: addDays(today, 14), reason: '' };
   const [form, setForm] = useState(empty);
@@ -128,15 +130,7 @@ export function VacationsPage() {
     }
   };
 
-  const auditText = (l: AuditLogEntry) => {
-    const key = `vacations.auditAction.${l.action}`;
-    const data = Object.fromEntries(
-      Object.entries(l.data).map(([k, v]) => [k, typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDate(v, lng) : v]),
-    );
-    const kind = l.data.kind as SubstitutionKind | undefined;
-    data.kindLabel = t(`vacations.kindLower.${kind ?? 'VACATION'}`);
-    return i18n.exists(key) ? t(key as 'vacations.auditAction.user.created', data) : l.action;
-  };
+  const auditText = (l: AuditLogEntry) => describeAuditEntry(i18n, l);
 
   return (
     <>
