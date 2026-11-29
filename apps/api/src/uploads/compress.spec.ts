@@ -1,23 +1,29 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createCanvas, loadImage } from '@napi-rs/canvas';
+import sharp from 'sharp';
 import { buildImagePdf } from '../expenses/simple-pdf';
-import { compressPdf, compressPhoto, jpegOrientation, PHOTO_MAX_SIDE, resetCompressorForTests } from './compress';
+import { compressPdf, compressPhoto, jpegOrientation, PHOTO_MAX_SIDE } from './compress';
 
-/** Imagen con ruido (no se comprime bien, como una foto real). */
-function noisyCanvas(w: number, h: number) {
-  const c = createCanvas(w, h);
-  const ctx = c.getContext('2d');
-  const img = ctx.createImageData(w, h);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const v = (Math.sin(i / 97) * 60 + 128 + (i * 7919) % 40) | 0;
-    img.data[i] = v;
-    img.data[i + 1] = (v * 3) % 255;
-    img.data[i + 2] = 255 - v;
-    img.data[i + 3] = 255;
+/** JPEG con ruido (no se comprime bien, como una foto real). */
+function noisyJpeg(w: number, h: number, quality: number): Promise<Buffer> {
+  const raw = Buffer.alloc(w * h * 3);
+  for (let i = 0; i < raw.length; i += 3) {
+    const v = (Math.sin(i / 97) * 60 + 128 + ((i * 7919) % 40)) | 0;
+    raw[i] = v;
+    raw[i + 1] = (v * 3) % 255;
+    raw[i + 2] = 255 - v;
   }
-  ctx.putImageData(img, 0, 0);
-  return c;
+  return sharp(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality }).toBuffer();
+}
+const size = async (buf: Buffer) => {
+  const m = await sharp(buf).metadata();
+  return { width: m.width ?? 0, height: m.height ?? 0 };
+};
+
+/** "Escaneo" A4 a 300 dpi con JPEG de alta calidad. */
+async function heavyScanPdf(): Promise<Buffer> {
+  const jpeg = await noisyJpeg(2480, 3508, 95);
+  return Buffer.from(buildImagePdf([{ jpeg, widthPx: 2480, heightPx: 3508, widthPt: 595, heightPt: 842 }]));
 }
 
 /** Inserta un segmento APP1/EXIF mínimo con la orientación dada tras el SOI. */
@@ -40,68 +46,53 @@ function withOrientation(jpeg: Buffer, orientation: number): Buffer {
 
 describe('compresión de fotos', () => {
   it('achica una foto grande a 1600 px y JPEG', async () => {
-    const src = noisyCanvas(4000, 3000).toBuffer('image/jpeg', 95);
+    const src = await noisyJpeg(4000, 3000, 95);
     const out = await compressPhoto(src, 'image/jpeg');
     assert.ok(out, 'debió comprimir');
     assert.ok(out.buffer.length < src.length / 3, `${src.length} → ${out.buffer.length}`);
-    const img = await loadImage(out.buffer);
+    const img = await size(out.buffer);
     assert.equal(Math.max(img.width, img.height), PHOTO_MAX_SIDE);
   });
 
   it('aplica la orientación EXIF (foto vertical tomada de lado)', async () => {
-    const src = withOrientation(noisyCanvas(2000, 1000).toBuffer('image/jpeg', 90), 6);
+    const src = withOrientation(await noisyJpeg(2000, 1000, 90), 6);
     assert.equal(jpegOrientation(src), 6);
     const out = await compressPhoto(src, 'image/jpeg');
     assert.ok(out);
-    const img = await loadImage(out.buffer);
+    const img = await size(out.buffer);
     assert.ok(img.height > img.width, `${img.width}x${img.height}`);
     assert.equal(jpegOrientation(out.buffer), 1);
   });
 
   it('no toca fotos pequeñas ni HEIC', async () => {
-    const small = noisyCanvas(300, 200).toBuffer('image/jpeg', 70);
+    const small = await noisyJpeg(300, 200, 70);
     assert.equal(await compressPhoto(small, 'image/jpeg'), null);
     assert.equal(await compressPhoto(Buffer.from('x'), 'image/heic'), null);
   });
 });
 
 describe('compresión de PDF escaneados', () => {
-  it('vuelve a dibujar un escaneo pesado a menor resolución', async () => {
-    // "Escaneo" A4 a 300 dpi con JPEG de alta calidad.
-    const page = noisyCanvas(2480, 3508);
-    const jpeg = page.toBuffer('image/jpeg', 95);
-    const src = Buffer.from(buildImagePdf([{ jpeg, widthPx: 2480, heightPx: 3508, widthPt: 595, heightPt: 842 }]));
+  it('baja la resolución de un escaneo pesado', async () => {
+    const src = await heavyScanPdf();
     const out = await compressPdf(src, false);
     assert.ok(out, 'debió comprimir');
     assert.ok(out.length < src.length * 0.7, `${src.length} → ${out.length}`);
     assert.equal(out.subarray(0, 5).toString(), '%PDF-');
   });
 
-  it('comprime en un hilo aparte: la API sigue respondiendo mientras tanto', async () => {
-    const page = noisyCanvas(2480, 3508);
-    const src = Buffer.from(buildImagePdf([{ jpeg: page.toBuffer('image/jpeg', 95), widthPx: 2480, heightPx: 3508, widthPt: 595, heightPt: 842 }]));
+  it('corre aparte: la API sigue respondiendo mientras tanto', async () => {
+    const src = await heavyScanPdf();
     let ticks = 0;
     const iv = setInterval(() => ticks++, 10);
     const started = Date.now();
-    const out = await compressPdf(src, false);
+    await compressPdf(src, false);
     clearInterval(iv);
     const ms = Date.now() - started;
-    assert.ok(out);
-    // Con el hilo principal libre, el temporizador corre casi todas las veces que debía.
     assert.ok(ticks >= Math.floor(ms / 10) * 0.5, `${ticks} ticks en ${ms} ms`);
   });
 
-  it('si se pasa del tiempo, corta el hilo y guarda el original (null)', async () => {
-    const page = noisyCanvas(2480, 3508);
-    const src = Buffer.from(buildImagePdf([{ jpeg: page.toBuffer('image/jpeg', 95), widthPx: 2480, heightPx: 3508, widthPt: 595, heightPt: 842 }]));
-    assert.equal(await compressPdf(src, false, 5), null);
-    // El compresor queda desactivado: las siguientes subidas no esperan y guardan el original.
-    const t0 = Date.now();
-    assert.equal(await compressPdf(src, false), null);
-    assert.ok(Date.now() - t0 < 50);
-    // Al reiniciar la API (aquí: reset) vuelve a funcionar.
-    resetCompressorForTests();
-    assert.ok(await compressPdf(src, false));
+  it('si se pasa del tiempo, guarda el original (null)', async () => {
+    assert.equal(await compressPdf(await heavyScanPdf(), false, 5), null);
   });
 
   it('un PDF dañado no rompe nada', async () => {

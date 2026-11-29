@@ -1,6 +1,6 @@
 # API NestJS + Prisma. Funciona igual en amd64 (VPS como Contabo) y arm64 (p. ej. Raspberry Pi):
-# Prisma descarga el motor de la arquitectura donde se construye la imagen y
-# @napi-rs/canvas (compresión de fotos y PDF) trae binarios musl para ambas.
+# Prisma descarga el motor de la arquitectura donde se construye la imagen y sharp
+# (compresión de fotos y PDF) trae binarios oficiales musl para amd64 y arm64.
 # Alpine ya trae libssl 3, que es lo que necesita Prisma.
 FROM node:22-alpine
 
@@ -12,7 +12,10 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
-RUN npm ci -w @controlflota/api --no-audit --no-fund
+#    pdf.js instala @napi-rs/canvas como opcional, pero la API no dibuja PDF (solo lee su
+#    texto, que funciona sin él): se quita para no cargar un binario nativo que no se usa.
+RUN npm ci -w @controlflota/api --no-audit --no-fund \
+ && rm -rf node_modules/@napi-rs
 
 # 2) Código y compilación.
 COPY apps/api apps/api

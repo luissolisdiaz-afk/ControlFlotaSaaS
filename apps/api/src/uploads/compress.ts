@@ -4,40 +4,44 @@
  *
  * - Fotos: lado mayor ≤ 1600 px, JPEG calidad 72, orientación EXIF aplicada y metadatos
  *   (incluida la ubicación del celular) eliminados. Se guarda solo si queda más liviana.
- * - PDF escaneados (sin texto) o muy pesados: cada página se vuelve a dibujar a ~120 dpi
- *   en JPEG. Se hace DESPUÉS de leer los montos y solo si el resultado pesa < 70 %.
+ *   Usa sharp (libvips, Apache-2.0): binarios oficiales para Linux amd64 y arm64, y trabaja
+ *   fuera del hilo principal, así que no frena la API.
+ * - PDF escaneados o muy pesados: con pdf-lib (MIT) se buscan las imágenes JPEG de cada
+ *   página y se vuelven a codificar con sharp a ~150 dpi; el texto y lo demás no se tocan.
+ *   Se hace DESPUÉS de leer los montos, con tiempo máximo, y solo si pesa < 70 %.
  *
- * Usa @napi-rs/canvas (MIT, binario precompilado; ya lo trae pdf.js). Si algo falla se
- * guarda el original: comprimir nunca debe impedir subir una evidencia.
+ * Si algo falla se guarda el original: comprimir nunca debe impedir subir una evidencia.
+ * COMPRESS_UPLOADS=false lo desactiva.
  */
 import { Logger } from '@nestjs/common';
-import type { PdfJsLike } from '../expenses/pdf-lines';
-import { loadPdfJs } from '../expenses/pdf-text';
-import { buildImagePdf, type PdfImagePage } from '../expenses/simple-pdf';
-import { runPdfJob } from './pdf-jobs';
+import { PDFArray, PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
+import type { Sharp } from 'sharp';
 
 export const PHOTO_MAX_SIDE = 1600;
 export const PHOTO_JPEG_QUALITY = 72;
 /** No vale la pena re-codificar fotos pequeñas que ya vienen comprimidas (la app lo hace). */
 const PHOTO_SKIP_BELOW_BYTES = 350 * 1024;
-/** PDF con texto: solo se rasteriza si pesa más que esto (perdería el texto seleccionable). */
-const PDF_TEXT_RASTER_ABOVE_BYTES = 5 * 1024 * 1024;
+const PHOTO_TIMEOUT_S = 30;
+/** PDF con texto: solo se comprime si pesa más que esto. */
+const PDF_TEXT_COMPRESS_ABOVE_BYTES = 5 * 1024 * 1024;
 /** PDF escaneado: se intenta achicar sobre este tamaño. */
-const PDF_SCAN_RASTER_ABOVE_BYTES = 400 * 1024;
-const PDF_MAX_PAGES = 30;
-const PDF_DPI = 120;
+const PDF_SCAN_COMPRESS_ABOVE_BYTES = 400 * 1024;
+/** Lado mayor de una imagen dentro del PDF: ~150 dpi en una hoja A4/carta. */
+const PDF_IMAGE_MAX_SIDE = 1750;
 const PDF_JPEG_QUALITY = 60;
-/** Tiempo máximo para comprimir un PDF (Raspberry Pi incluida); si no alcanza se guarda el original. */
-const PDF_COMPRESS_TIMEOUT_MS = 120_000;
+/** Imágenes más chicas que esto no valen la pena. */
+const PDF_IMAGE_MIN_BYTES = 60 * 1024;
+const PDF_TIMEOUT_MS = 120_000;
 
 const logger = new Logger('Compress');
+const enabled = () => process.env.COMPRESS_UPLOADS !== 'false';
 
-type Canvas = typeof import('@napi-rs/canvas');
-let canvasLib: Canvas | null = null;
-function canvas(): Canvas {
+type SharpFn = (input: Buffer, opts?: object) => Sharp;
+let sharpLib: SharpFn | null = null;
+function sharp(): SharpFn {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  canvasLib ??= require('@napi-rs/canvas') as Canvas;
-  return canvasLib;
+  sharpLib ??= require('sharp') as SharpFn;
+  return sharpLib;
 }
 
 /** Orientación EXIF (1-8) de un JPEG, o 1 si no tiene. */
@@ -72,136 +76,95 @@ export function jpegOrientation(buf: Buffer): number {
 }
 
 type CompressedPhoto = { buffer: Buffer; mime: 'image/jpeg'; ext: 'jpg' };
-/** Una foto de celular se procesa en 1-3 s incluso en una Raspberry Pi; más que esto = no responde. */
-const PHOTO_TIMEOUT_MS = 20_000;
-
-/**
- * Si el compresor no responde (se vio en la Raspberry Pi: la foto agotaba el tiempo), se
- * desactiva hasta reiniciar la API para no hacer esperar cada subida. Las fotos y PDF se
- * guardan tal cual; la app del conductor ya envía las fotos achicadas.
- * COMPRESS_UPLOADS=false en deploy/.env lo desactiva desde el arranque.
- */
-let compressorDown = process.env.COMPRESS_UPLOADS === 'false';
-const compressionEnabled = () => !compressorDown;
-function onCompressError(what: string, e: unknown) {
-  const msg = e instanceof Error ? e.message : String(e);
-  if (msg === 'pdf_timeout' || msg.startsWith('pdf_worker_exit')) {
-    if (!compressorDown) logger.error(`El compresor no respondió (${what}): se desactiva hasta reiniciar la API y se guardan los originales.`);
-    compressorDown = true;
-  } else {
-    logger.warn(`No se pudo comprimir ${what}, se guarda el original: ${msg}`);
-  }
-}
-/** Solo para pruebas. */
-export function resetCompressorForTests(down = false) {
-  compressorDown = down;
-}
 
 /**
  * Re-codifica una foto. Devuelve null si no conviene (pequeña, formato no soportado como HEIC,
- * o el resultado no es más liviano). Se hace en un hilo aparte con tiempo máximo (pdf-jobs.ts)
- * para no frenar la API mientras se procesan las fotos de un checklist.
+ * o el resultado no es más liviano).
  */
-export async function compressPhoto(buf: Buffer, mime: string, timeoutMs = PHOTO_TIMEOUT_MS): Promise<CompressedPhoto | null> {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime) || !compressionEnabled()) return null;
+export async function compressPhoto(buf: Buffer, mime: string): Promise<CompressedPhoto | null> {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime) || !enabled()) return null;
   try {
-    const r = await runPdfJob<{ buffer: Uint8Array; mime: 'image/jpeg'; ext: 'jpg' } | null>({ kind: 'photo', data: new Uint8Array(buf), mime }, timeoutMs);
-    return r ? { ...r, buffer: Buffer.from(r.buffer.buffer, r.buffer.byteOffset, r.buffer.byteLength) } : null;
-  } catch (e) {
-    onCompressError(`la foto (${mime})`, e);
-    return null;
-  }
-}
-
-/** Lo que hace compressPhoto, en el hilo actual. Solo para pdf-worker.ts y pruebas. */
-export async function compressPhotoInProcess(buf: Buffer, mime: string): Promise<CompressedPhoto | null> {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) return null;
-  try {
-    const { loadImage, createCanvas } = canvas();
-    const img = await loadImage(buf);
-    const orientation = mime === 'image/jpeg' ? jpegOrientation(buf) : 1;
-    const big = Math.max(img.width, img.height) > PHOTO_MAX_SIDE;
+    const meta = await sharp()(buf, { failOn: 'none' }).metadata();
+    const w = meta.width ?? 0;
+    const h = meta.height ?? 0;
+    const orientation = meta.orientation ?? 1;
+    const big = Math.max(w, h) > PHOTO_MAX_SIDE;
     if (!big && buf.length < PHOTO_SKIP_BELOW_BYTES && orientation === 1) return null;
-    const scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(img.width, img.height));
-    const w = Math.max(1, Math.round(img.width * scale));
-    const h = Math.max(1, Math.round(img.height * scale));
-    // loadImage ya aplica la orientación EXIF: se dibuja tal cual y el JPEG nuevo sale derecho y sin EXIF.
-    const c = createCanvas(w, h);
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#ffffff'; // PNG con transparencia → fondo blanco
-    ctx.fillRect(0, 0, w, h);
-    ctx.drawImage(img, 0, 0, w, h);
-    const out = c.toBuffer('image/jpeg', PHOTO_JPEG_QUALITY);
+    const out = await sharp()(buf, { failOn: 'none' })
+      .timeout({ seconds: PHOTO_TIMEOUT_S })
+      .rotate() // aplica la orientación EXIF; la salida no lleva metadatos (ni ubicación)
+      .resize({ width: PHOTO_MAX_SIDE, height: PHOTO_MAX_SIDE, fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' }) // PNG con transparencia → fondo blanco
+      .jpeg({ quality: PHOTO_JPEG_QUALITY })
+      .toBuffer();
     // Con una rotación pendiente se guarda igual (si no, la foto se vería girada sin EXIF).
     if (out.length >= buf.length && orientation === 1) return null;
     return { buffer: out, mime: 'image/jpeg', ext: 'jpg' };
   } catch (e) {
-    logger.warn(`No se pudo comprimir la foto (${mime}): ${e instanceof Error ? e.message : e}`);
+    logger.warn(`No se pudo comprimir la foto (${mime}), se guarda la original: ${e instanceof Error ? e.message : e}`);
     return null;
   }
 }
 
-const worthCompressing = (buf: Buffer, hasText: boolean) =>
-  buf.length >= (hasText ? PDF_TEXT_RASTER_ABOVE_BYTES : PDF_SCAN_RASTER_ABOVE_BYTES);
+const N = (n: string) => PDFName.of(n);
+
+/** Vuelve a codificar las imágenes JPEG del PDF a menor resolución. */
+async function shrinkPdfImages(buf: Buffer): Promise<Buffer | null> {
+  const doc = await PDFDocument.load(buf, { updateMetadata: false, throwOnInvalidObject: false });
+  let changed = 0;
+  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFRawStream)) continue;
+    const d = obj.dict;
+    if (d.get(N('Subtype')) !== N('Image')) continue;
+    const filter = d.get(N('Filter'));
+    const isJpeg = filter === N('DCTDecode') || (filter instanceof PDFArray && filter.size() === 1 && filter.get(0) === N('DCTDecode'));
+    // Con máscara (transparencia) las dimensiones deben coincidir: se deja como está.
+    if (!isJpeg || d.has(N('SMask')) || d.has(N('Mask')) || obj.contents.length < PDF_IMAGE_MIN_BYTES) continue;
+    const src = Buffer.from(obj.contents);
+    const meta = await sharp()(src, { failOn: 'none' }).metadata();
+    if (meta.space === 'cmyk' || !meta.width || !meta.height) continue;
+    const gray = meta.channels === 1;
+    let img = sharp()(src, { failOn: 'none' })
+      .timeout({ seconds: PHOTO_TIMEOUT_S })
+      .resize({ width: PDF_IMAGE_MAX_SIDE, height: PDF_IMAGE_MAX_SIDE, fit: 'inside', withoutEnlargement: true });
+    if (gray) img = img.toColourspace('b-w');
+    const { data, info } = await img.jpeg({ quality: PDF_JPEG_QUALITY }).toBuffer({ resolveWithObject: true });
+    if (data.length >= src.length * 0.8) continue;
+    d.set(N('Width'), PDFNumber.of(info.width));
+    d.set(N('Height'), PDFNumber.of(info.height));
+    d.set(N('ColorSpace'), N(gray ? 'DeviceGray' : 'DeviceRGB'));
+    d.set(N('BitsPerComponent'), PDFNumber.of(8));
+    d.set(N('Filter'), N('DCTDecode'));
+    d.delete(N('DecodeParms'));
+    d.delete(N('Decode'));
+    d.set(N('Length'), PDFNumber.of(data.length));
+    doc.context.assign(ref, PDFRawStream.of(d, new Uint8Array(data)));
+    changed++;
+  }
+  if (!changed) return null;
+  return Buffer.from(await doc.save({ useObjectStreams: true }));
+}
 
 /**
- * Achica un PDF dibujando cada página como JPEG. `hasText` = el PDF tiene capa de texto
- * (se leyó algo con pdf.js); en ese caso solo se hace si es muy pesado. Se ejecuta en un
- * hilo aparte con tiempo máximo (pdf-jobs.ts): nunca bloquea la API.
+ * Achica un PDF bajando la resolución de sus imágenes. `hasText` = el PDF tiene capa de
+ * texto (se leyó algo con pdf.js); en ese caso solo se hace si es muy pesado.
  */
-export async function compressPdf(buf: Buffer, hasText: boolean, timeoutMs = PDF_COMPRESS_TIMEOUT_MS): Promise<Buffer | null> {
-  if (!worthCompressing(buf, hasText) || !compressionEnabled()) return null;
+export async function compressPdf(buf: Buffer, hasText: boolean, timeoutMs = PDF_TIMEOUT_MS): Promise<Buffer | null> {
+  if (buf.length < (hasText ? PDF_TEXT_COMPRESS_ABOVE_BYTES : PDF_SCAN_COMPRESS_ABOVE_BYTES)) return null;
+  if (!enabled()) return null;
+  let timer: NodeJS.Timeout | undefined;
   try {
-    const out = await runPdfJob<Uint8Array | null>({ kind: 'compress', data: new Uint8Array(buf), hasText }, timeoutMs);
-    return out ? Buffer.from(out.buffer, out.byteOffset, out.byteLength) : null;
+    const out = await Promise.race([
+      shrinkPdfImages(buf),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('tiempo agotado')), timeoutMs);
+      }),
+    ]);
+    return out && out.length < buf.length * 0.7 && out.subarray(0, 5).toString() === '%PDF-' ? out : null;
   } catch (e) {
-    onCompressError('el PDF', e);
-    return null;
-  }
-}
-
-/** Lo que hace compressPdf, en el hilo actual. Solo para pdf-worker.ts y pruebas. */
-export async function compressPdfInProcess(buf: Buffer, hasText: boolean, pdfjsArg?: PdfJsLike): Promise<Buffer | null> {
-  if (!worthCompressing(buf, hasText)) return null;
-  const pdfjs = (pdfjsArg ?? (await loadPdfJs())) as unknown as RenderPdfJs;
-  const task = pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0 });
-  try {
-    const doc = await task.promise;
-    if (doc.numPages > PDF_MAX_PAGES) return null;
-    const { createCanvas } = canvas();
-    const pages: PdfImagePage[] = [];
-    for (let n = 1; n <= doc.numPages; n++) {
-      const page = await doc.getPage(n);
-      const base = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: PDF_DPI / 72 });
-      const c = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, c.width, c.height);
-      await page.render({ canvas: c as unknown, canvasContext: ctx as unknown, viewport }).promise;
-      pages.push({ jpeg: c.toBuffer('image/jpeg', PDF_JPEG_QUALITY), widthPx: c.width, heightPx: c.height, widthPt: base.width, heightPt: base.height });
-      page.cleanup();
-    }
-    const out = Buffer.from(buildImagePdf(pages));
-    return out.length < buf.length * 0.7 ? out : null;
-  } catch (e) {
-    logger.warn(`No se pudo comprimir el PDF: ${e instanceof Error ? e.message : e}`);
+    logger.warn(`No se pudo comprimir el PDF, se guarda el original: ${e instanceof Error ? e.message : e}`);
     return null;
   } finally {
-    await task.destroy();
+    clearTimeout(timer);
   }
-}
-
-interface RenderPdfJs {
-  getDocument(src: object): {
-    promise: Promise<{
-      numPages: number;
-      getPage(n: number): Promise<{
-        getViewport(o: { scale: number }): { width: number; height: number };
-        render(o: object): { promise: Promise<void> };
-        cleanup(): void;
-      }>;
-    }>;
-    destroy(): Promise<void>;
-  };
 }
