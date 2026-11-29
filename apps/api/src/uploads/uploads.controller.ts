@@ -11,8 +11,7 @@ import { isoDateTime, parse } from '../common/zod';
 import { env } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { MIN_DOCUMENT_IMAGE } from '../documents/prt-rules';
-import { loadPdfJs } from '../expenses/pdf-text';
-import { pdfToLines } from '../expenses/pdf-lines';
+import { pdfLinesIsolated } from './pdf-jobs';
 import { compressPdf, compressPhoto } from './compress';
 import { ALLOWED_BY_KIND, imageSize, sniffMime } from './file-type';
 import { StorageService } from './storage.service';
@@ -65,8 +64,7 @@ export class UploadsController {
         stored = { mime: small.mime, ext: small.ext };
       }
     } else if (fields.kind === 'DOCUMENT' && sniffed.mime === 'application/pdf') {
-      const hasText = await loadPdfJs()
-        .then((pdfjs) => pdfToLines(pdfjs, new Uint8Array(content), 1))
+      const hasText = await pdfLinesIsolated(content, 1)
         .then((l) => l.length > 3)
         .catch(() => false);
       content = (await compressPdf(content, hasText)) ?? content;

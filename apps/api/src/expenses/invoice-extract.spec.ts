@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { extractInvoice, normalizeRut, parseAmount } from './invoice-extract';
-import { loadPdfJs } from './pdf-text';
+import { extractInvoiceFromPdf, loadPdfJs } from './pdf-text';
 import { pdfToLines } from './pdf-lines';
 import { buildDemoInvoicePdf, buildSimplePdf } from './simple-pdf';
 
@@ -136,11 +136,19 @@ describe('PDF real de punta a punta (pdf.js)', () => {
     const lines = await pdfToLines(await loadPdfJs(), pdf);
     const r = extractInvoice(lines, CL);
     assert.equal(r.status, 'EXTRACTED', JSON.stringify({ lines, r }, null, 1));
+    // Lo mismo que hace la API al subir: lectura en un hilo aparte con tiempo máximo.
+    const viaWorker = await extractInvoiceFromPdf(Buffer.from(pdf), CL);
+    assert.deepEqual(viaWorker, r);
     assert.equal(r.supplierName, 'LUBRICENTRO EL RAPIDO SPA');
     assert.equal(r.supplierTaxId, '76543210-3');
     assert.equal(r.documentNumber, '10293');
     assert.equal(r.issueDate, '2026-11-03');
     assert.deepEqual([r.netAmount, r.taxAmount, r.totalAmount], [75000, 14250, 89250]);
+  });
+
+  it('un PDF dañado termina sin montos (no_text) y no cuelga', async () => {
+    const r = await extractInvoiceFromPdf(Buffer.from('%PDF-1.7 basura'), CL);
+    assert.ok(r.warnings.includes('no_text'));
   });
 
   it('un PDF sin texto devuelve []', async () => {

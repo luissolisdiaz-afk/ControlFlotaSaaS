@@ -41,6 +41,8 @@ services:
     image: controlflota/api:local
     restart: unless-stopped
     init: true # reenvía señales: `docker compose stop` cierra la API limpiamente
+    labels:
+      controlflota.autoheal: "true" # el servicio "vigia" la reinicia si queda unhealthy
     depends_on:
       postgres:
         condition: service_healthy
@@ -92,6 +94,29 @@ services:
       resources:
         limits:
           memory: ${WEB_MEMORY:-128M}
+
+  # Docker no reinicia solo un contenedor "unhealthy" (solo uno que se cae). Este vigía
+  # revisa cada minuto y reinicia la API si su chequeo de salud lleva fallando (~75 s),
+  # para que un cuelgue no deje la web con error 502 hasta que alguien entre a la Pi.
+  vigia:
+    image: docker:27-cli
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          for c in $$(docker ps -q --filter label=controlflota.autoheal=true --filter health=unhealthy); do
+            echo "$$(date -u '+%F %T') API sin responder: reiniciando $$(docker inspect -f '{{.Name}}' $$c)"
+            docker restart -t 20 $$c >/dev/null
+          done
+          sleep 60
+        done
+    deploy:
+      resources:
+        limits:
+          memory: 32M
 
   # Mantiene al día la IP pública en DuckDNS (servidor en casa, con IP que puede cambiar).
   # Se activa con COMPOSE_PROFILES=duckdns y DUCKDNS_TOKEN en deploy/.env (./dominio.sh lo hace).
