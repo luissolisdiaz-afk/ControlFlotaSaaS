@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { buildImagePdf } from '../expenses/simple-pdf';
-import { compressPdf, compressPhoto, jpegOrientation, PHOTO_MAX_SIDE } from './compress';
+import { compressPdf, compressPhoto, jpegOrientation, PHOTO_MAX_SIDE, resetCompressorForTests } from './compress';
 
 /** Imagen con ruido (no se comprime bien, como una foto real). */
 function noisyCanvas(w: number, h: number) {
@@ -95,7 +95,12 @@ describe('compresión de PDF escaneados', () => {
     const page = noisyCanvas(2480, 3508);
     const src = Buffer.from(buildImagePdf([{ jpeg: page.toBuffer('image/jpeg', 95), widthPx: 2480, heightPx: 3508, widthPt: 595, heightPt: 842 }]));
     assert.equal(await compressPdf(src, false, 5), null);
-    // Y el siguiente trabajo funciona normalmente.
+    // El compresor queda desactivado: las siguientes subidas no esperan y guardan el original.
+    const t0 = Date.now();
+    assert.equal(await compressPdf(src, false), null);
+    assert.ok(Date.now() - t0 < 50);
+    // Al reiniciar la API (aquí: reset) vuelve a funcionar.
+    resetCompressorForTests();
     assert.ok(await compressPdf(src, false));
   });
 
