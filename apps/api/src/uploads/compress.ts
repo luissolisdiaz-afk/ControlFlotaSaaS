@@ -14,6 +14,7 @@ import { Logger } from '@nestjs/common';
 import type { PdfJsLike } from '../expenses/pdf-lines';
 import { loadPdfJs } from '../expenses/pdf-text';
 import { buildImagePdf, type PdfImagePage } from '../expenses/simple-pdf';
+import { runPdfJob } from './pdf-jobs';
 
 export const PHOTO_MAX_SIDE = 1600;
 export const PHOTO_JPEG_QUALITY = 72;
@@ -26,6 +27,8 @@ const PDF_SCAN_RASTER_ABOVE_BYTES = 400 * 1024;
 const PDF_MAX_PAGES = 30;
 const PDF_DPI = 120;
 const PDF_JPEG_QUALITY = 60;
+/** Tiempo máximo para comprimir un PDF (Raspberry Pi incluida); si no alcanza se guarda el original. */
+const PDF_COMPRESS_TIMEOUT_MS = 120_000;
 
 const logger = new Logger('Compress');
 
@@ -99,12 +102,28 @@ export async function compressPhoto(buf: Buffer, mime: string): Promise<{ buffer
   }
 }
 
+const worthCompressing = (buf: Buffer, hasText: boolean) =>
+  buf.length >= (hasText ? PDF_TEXT_RASTER_ABOVE_BYTES : PDF_SCAN_RASTER_ABOVE_BYTES);
+
 /**
  * Achica un PDF dibujando cada página como JPEG. `hasText` = el PDF tiene capa de texto
- * (se leyó algo con pdf.js); en ese caso solo se hace si es muy pesado.
+ * (se leyó algo con pdf.js); en ese caso solo se hace si es muy pesado. Se ejecuta en un
+ * hilo aparte con tiempo máximo (pdf-jobs.ts): nunca bloquea la API.
  */
-export async function compressPdf(buf: Buffer, hasText: boolean, pdfjsArg?: PdfJsLike): Promise<Buffer | null> {
-  if (buf.length < (hasText ? PDF_TEXT_RASTER_ABOVE_BYTES : PDF_SCAN_RASTER_ABOVE_BYTES)) return null;
+export async function compressPdf(buf: Buffer, hasText: boolean, timeoutMs = PDF_COMPRESS_TIMEOUT_MS): Promise<Buffer | null> {
+  if (!worthCompressing(buf, hasText)) return null;
+  try {
+    const out = await runPdfJob<Uint8Array | null>({ kind: 'compress', data: new Uint8Array(buf), hasText }, timeoutMs);
+    return out ? Buffer.from(out.buffer, out.byteOffset, out.byteLength) : null;
+  } catch (e) {
+    logger.warn(`No se pudo comprimir el PDF (se guarda el original): ${e instanceof Error ? e.message : e}`);
+    return null;
+  }
+}
+
+/** Lo que hace compressPdf, en el hilo actual. Solo para pdf-worker.ts y pruebas. */
+export async function compressPdfInProcess(buf: Buffer, hasText: boolean, pdfjsArg?: PdfJsLike): Promise<Buffer | null> {
+  if (!worthCompressing(buf, hasText)) return null;
   const pdfjs = (pdfjsArg ?? (await loadPdfJs())) as unknown as RenderPdfJs;
   const task = pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0 });
   try {

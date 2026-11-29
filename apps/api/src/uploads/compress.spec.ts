@@ -77,6 +77,33 @@ describe('compresión de PDF escaneados', () => {
     assert.equal(out.subarray(0, 5).toString(), '%PDF-');
   });
 
+  it('comprime en un hilo aparte: la API sigue respondiendo mientras tanto', async () => {
+    const page = noisyCanvas(2480, 3508);
+    const src = Buffer.from(buildImagePdf([{ jpeg: page.toBuffer('image/jpeg', 95), widthPx: 2480, heightPx: 3508, widthPt: 595, heightPt: 842 }]));
+    let ticks = 0;
+    const iv = setInterval(() => ticks++, 10);
+    const started = Date.now();
+    const out = await compressPdf(src, false);
+    clearInterval(iv);
+    const ms = Date.now() - started;
+    assert.ok(out);
+    // Con el hilo principal libre, el temporizador corre casi todas las veces que debía.
+    assert.ok(ticks >= Math.floor(ms / 10) * 0.5, `${ticks} ticks en ${ms} ms`);
+  });
+
+  it('si se pasa del tiempo, corta el hilo y guarda el original (null)', async () => {
+    const page = noisyCanvas(2480, 3508);
+    const src = Buffer.from(buildImagePdf([{ jpeg: page.toBuffer('image/jpeg', 95), widthPx: 2480, heightPx: 3508, widthPt: 595, heightPt: 842 }]));
+    assert.equal(await compressPdf(src, false, 5), null);
+    // Y el siguiente trabajo funciona normalmente.
+    assert.ok(await compressPdf(src, false));
+  });
+
+  it('un PDF dañado no rompe nada', async () => {
+    const junk = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(600_000, 0x41)]);
+    assert.equal(await compressPdf(junk, false), null);
+  });
+
   it('no toca un PDF con texto de tamaño normal', async () => {
     assert.equal(await compressPdf(Buffer.alloc(200_000), true), null);
   });

@@ -235,6 +235,10 @@ usa `https://IP-LOCAL` o los datos del celular.
 - **Let's Encrypt no entrega el certificado** (`docker compose logs web` muestra errores de
   *challenge*): el dominio no apunta a tu IP pública (`ping miflota.duckdns.org`), el puerto 80
   no llega al servidor, o tu proveedor usa CGNAT. Corrige y ejecuta `docker compose restart web`.
+- **Error `http_502` al entrar o al iniciar sesión**: la web no logra hablar con la API. Revisa
+  `docker compose ps` y `docker compose logs --tail=80 api`. El contenedor `vigia` reinicia la
+  API sola si queda `unhealthy` (sus avisos: `docker compose logs vigia`); a mano:
+  `docker compose restart api`.
 - **Puerto 80 o 443 ocupado** (`address already in use`): hay otro servidor web en el equipo.
   Revisa con `sudo ss -ltnp | grep -E ':80|:443'` y desactívalo (por ejemplo
   `sudo systemctl disable --now apache2` o `nginx`).
