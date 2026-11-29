@@ -101,7 +101,7 @@ export async function compressPhoto(buf: Buffer, mime: string): Promise<Compress
     if (out.length >= buf.length && orientation === 1) return null;
     return { buffer: out, mime: 'image/jpeg', ext: 'jpg' };
   } catch (e) {
-    onCompressError(`la foto (${mime})`, e);
+    logger.warn(`No se pudo comprimir la foto (${mime}), se guarda la original: ${e instanceof Error ? e.message : e}`);
     return null;
   }
 }

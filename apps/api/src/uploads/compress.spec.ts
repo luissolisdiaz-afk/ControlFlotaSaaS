@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import sharp from 'sharp';
 import { buildImagePdf } from '../expenses/simple-pdf';
-import { compressPdf, compressPhoto, jpegOrientation, PHOTO_MAX_SIDE, resetCompressorForTests } from './compress';
+import { compressPdf, compressPhoto, jpegOrientation, PHOTO_MAX_SIDE } from './compress';
 
 /** JPEG con ruido (no se comprime bien, como una foto real). */
 function noisyJpeg(w: number, h: number, quality: number): Promise<Buffer> {
