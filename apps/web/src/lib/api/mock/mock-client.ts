@@ -1021,9 +1021,11 @@ export class MockApiClient implements ApiClient {
     const g = db.gpsIntegrations.find((x) => x.id === id && x.tenantId === user.tenantId);
     if (!g) throw new ApiError('not_found', 404);
     await sleep(500);
-    if (g.status === 'CONNECTED') g.lastSyncAt = now();
+    const ok = g.status === 'CONNECTED';
+    if (ok) g.lastSyncAt = now();
     await this.persist();
-    return this.publicGps(db, g);
+    const deviceCount = ok ? 3 : 0;
+    return { ok, deviceCount, message: ok ? `${deviceCount} equipos encontrados` : (g.lastError ?? 'Sin conexión') };
   };
   disconnectGpsIntegration: ApiClient['disconnectGpsIntegration'] = async (id) => {
     const { db, user } = await this.me('ADMIN');

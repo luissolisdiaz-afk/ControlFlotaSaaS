@@ -53,6 +53,7 @@ import type {
   GpsDevice,
   GpsRules,
   GpsIntegration,
+  GpsTestResult,
   GpsProvider,
   BillingSummary,
   Invoice,
@@ -385,7 +386,7 @@ export interface ApiClient {
   /** POST /integrations/gps — la API valida las credenciales contra el proveedor antes de guardar. */
   connectGpsIntegration(input: GpsIntegrationInput): Promise<GpsIntegration>;
   /** POST /integrations/gps/:id/test */
-  testGpsIntegration(id: UUID): Promise<GpsIntegration>;
+  testGpsIntegration(id: UUID): Promise<GpsTestResult>;
   /** DELETE /integrations/gps/:id */
   disconnectGpsIntegration(id: UUID): Promise<void>;
   /** GET /integrations/gps/:id/devices */
