@@ -1,5 +1,5 @@
 /**
- * Ejecuta el trabajo con pdf.js en un hilo aparte (pdf-worker.ts) con tiempo máximo.
+ * Lee el texto de un PDF con pdf.js en un hilo aparte (pdf-worker.ts) con tiempo máximo.
  *
  * Antes se hacía en el hilo principal: un PDF pesado o mal formado podía bloquear la API
  * durante horas (se vio en la Raspberry Pi al subir una factura). Ahora:
@@ -10,12 +10,9 @@
 import { extname, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 
-export type PdfJob =
-  | { kind: 'lines'; data: Uint8Array; maxPages: number }
-  | { kind: 'compress'; data: Uint8Array; hasText: boolean }
-  | { kind: 'photo'; data: Uint8Array; mime: string };
+export type PdfJob = { kind: 'lines'; data: Uint8Array; maxPages: number };
 
-/** Memoria JS máxima del hilo (las imágenes de @napi-rs/canvas van aparte). */
+/** Memoria JS máxima del hilo. */
 const WORKER_HEAP_MB = 192;
 
 let queue: Promise<unknown> = Promise.resolve();
