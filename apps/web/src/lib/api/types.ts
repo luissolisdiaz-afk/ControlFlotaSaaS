@@ -570,6 +570,14 @@ export interface BillingSummary {
 export const GPS_PROVIDERS = ['WIALON', 'TRACCAR', 'PLASPY', 'GPSWOX'] as const;
 export type GpsProvider = (typeof GPS_PROVIDERS)[number];
 export type GpsIntegrationStatus = 'CONNECTED' | 'ERROR' | 'DISCONNECTED';
+/** Resultado de "Probar" una integración GPS (POST /integrations/gps/:id/test). */
+export interface GpsTestResult {
+  ok: boolean;
+  deviceCount: number;
+  /** Causa real si falla (DNS, TLS, credenciales, HTTP…). */
+  message: string;
+}
+
 export interface GpsIntegration {
   id: UUID;
   provider: GpsProvider;

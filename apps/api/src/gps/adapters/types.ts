@@ -107,15 +107,48 @@ export async function httpJson<T>(url: string, init: RequestInit = {}, timeoutMs
   try {
     res = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(timeoutMs), headers: { Accept: 'application/json', 'User-Agent': 'ControlFlota-GPS/1.0', ...(init.headers ?? {}) } });
   } catch (e) {
-    throw new GpsProviderError(`No se pudo conectar: ${(e as Error).message}`, 'network');
+    throw new GpsProviderError(describeFetchError(e, url), 'network');
   }
-  if (res.status === 401 || res.status === 403) throw new GpsProviderError(`Credenciales rechazadas (HTTP ${res.status})`, 'auth');
-  if (!res.ok) throw new GpsProviderError(`HTTP ${res.status}`, 'protocol');
+  if (res.status === 401 || res.status === 403) throw new GpsProviderError(`usuario o clave rechazados por el servidor (HTTP ${res.status})`, 'auth');
+  if (res.status === 404) throw new GpsProviderError(`la dirección no corresponde a la API (HTTP 404 en ${safePath(url)}); revisa la URL del servidor`, 'protocol');
+  if (!res.ok) throw new GpsProviderError(`el servidor respondió HTTP ${res.status}`, 'protocol');
   try {
     return (await res.json()) as T;
   } catch {
-    throw new GpsProviderError('Respuesta no es JSON', 'protocol');
+    throw new GpsProviderError('el servidor no respondió JSON; revisa que la URL sea la de la plataforma GPS', 'protocol');
   }
+}
+
+function safePath(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url;
+  }
+}
+
+/** Traduce el error de fetch (undici esconde la causa en `cause`) a un mensaje que diga qué pasó. */
+export function describeFetchError(e: unknown, url: string): string {
+  const err = e as Error & { cause?: { code?: string; message?: string } };
+  const host = (() => {
+    try {
+      return new URL(url).host;
+    } catch {
+      return url;
+    }
+  })();
+  if (err?.name === 'TimeoutError' || err?.name === 'AbortError') return `el servidor ${host} no respondió a tiempo`;
+  const code = err?.cause?.code ?? '';
+  const causeMsg = err?.cause?.message ?? '';
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return `no se encontró el servidor ${host} (DNS); revisa la dirección`;
+  if (code === 'ECONNREFUSED') return `el servidor ${host} rechazó la conexión (puerto cerrado)`;
+  if (code === 'ECONNRESET' || code === 'UND_ERR_SOCKET') return `el servidor ${host} cortó la conexión`;
+  if (code === 'ETIMEDOUT' || code === 'UND_ERR_CONNECT_TIMEOUT') return `el servidor ${host} no respondió a tiempo`;
+  if (code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return `no hay ruta de red hacia ${host}`;
+  if (/CERT|SSL|TLS|SELF_SIGNED/i.test(code) || /certificate|ssl|tls/i.test(causeMsg)) return `certificado HTTPS no válido en ${host} (${code || causeMsg})`;
+  if (/redirect/i.test(causeMsg) || /redirect/i.test(err?.message ?? '')) return `el servidor ${host} redirige a otra dirección; usa la URL final (por ejemplo con https://)`;
+  if (/Invalid URL|Failed to parse URL/i.test(err?.message ?? '') || code === 'ERR_INVALID_URL') return 'la URL del servidor no es válida';
+  return `no se pudo conectar con ${host}: ${code || causeMsg || err?.message || 'error de red'}`;
 }
 
 export const trimSlash = (url: string) => url.replace(/\/+$/, '');

@@ -44,6 +44,8 @@ export function IntegrationsPage() {
   const vehicles = useResource(() => api.listVehicles(), []);
   const [connecting, setConnecting] = useState<GpsProvider | null>(null);
   const [form, setForm] = useState({ baseUrl: '', username: '', secret: '' });
+  // Traccar: token de acceso (recomendado) o usuario + contraseña.
+  const [authMode, setAuthMode] = useState<'token' | 'password'>('token');
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -63,8 +65,13 @@ export function IntegrationsPage() {
     const existing = byProvider.get(provider);
     setFormError(null);
     setForm({ baseUrl: existing?.baseUrl ?? PROVIDER_FIELDS[provider].defaultUrl ?? '', username: existing?.username ?? '', secret: '' });
+    setAuthMode(existing?.username ? 'password' : 'token');
     setConnecting(provider);
   };
+
+  const allowsToken = connecting === 'TRACCAR';
+  const useUsername = !!connecting && PROVIDER_FIELDS[connecting].username && !(allowsToken && authMode === 'token');
+  const secretKey = connecting ? (allowsToken && authMode === 'token' ? 'token' : PROVIDER_FIELDS[connecting].secretKey) : 'password';
 
   const connect = async (e: FormEvent) => {
     e.preventDefault();
@@ -72,7 +79,7 @@ export function IntegrationsPage() {
     setBusy(true);
     setFormError(null);
     try {
-      const g = await api.connectGpsIntegration({ provider: connecting, baseUrl: form.baseUrl || null, username: form.username || null, secret: form.secret });
+      const g = await api.connectGpsIntegration({ provider: connecting, baseUrl: form.baseUrl || null, username: useUsername ? form.username || null : null, secret: form.secret });
       toast(t('integrations.connected', { provider: t(`integrations.provider.${connecting}.name`) }));
       setConnecting(null);
       setSelected(g.id);
@@ -87,7 +94,7 @@ export function IntegrationsPage() {
   const test = async (g: GpsIntegration) => {
     try {
       const r = await api.testGpsIntegration(g.id);
-      toast(r.status === 'CONNECTED' ? t('integrations.testOk') : t('integrations.testFail'), r.status === 'CONNECTED' ? 'ok' : 'danger');
+      toast(r.ok ? t('integrations.testOkDevices', { count: r.deviceCount }) : t('integrations.testFailReason', { reason: r.message }), r.ok ? 'ok' : 'danger');
       void integrations.reload();
     } catch (err) {
       toast(errorMessage(err), 'danger');
@@ -285,8 +292,10 @@ export function IntegrationsPage() {
           </CardHeader>
           <CardBody>
             {current.webhookUrl ? (
-              <Callout tone="info" title={t('integrations.webhookTitle')} className="mb-4">
-                <p>{t('integrations.webhookBody')}</p>
+              <details className="mb-4 rounded-lg border border-line bg-surface px-4 py-3 text-sm">
+                <summary className="cursor-pointer font-medium text-ink">{t('integrations.webhookTitle')}</summary>
+                <p className="mt-2 text-ink-muted">{t('integrations.webhookPolling')}</p>
+                <p className="mt-2">{t('integrations.webhookBody')}</p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <code className="break-all rounded bg-surface px-2 py-1 font-mono text-sm text-ink">{current.webhookUrl}</code>
                   <Button size="sm" variant="outline" onClick={() => void copy(current.webhookUrl!)}>
@@ -294,7 +303,7 @@ export function IntegrationsPage() {
                     {t('integrations.copy')}
                   </Button>
                 </div>
-              </Callout>
+              </details>
             ) : null}
             {devices.loading && !devices.data ? <Spinner /> : null}
             {devices.data ? (
@@ -442,12 +451,26 @@ export function IntegrationsPage() {
                 {(p) => <Input {...p} type="url" required inputMode="url" placeholder="https://" value={form.baseUrl} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />}
               </Field>
             ) : null}
-            {fields.username ? (
+            {allowsToken ? (
+              <fieldset className="grid gap-2">
+                <legend className="mb-1 text-sm font-medium text-ink">{t('integrations.authMode')}</legend>
+                {(['token', 'password'] as const).map((m) => (
+                  <label key={m} className="flex items-start gap-2 text-sm text-ink">
+                    <input type="radio" name="gps-auth" className="mt-1" checked={authMode === m} onChange={() => setAuthMode(m)} />
+                    <span>
+                      {t(`integrations.authModes.${m}`)}
+                      <span className="block text-ink-muted">{t(`integrations.authModes.${m}Hint`)}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            ) : null}
+            {useUsername ? (
               <Field label={t('integrations.username')} required>
                 {(p) => <Input {...p} required autoComplete="off" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />}
               </Field>
             ) : null}
-            <Field label={t(`integrations.secret.${fields.secretKey}`)} required hint={t('integrations.secretHint')}>
+            <Field label={t(`integrations.secret.${secretKey}`)} required hint={t('integrations.secretHint')}>
               {(p) => <Input {...p} type="password" required autoComplete="new-password" value={form.secret} onChange={(e) => setForm({ ...form, secret: e.target.value })} />}
             </Field>
           </form>
