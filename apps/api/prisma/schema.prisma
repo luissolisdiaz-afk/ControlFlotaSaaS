@@ -33,6 +33,7 @@ datasource db {
 
 enum UserRole {
   SUPERADMIN // Dueño de la plataforma SaaS (sin tenant)
+  STAFF // Trabajador interno de la plataforma (sin tenant): soporte, tickets, activar cuentas según sus privilegios
   ADMIN // Admin Empresa
   SUBADMIN // Supervisor / Jefe de Operaciones
   WORKER // Trabajador / Conductor
@@ -425,6 +426,9 @@ model Tenant {
   dataExport   Json?     @map("data_export") @db.JsonB
   dataPurgedAt DateTime? @map("data_purged_at") @db.Timestamptz(3)
 
+  // Demo: último aviso de "quedan N días" enviado (para avisar una sola vez por umbral).
+  trialNoticeDays Int? @map("trial_notice_days")
+
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -455,6 +459,7 @@ model Tenant {
   planRef              Plan                     @relation(fields: [plan], references: [code], onDelete: Restrict, onUpdate: Cascade)
   cancelRequestedBy    User?                    @relation("TenantCancelRequestedBy", fields: [cancelRequestedById], references: [id], onDelete: SetNull)
   apiKeys              ApiKey[]
+  supportTickets       SupportTicket[]
 
   @@index([status])
   @@index([dataPurgeAt])
@@ -484,6 +489,8 @@ model User {
   driverLicenseClass     String?   @map("driver_license_class") @db.VarChar(20)
   driverLicenseExpiresAt DateTime? @map("driver_license_expires_at") @db.Date
 
+  // SUBADMIN: permisos propios (NULL = los de la empresa). STAFF: privilegios de plataforma
+  // que le otorga el Superadmin (src/common/platform-permissions.ts).
   // Solo SUBADMIN: permisos propios (NULL = los de la empresa), vehículos y conductores que
   // maneja (NULL = todos, incluidos los que se creen después). Arreglos JSON de strings / UUIDs.
   // Los define únicamente el Admin de la empresa.
@@ -539,6 +546,9 @@ model User {
   kpiAssignments               KpiAssignment[]            @relation("KpiAssignmentSupervisor")
   kpiAssignmentsCreated        KpiAssignment[]            @relation("KpiAssignmentCreatedBy")
   kpiDashboard                 KpiDashboard?
+  ticketsCreated               SupportTicket[]            @relation("TicketCreatedBy")
+  ticketsAssigned              SupportTicket[]            @relation("TicketAssignee")
+  ticketMessages               SupportTicketMessage[]
 
   // Destino de las FK compuestas (id, tenant_id) desde tablas del tenant.
   @@unique([id, tenantId])
@@ -1660,4 +1670,79 @@ model KpiDashboard {
   @@unique([ownerId, tenantId]) // Uno por usuario
   @@index([tenantId])
   @@map("kpi_dashboards")
+}
+
+// =============================================================================
+// Soporte: tickets de clientes (cualquier rol) atendidos por el Superadmin y su staff.
+// =============================================================================
+enum TicketStatus {
+  OPEN // Recién abierto, sin respuesta
+  IN_PROGRESS // Soporte lo está atendiendo
+  WAITING_CUSTOMER // Soporte respondió y espera al cliente
+  RESOLVED
+  CLOSED
+
+  @@map("ticket_status")
+}
+
+enum TicketCategory {
+  QUESTION
+  PROBLEM
+  BILLING
+  ACCOUNT
+  SUGGESTION
+
+  @@map("ticket_category")
+}
+
+enum TicketPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+
+  @@map("ticket_priority")
+}
+
+model SupportTicket {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  number        Int            @unique @default(autoincrement()) // N.º visible: #1042
+  // NULL si lo abrió alguien de la plataforma (staff) para uso interno.
+  tenantId      String?        @map("tenant_id") @db.Uuid
+  createdById   String         @map("created_by_id") @db.Uuid
+  assignedToId  String?        @map("assigned_to_id") @db.Uuid
+  subject       String         @db.VarChar(160)
+  category      TicketCategory @default(QUESTION)
+  priority      TicketPriority @default(NORMAL)
+  status        TicketStatus   @default(OPEN)
+  lastMessageAt DateTime       @default(now()) @map("last_message_at") @db.Timestamptz(3)
+  closedAt      DateTime?      @map("closed_at") @db.Timestamptz(3)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant     Tenant?                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy  User                   @relation("TicketCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  assignedTo User?                  @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  messages   SupportTicketMessage[]
+
+  @@index([status, lastMessageAt])
+  @@index([tenantId, lastMessageAt])
+  @@index([createdById])
+  @@map("support_tickets")
+}
+
+model SupportTicketMessage {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  ticketId  String   @map("ticket_id") @db.Uuid
+  authorId  String?  @map("author_id") @db.Uuid
+  body      String
+  // Nota interna del staff: el cliente nunca la ve.
+  internal  Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author User?         @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+  @@map("support_ticket_messages")
 }

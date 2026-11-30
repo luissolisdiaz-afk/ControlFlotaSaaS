@@ -4,6 +4,7 @@ import type { User } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { ApiError } from '../common/api-error';
 import { serializeTenant, serializeUser } from '../common/serialize';
+import { platformPermissionsFor } from '../common/platform-permissions';
 import { env } from '../config/env';
 import { LegalService, type ClientMeta } from '../legal/legal.service';
 import { MailService } from '../mail/mail.service';
@@ -34,7 +35,8 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { email: email.trim().toLowerCase() }, include: { tenant: true } });
     const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
     if (!user || !ok || !user.isActive) throw new ApiError('invalid_credentials', 401);
-    if (user.tenant?.status === 'SUSPENDED') throw new ApiError('tenant_suspended', 403);
+    if (user.tenant?.status === 'SUSPENDED') throw new ApiError(user.tenant.suspendedReason === 'Demo vencida' ? 'demo_expired' : 'tenant_suspended', 403);
+    if (user.tenant?.status === 'TRIAL' && user.tenant.trialEndsAt && user.tenant.trialEndsAt <= new Date()) throw new ApiError('demo_expired', 403);
     if (user.tenant?.status === 'CANCELLED' && user.role !== 'ADMIN') throw new ApiError('tenant_cancelled', 403);
 
     await this.prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
@@ -50,6 +52,8 @@ export class AuthService {
       user: serializeUser(user),
       tenant: user.tenant ? serializeTenant(user.tenant) : null,
       pendingLegal: await this.legal.pendingFor(user.id),
+      // Privilegios de plataforma (SUPERADMIN todos; STAFF los otorgados). Vacío para usuarios de empresa.
+      platformPermissions: [...platformPermissionsFor(user.role, user.permissions)],
       // Permisos y alcance efectivos (incluye lo heredado en modo vacaciones).
       access: {
         permissions: [...access.permissions],
@@ -59,6 +63,23 @@ export class AuthService {
         coveringFor: access.coveringFor,
       },
     };
+  }
+
+  /** Teléfono (todos) y correo (solo SUPERADMIN y ADMIN, con su contraseña actual). */
+  async updateOwnAccount(actor: { userId: string; role: User['role'] }, input: { phone?: string | null; email?: string; currentPassword?: string }) {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: actor.userId } });
+    const email = input.email?.trim().toLowerCase();
+    const changingEmail = email !== undefined && email !== user.email;
+    if (changingEmail) {
+      if (actor.role !== 'SUPERADMIN' && actor.role !== 'ADMIN') throw new ApiError('email_change_not_allowed', 403, 'Solo el administrador puede cambiar el correo');
+      if (!input.currentPassword || !(await bcrypt.compare(input.currentPassword, user.passwordHash))) throw new ApiError('invalid_credentials', 401);
+      if (await this.prisma.user.findUnique({ where: { email }, select: { id: true } })) throw new ApiError('email_taken', 409);
+    }
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { phone: input.phone, ...(changingEmail ? { email } : {}) },
+    });
+    return this.sessionOf(user.id);
   }
 
   async changePassword(userId: string, current: string, next: string): Promise<void> {

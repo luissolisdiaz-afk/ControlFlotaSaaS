@@ -11,11 +11,9 @@
  * (`npm run db:seed`) sin duplicar datos. Volver a ejecutarlo restablece los datos demo
  * y la contraseña de los usuarios demo.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import bcrypt from 'bcryptjs';
 import { Prisma, PrismaClient, UserRole, VehicleDocumentType, VehicleType } from '@prisma/client';
-import { parseTemplateSchema } from '../src/checklists/template-schema';
+import { BASE_PLANS, globalTemplates } from './seed/base';
 import { SEED_IDS } from './seed/ids';
 import { seedLegal } from './seed/legal';
 
@@ -23,12 +21,6 @@ const prisma = new PrismaClient();
 
 const BCRYPT_ROUNDS = 12;
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-function loadTemplate(file: string): Prisma.InputJsonValue {
-  const raw: unknown = JSON.parse(readFileSync(join(__dirname, 'seed', 'templates', file), 'utf8'));
-  // Valida contra el esquema zod y guarda la versión normalizada (con defaults explícitos).
-  return parseTemplateSchema(raw) as unknown as Prisma.InputJsonValue;
-}
 
 /** Fecha (solo día, UTC) a `days` días de hoy. */
 function daysFromToday(days: number): Date {
@@ -52,11 +44,11 @@ function monthRange(offset: number): [Date, Date] {
 }
 
 async function seedInvoices(tx: Prisma.TransactionClient, tenantId: string, createdById: string) {
-  // Plan Profesional: 129.000 + IVA 19 % = 153.510 CLP (3 vehículos, dentro de los 20 incluidos).
+  // Plan Pro: 129.000 + IVA 19 % = 153.510 CLP (3 vehículos, dentro de los 20 incluidos).
   const subtotal = new Prisma.Decimal(129_000);
   const taxAmount = new Prisma.Decimal(24_510);
   const total = subtotal.add(taxAmount);
-  const lines = [{ description: 'Plan Profesional', quantity: 1, unitPrice: 129_000, amount: 129_000 }];
+  const lines = [{ description: 'Plan Pro', quantity: 1, unitPrice: 129_000, amount: 129_000 }];
   const [prevStart, prevEnd] = monthRange(-1);
   const [curStart, curEnd] = monthRange(0);
   const issuedPrev = new Date(prevStart.getTime() + DAY_MS);
@@ -106,8 +98,6 @@ async function main(): Promise<void> {
   const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
   const now = new Date();
 
-  const lightVehicleSchema = loadTemplate('light-vehicle.json');
-  const cargoTruckSchema = loadTemplate('cargo-truck.json');
 
   await prisma.$transaction(
     async (tx) => {
@@ -132,11 +122,7 @@ async function main(): Promise<void> {
       // ---------------------------------------------------------------------
       // 1b. Planes comerciales (precios demo en CLP, sin IVA)
       // ---------------------------------------------------------------------
-      const plans = [
-        { id: SEED_IDS.plans.standard, code: 'standard', name: 'Estándar', monthlyPrice: 49_000, pricePerVehicle: 4_500, includedVehicles: 5, maxVehicles: 10, maxUsers: 20, features: [] as string[] },
-        { id: SEED_IDS.plans.professional, code: 'professional', name: 'Profesional', monthlyPrice: 129_000, pricePerVehicle: 3_500, includedVehicles: 20, maxVehicles: 50, maxUsers: 100, features: ['powerbi', 'driver_scoring'] },
-      ];
-      for (const { id, ...plan } of plans) {
+      for (const { id, ...plan } of BASE_PLANS) {
         const data = { ...plan, currency: 'CLP', taxRate: new Prisma.Decimal('0.19'), isActive: true };
         await tx.plan.upsert({ where: { code: plan.code }, create: { id, ...data }, update: data });
       }
@@ -144,26 +130,8 @@ async function main(): Promise<void> {
       // ---------------------------------------------------------------------
       // 2. Plantillas globales predefinidas (tenant_id NULL)
       // ---------------------------------------------------------------------
-      const globalTemplates = [
-        {
-          id: SEED_IDS.templates.globalLightVehicle,
-          code: 'LIGHT_VEHICLE',
-          name: 'Vehículo Liviano',
-          description: 'Checklist pre-operacional para autos, camionetas y furgones.',
-          vehicleTypes: [VehicleType.LIGHT_VEHICLE, VehicleType.PICKUP, VehicleType.VAN],
-          schema: lightVehicleSchema,
-        },
-        {
-          id: SEED_IDS.templates.globalCargoTruck,
-          code: 'CARGO_TRUCK',
-          name: 'Camión de Carga',
-          description: 'Checklist pre-operacional para camiones rígidos y tracto-camiones con remolque.',
-          vehicleTypes: [VehicleType.CARGO_TRUCK, VehicleType.TRACTOR_TRAILER],
-          schema: cargoTruckSchema,
-        },
-      ];
-
-      for (const tpl of globalTemplates) {
+      const globals = globalTemplates();
+      for (const tpl of globals) {
         const data = {
           tenantId: null,
           code: tpl.code,
@@ -284,7 +252,7 @@ async function main(): Promise<void> {
         CARGO_TRUCK: SEED_IDS.templates.tenantCargoTruck,
       } as const;
 
-      for (const tpl of globalTemplates) {
+      for (const tpl of globals) {
         const id = tenantTemplateIds[tpl.code as keyof typeof tenantTemplateIds];
         const data = {
           tenantId: tenant.id,

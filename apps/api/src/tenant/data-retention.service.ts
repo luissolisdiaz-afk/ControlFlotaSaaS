@@ -331,6 +331,7 @@ export class DataRetentionService implements OnModuleInit, OnApplicationShutdown
         await tx.vehicleGroup.deleteMany({ where });
         await tx.checklistTemplate.deleteMany({ where }); // versiones en cascada
         await tx.gpsIntegration.deleteMany({ where });
+        await tx.supportTicket.deleteMany({ where }); // mensajes en cascada
         await tx.tenant.update({ where: { id: tenantId }, data: { cancelRequestedById: null } });
         // Usuarios: se borran, salvo los que aceptaron términos (esa prueba se guarda por ley);
         // a esos se les quitan todos los datos personales.

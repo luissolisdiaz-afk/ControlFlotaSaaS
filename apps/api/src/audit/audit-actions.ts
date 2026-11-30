@@ -28,6 +28,8 @@ export const AUDIT_ACTIONS = [
   'driving_event.driver_changed',
   'traffic_fine.created',
   'traffic_fine.updated',
+  /** El dueño de la plataforma o su staff activó/desactivó una cuenta o corrigió su correo. */
+  'platform.user_updated',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
