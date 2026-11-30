@@ -1,5 +1,6 @@
 /** Español (idioma fuente). en.ts y pt.ts deben tener exactamente las mismas claves. */
 import { expensesEs } from './expenses';
+import { rendicionEs } from './rendicion';
 import { groupsEs } from './groups';
 import { documentsEs } from './documents';
 import { reportingEs } from './reporting';
@@ -13,6 +14,7 @@ import { leavesEs } from './leaves';
 const es = {
   ...extraEs,
   ...expensesEs,
+  ...rendicionEs,
   ...groupsEs,
   ...documentsEs,
   ...vacationsEs,

@@ -273,6 +273,18 @@ export class HttpApiClient implements ApiClient {
     return this.get(`/expenses/summary${q.size ? `?${q}` : ''}`);
   };
   updateExpense: ApiClient['updateExpense'] = (id, patch) => this.patch(`/expenses/${id}`, patch);
+  approveExpense: ApiClient['approveExpense'] = (id, patch = {}) => this.request('POST', `/expenses/${id}/approve`, patch);
+  rejectExpense: ApiClient['rejectExpense'] = (id, reason) => this.request('POST', `/expenses/${id}/reject`, { reason });
+  listExpenseDrivers: ApiClient['listExpenseDrivers'] = () => this.get('/expenses/drivers');
+  setExpenseDriverAccess: ApiClient['setExpenseDriverAccess'] = (id, enabled) => this.request('PUT', `/expenses/drivers/${id}`, { enabled });
+  getErut: ApiClient['getErut'] = () => this.get('/erut');
+  uploadErut: ApiClient['uploadErut'] = (file, userIds) => {
+    const form = new FormData();
+    if (userIds?.length) form.append('userIds', userIds.join(','));
+    form.append('file', file);
+    return this.request('POST', '/erut', form);
+  };
+  deleteErut: ApiClient['deleteErut'] = (userId) => this.del(`/erut/${userId}`);
   deleteExpense: ApiClient['deleteExpense'] = (id) => this.del(`/expenses/${id}`);
   downloadExpensesZip: ApiClient['downloadExpensesZip'] = (month, uploadedById, groupId) =>
     this.request<Blob>('GET', `/expenses/export.zip?month=${month}${uploadedById ? `&uploadedById=${uploadedById}` : ''}${groupId ? `&groupId=${groupId}` : ''}`, undefined, { blob: true });

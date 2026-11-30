@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Table, Td, Th, Tr } from '@/components/ui/table';
 import { useErrorMessage } from '@/hooks/use-error-message';
-import { ApiError, type ExpenseReviewStatus, type ExpenseTotals } from '@/lib/api';
+import { api, ApiError, type ExpenseReviewStatus, type ExpenseTotals } from '@/lib/api';
 import { formatMoney, formatMonth } from '@/lib/format';
 
 /** Mensaje de error con los códigos propios de gastos primero. */
@@ -20,10 +20,24 @@ export function useMoney(currency: string) {
   return (v: number | null | undefined) => (v == null ? '—' : formatMoney(v, currency, i18n.language));
 }
 
+const STATUS_TONE = { PENDING_REVIEW: 'warn', SUBMITTED: 'info', CONFIRMED: 'ok', REJECTED: 'danger' } as const;
+
 export function ReviewBadge({ status }: { status: ExpenseReviewStatus }) {
   const { t } = useTranslation();
-  return <Badge tone={status === 'CONFIRMED' ? 'ok' : 'warn'}>{t(`expenses.statusLabel.${status}`)}</Badge>;
+  return <Badge tone={STATUS_TONE[status]}>{t(`expenses.statusLabel.${status}`)}</Badge>;
 }
+
+/** Abre el PDF o la foto en otra pestaña (en modo demo los data: URL se pasan a blob). */
+export async function openStoredFile(key: string) {
+  const url = await api.fileUrl(key);
+  if (!url) return;
+  const href = url.startsWith('data:') ? URL.createObjectURL(await (await fetch(url)).blob()) : url;
+  window.open(href, '_blank', 'noopener');
+}
+
+/** Tipos de archivo que acepta la rendición (PDF se lee solo; la foto se completa a mano). */
+export const EXPENSE_ACCEPT = 'application/pdf,.pdf,image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp';
+export const isExpenseFile = (f: File) => /\.(pdf|jpe?g|png|webp)$/i.test(f.name) || ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(f.type);
 
 /** Descarga un Blob con nombre. */
 export function saveBlob(blob: Blob, name: string) {

@@ -9,6 +9,7 @@ import { AssignmentsModule } from './assignments/assignments.controller';
 import { AuthModule } from './auth/auth.module';
 import { env } from './config/env';
 import { ExpensesModule } from './expenses/expenses.controller';
+import { ErutModule } from './erut/erut.controller';
 import { DriverScoringModule } from './driver-scoring/driver-scoring.controller';
 import { DashboardModule } from './dashboard/dashboard.controller';
 import { KpisModule } from './kpis/kpis.controller';
@@ -60,6 +61,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     DashboardModule,
     GpsModule,
     ExpensesModule,
+    ErutModule,
     SubstitutionsModule,
     RenewalsModule,
     ReportingModule,

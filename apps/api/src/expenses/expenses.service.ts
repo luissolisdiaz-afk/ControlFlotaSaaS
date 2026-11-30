@@ -1,19 +1,24 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
-import { Prisma, type ExpenseCategory, type ExpenseDocumentType } from '@prisma/client';
+import { Prisma, type ExpenseCategory, type ExpenseDocumentType, type ExpenseReviewStatus } from '@prisma/client';
 import type { Response } from 'express';
-import { ApiError, conflict, notFound, unprocessable } from '../common/api-error';
+import { AuditService } from '../audit/audit.service';
+import { ApiError, conflict, forbidden, notFound, unprocessable } from '../common/api-error';
 import { localDateKey } from '../common/geo';
 import { currencyDecimals } from '../common/money';
-import { canSeeGroup, canSeeVehicle, scopeFor, type TenantPrincipal } from '../common/principal';
+import { canSeeDriver, canSeeGroup, canSeeVehicle, scopeFor, type TenantPrincipal } from '../common/principal';
 import { expandVehicleScope } from '../supervisors/effective-scope';
 import { safeFileName, ZipWriter } from '../common/zip';
 import { PrismaService } from '../prisma/prisma.service';
 import { sniffMime } from '../uploads/file-type';
-import { compressPdf } from '../uploads/compress';
+import { compressPdf, compressPhoto } from '../uploads/compress';
 import { StorageService } from '../uploads/storage.service';
 import { normalizeRut, roundTo, type InvoiceExtraction } from './invoice-extract';
 import { extractInvoiceFromPdf } from './pdf-text';
+import { canApproveExpense, canDeleteExpense, canEditExpense, canSubmitExpense, statusOnSubmit, type ExpenseRef, type ExpenseViewer } from './expense-rules';
+
+/** Fotos de boletas que se aceptan (HEIC no: el navegador no lo muestra). */
+const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
 
 /** Suma de PDFs que entra en un ZIP mensual (las facturas pesan ~100 KB). */
 const MAX_ZIP_SOURCE_BYTES = 300 * 1024 * 1024;
@@ -27,6 +32,8 @@ const CATEGORY_ES: Record<ExpenseCategory, string> = {
 const DOCTYPE_ES: Record<ExpenseDocumentType, string> = {
   FACTURA: 'Factura', FACTURA_EXENTA: 'Factura exenta', BOLETA: 'Boleta', NOTA_CREDITO: 'Nota de crédito', OTHER: 'Documento',
 };
+
+const STATUS_ES: Record<ExpenseReviewStatus, string> = { PENDING_REVIEW: 'Borrador', SUBMITTED: 'Por aprobar', CONFIRMED: 'Aprobada', REJECTED: 'Rechazada' };
 
 export interface UploadInput {
   category: ExpenseCategory;
@@ -52,7 +59,10 @@ export interface UpdateInput {
   otherTaxesAmount?: number | null;
   totalAmount?: number | null;
   notes?: string | null;
-  /** true = la persona revisó los datos: pasa a CONFIRMED y suma al gasto del mes. */
+  /**
+   * true = quien la subió revisó los datos y la envía a aprobación (SUBMITTED). El gasto del
+   * Admin queda aprobado (CONFIRMED) al enviarlo.
+   */
   confirm?: boolean;
 }
 
@@ -64,21 +74,27 @@ export interface ListFilter {
   /** UUID del grupo, o 'none' = gastos sin grupo. */
   groupId?: string;
   uploadedById?: string;
-  status?: 'PENDING_REVIEW' | 'CONFIRMED';
+  status?: 'PENDING_REVIEW' | 'SUBMITTED' | 'CONFIRMED' | 'REJECTED';
+  /** Solo las que esta persona puede aprobar ahora. */
+  approvable?: boolean;
   limit: number;
 }
 
 const include = {
   vehicle: { select: { identifier: true } },
   group: { select: { name: true } },
-  uploadedBy: { select: { firstName: true, lastName: true } },
-  attachment: { select: { storageKey: true, sizeBytes: true } },
+  uploadedBy: { select: { firstName: true, lastName: true, role: true } },
+  reviewedBy: { select: { firstName: true, lastName: true } },
+  attachment: { select: { storageKey: true, sizeBytes: true, mimeType: true } },
 } satisfies Prisma.ExpenseInvoiceInclude;
 type Row = Prisma.ExpenseInvoiceGetPayload<{ include: typeof include }>;
 
 const num = (d: Prisma.Decimal | null) => (d == null ? null : Number(d));
 
-export function serializeExpense(e: Row) {
+const refOf = (e: Row): ExpenseRef => ({ uploadedById: e.uploadedById, uploaderRole: e.uploadedBy.role, reviewStatus: e.reviewStatus });
+
+export function serializeExpense(e: Row, viewer?: ExpenseViewer) {
+  const ref = refOf(e);
   return {
     id: e.id,
     vehicleId: e.vehicleId,
@@ -87,6 +103,7 @@ export function serializeExpense(e: Row) {
     groupName: e.group?.name ?? null,
     uploadedById: e.uploadedById,
     uploadedByName: `${e.uploadedBy.firstName} ${e.uploadedBy.lastName}`,
+    uploadedByRole: e.uploadedBy.role,
     category: e.category,
     documentType: e.documentType,
     documentNumber: e.documentNumber,
@@ -105,10 +122,18 @@ export function serializeExpense(e: Row) {
     manuallyEdited: e.manuallyEdited,
     reviewStatus: e.reviewStatus,
     reviewedAt: e.reviewedAt?.toISOString() ?? null,
+    reviewedByName: e.reviewedBy ? `${e.reviewedBy.firstName} ${e.reviewedBy.lastName}` : null,
+    submittedAt: e.submittedAt?.toISOString() ?? null,
+    rejectionReason: e.rejectionReason,
     fileKey: e.attachment.storageKey,
     fileSizeBytes: e.attachment.sizeBytes,
+    fileMimeType: e.attachment.mimeType,
     notes: e.notes,
     createdAt: e.createdAt.toISOString(),
+    // Qué puede hacer quien la está viendo (la web muestra los botones según esto).
+    can: viewer
+      ? { edit: canEditExpense(viewer, ref), submit: canSubmitExpense(viewer, ref), approve: canApproveExpense(viewer, ref), delete: canDeleteExpense(viewer, ref) }
+      : { edit: false, submit: false, approve: false, delete: false },
   };
 }
 
@@ -130,6 +155,7 @@ export class ExpensesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly audit: AuditService,
   ) {}
 
   /** Moneda, tasa de IVA, RUT propio y zona horaria de la empresa. */
@@ -143,21 +169,49 @@ export class ExpensesService {
     return { chile, currency, taxRate: chile ? 0.19 : Number(t.planRef.taxRate), decimals: currencyDecimals(currency), ownTaxId: t.taxId, timezone: t.timezone };
   }
 
-  /** El supervisor solo ve y edita las facturas que él subió; el admin, todas. */
-  private ownerFilter(user: TenantPrincipal): Prisma.ExpenseInvoiceWhereInput {
-    return user.role === 'SUBADMIN' ? { uploadedById: user.userId } : {};
+  /** El conductor solo rinde gastos si su supervisor (o el Admin) lo autorizó. */
+  async assertAccess(user: TenantPrincipal) {
+    if (user.role !== 'WORKER') return;
+    const u = await this.prisma.user.findUnique({ where: { id: user.userId }, select: { expensesEnabled: true } });
+    if (!u?.expensesEnabled) throw new ApiError('expenses_disabled', 403, 'Tu supervisor aún no te habilitó la rendición de gastos');
   }
 
-  /** Valida el vehículo y devuelve su grupo (NULL si no tiene vehículo o grupo). */
+  /**
+   * Qué rendiciones ve cada uno: el conductor, las suyas; el supervisor, las suyas y las que
+   * enviaron los conductores de su alcance; el Admin, las suyas y las enviadas por todos. Los
+   * borradores de otros no se ven (aún no se rinden).
+   */
+  private visibleWhere(user: TenantPrincipal): Prisma.ExpenseInvoiceWhereInput {
+    if (user.role === 'WORKER') return { uploadedById: user.userId };
+    const sent: Prisma.ExpenseInvoiceWhereInput = { reviewStatus: { not: 'PENDING_REVIEW' } };
+    if (user.role === 'ADMIN') return { OR: [{ uploadedById: user.userId }, sent] };
+    const drivers: Prisma.UserWhereInput = { role: 'WORKER', ...(user.driverScope ? { id: { in: [...user.driverScope] } } : {}) };
+    return { OR: [{ uploadedById: user.userId }, { ...sent, uploadedBy: drivers }] };
+  }
+
+  /** Las que esta persona puede aprobar ahora (mismas reglas que `canApproveExpense`). */
+  private approvableWhere(user: TenantPrincipal): Prisma.ExpenseInvoiceWhereInput {
+    const base: Prisma.ExpenseInvoiceWhereInput = { reviewStatus: 'SUBMITTED', uploadedById: { not: user.userId } };
+    if (user.role === 'ADMIN') return { ...base, uploadedBy: { role: { in: ['SUBADMIN', 'WORKER'] } } };
+    if (user.role === 'SUBADMIN') return { ...base, uploadedBy: { role: 'WORKER', ...(user.driverScope ? { id: { in: [...user.driverScope] } } : {}) } };
+    return { id: { in: [] } };
+  }
+
+  /** Valida el vehículo y devuelve su grupo (NULL si no tiene vehículo o grupo). El conductor, solo los que tiene asignados. */
   private async assertVehicle(user: TenantPrincipal, vehicleId: string | null | undefined): Promise<string | null> {
     if (!vehicleId) return null;
     const v = await this.prisma.vehicle.findFirst({ where: { id: vehicleId, tenantId: user.tenantId }, select: { id: true, groupId: true } });
     if (!v || !canSeeVehicle(user, v.id)) throw notFound('vehicle_not_found');
+    if (user.role === 'WORKER') {
+      const assigned = await this.prisma.vehicleAssignment.findFirst({ where: { tenantId: user.tenantId, vehicleId, driverId: user.userId, unassignedAt: null }, select: { id: true } });
+      if (!assigned) throw notFound('vehicle_not_found');
+    }
     return v.groupId;
   }
 
   private async assertGroup(user: TenantPrincipal, groupId: string | null | undefined) {
     if (!groupId) return;
+    if (user.role === 'WORKER') throw notFound('group_not_found');
     const g = await this.prisma.vehicleGroup.findFirst({ where: { id: groupId, tenantId: user.tenantId, archivedAt: null }, select: { id: true } });
     if (!g || !canSeeGroup(user, g.id)) throw notFound('group_not_found');
   }
@@ -183,8 +237,8 @@ export class ExpensesService {
     return groupId ? { groupId: groupId === 'none' ? null : groupId } : {};
   }
 
-  private async findOwned(user: TenantPrincipal, id: string): Promise<Row> {
-    const e = await this.prisma.expenseInvoice.findFirst({ where: { id, tenantId: user.tenantId, ...this.ownerFilter(user) }, include });
+  private async findVisible(user: TenantPrincipal, id: string): Promise<Row> {
+    const e = await this.prisma.expenseInvoice.findFirst({ where: { id, tenantId: user.tenantId, AND: [this.visibleWhere(user)] }, include });
     if (!e) throw notFound();
     return e;
   }
@@ -193,12 +247,25 @@ export class ExpensesService {
     return this.prisma.expenseInvoice.findFirst({ where: { tenantId, ...where, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
   }
 
+  /** Faltan datos o los montos no cuadran: no se puede enviar ni aprobar. */
+  private assertComplete(amounts: Record<AmountKey, number | null>, issueDate: unknown, decimals: number) {
+    const missing = [...AMOUNT_FIELDS.filter((f) => amounts[f] == null), ...(issueDate ? [] : ['issueDate'])];
+    if (missing.length) throw unprocessable('expense_incomplete', missing.map((m) => ({ path: [m], message: 'Requerido' })), 'Faltan datos para enviar');
+    const sum = roundTo(amounts.netAmount! + amounts.exemptAmount! + amounts.taxAmount! + amounts.otherTaxesAmount!, decimals);
+    if (sum !== amounts.totalAmount) throw unprocessable('totals_do_not_add_up', { expectedTotal: sum }, 'Neto + exento + IVA + otros impuestos no suma el total');
+  }
+
   /**
-   * Sube el PDF, lee los montos y crea la factura en PENDING_REVIEW. La persona la revisa y
-   * confirma (PATCH con confirm=true). Se rechaza el mismo archivo o la misma factura dos veces.
+   * Sube el PDF o la foto y crea la rendición en borrador (PENDING_REVIEW). Del PDF se leen los
+   * montos; la foto se completa a mano. Se rechaza el mismo archivo o la misma factura dos veces.
    */
   async upload(user: TenantPrincipal, file: { buffer: Buffer; size: number }, input: UploadInput) {
-    if (sniffMime(file.buffer)?.mime !== 'application/pdf') throw new ApiError('pdf_required', 415, 'La factura debe ser un PDF');
+    await this.assertAccess(user);
+    const mime = sniffMime(file.buffer)?.mime;
+    const isPdf = mime === 'application/pdf';
+    if (!isPdf && !(mime && IMAGE_MIMES.includes(mime))) {
+      throw new ApiError(mime === 'image/heic' ? 'heic_not_supported' : 'file_type_not_allowed', 415, 'Sube un PDF o una foto JPG o PNG');
+    }
     const vehicleGroup = await this.assertVehicle(user, input.vehicleId);
     if (!input.vehicleId) await this.assertGroup(user, input.groupId);
     const groupId = input.vehicleId ? vehicleGroup : (input.groupId ?? null);
@@ -207,22 +274,35 @@ export class ExpensesService {
     if (sameFile) throw new ApiError('duplicate_invoice', 409, 'Esta factura ya fue subida', { expenseId: sameFile.id });
 
     const ctx = await this.tenantContext(user.tenantId);
-    const ex = await extractInvoiceFromPdf(file.buffer, { taxRate: ctx.taxRate, decimals: ctx.decimals, ownTaxId: ctx.ownTaxId });
-    if (ex.supplierTaxId && ex.documentNumber) {
-      const sameDoc = await this.duplicateBy(user.tenantId, { supplierTaxId: ex.supplierTaxId, documentType: ex.documentType, documentNumber: ex.documentNumber });
-      if (sameDoc) throw new ApiError('duplicate_invoice', 409, 'Esta factura ya fue registrada', { expenseId: sameDoc.id });
+    let ex: InvoiceExtraction | null = null;
+    let body: Buffer;
+    let storedMime: string;
+    let ext: string;
+    if (isPdf) {
+      ex = await extractInvoiceFromPdf(file.buffer, { taxRate: ctx.taxRate, decimals: ctx.decimals, ownTaxId: ctx.ownTaxId });
+      if (ex.supplierTaxId && ex.documentNumber) {
+        const sameDoc = await this.duplicateBy(user.tenantId, { supplierTaxId: ex.supplierTaxId, documentType: ex.documentType, documentNumber: ex.documentNumber });
+        if (sameDoc) throw new ApiError('duplicate_invoice', 409, 'Esta factura ya fue registrada', { expenseId: sameDoc.id });
+      }
+      // Los montos ya se leyeron del original; un escaneo pesado se guarda a menor resolución.
+      body = (await compressPdf(file.buffer, !ex.warnings.includes('no_text'))) ?? file.buffer;
+      storedMime = 'application/pdf';
+      ext = 'pdf';
+    } else {
+      // Foto: se achica (lado mayor 1600 px) y se le quitan los metadatos (ubicación).
+      const small = await compressPhoto(file.buffer, mime!);
+      body = small?.buffer ?? file.buffer;
+      storedMime = small?.mime ?? mime!;
+      ext = small?.ext ?? sniffMime(file.buffer)!.ext;
     }
-
-    // Los montos ya se leyeron del original; un escaneo pesado se guarda a menor resolución.
-    const body = (await compressPdf(file.buffer, !ex.warnings.includes('no_text'))) ?? file.buffer;
-    const key = `tenants/${user.tenantId}/expense/${new Date().toISOString().slice(0, 7)}/${randomUUID()}.pdf`;
-    await this.storage.put(key, body, 'application/pdf');
-    const dec = (v: number | null) => (v == null ? null : new Prisma.Decimal(v));
+    const key = `tenants/${user.tenantId}/expense/${new Date().toISOString().slice(0, 7)}/${randomUUID()}.${ext}`;
+    await this.storage.put(key, body, storedMime);
+    const dec = (v: number | null | undefined) => (v == null ? null : new Prisma.Decimal(v));
     try {
       const created = await this.prisma.$transaction(async (tx) => {
         const att = await tx.attachment.create({
           data: {
-            tenantId: user.tenantId, kind: 'DOCUMENT', storageKey: key, mimeType: 'application/pdf', sizeBytes: body.length,
+            tenantId: user.tenantId, kind: isPdf ? 'DOCUMENT' : 'PHOTO', storageKey: key, mimeType: storedMime, sizeBytes: body.length,
             sha256: body === file.buffer ? sha256 : createHash('sha256').update(body).digest('hex'), uploadedById: user.userId,
           },
           select: { id: true },
@@ -235,32 +315,30 @@ export class ExpensesService {
             uploadedById: user.userId,
             attachmentId: att.id,
             category: input.category,
-            documentType: ex.documentType,
-            documentNumber: ex.documentNumber?.slice(0, 20) ?? null,
-            supplierName: ex.supplierName?.slice(0, 200) ?? null,
-            supplierTaxId: ex.supplierTaxId,
-            issueDate: ex.issueDate ? new Date(`${ex.issueDate}T00:00:00Z`) : null,
+            documentType: ex?.documentType ?? 'FACTURA',
+            documentNumber: ex?.documentNumber?.slice(0, 20) ?? null,
+            supplierName: ex?.supplierName?.slice(0, 200) ?? null,
+            supplierTaxId: ex?.supplierTaxId ?? null,
+            issueDate: ex?.issueDate ? new Date(`${ex.issueDate}T00:00:00Z`) : null,
             currency: ctx.currency,
             taxRate: new Prisma.Decimal(ctx.taxRate),
-            netAmount: dec(ex.netAmount),
-            exemptAmount: dec(ex.exemptAmount),
-            taxAmount: dec(ex.taxAmount),
-            otherTaxesAmount: dec(ex.otherTaxesAmount),
-            totalAmount: dec(ex.totalAmount),
-            extractionStatus: ex.status,
-            extraction: {
-              sources: ex.sources,
-              warnings: ex.warnings,
-              values: Object.fromEntries(AMOUNT_FIELDS.map((f) => [f, ex[f]])),
-            },
+            netAmount: dec(ex?.netAmount),
+            exemptAmount: dec(ex?.exemptAmount),
+            taxAmount: dec(ex?.taxAmount),
+            otherTaxesAmount: dec(ex?.otherTaxesAmount),
+            totalAmount: dec(ex?.totalAmount),
+            extractionStatus: ex?.status ?? 'MANUAL',
+            extraction: ex
+              ? { sources: ex.sources, warnings: ex.warnings, values: Object.fromEntries(AMOUNT_FIELDS.map((f) => [f, ex![f]])) }
+              : { sources: {}, warnings: [], values: {} },
             fileSha256: sha256,
             notes: input.notes,
           },
           include,
         });
       });
-      this.logger.log(`Factura de gasto ${created.id} subida (${ex.status}) por ${user.userId}`);
-      return serializeExpense(created);
+      this.logger.log(`Gasto ${created.id} subido (${created.extractionStatus}) por ${user.userId}`);
+      return serializeExpense(created, user);
     } catch (e) {
       await this.storage.remove(key).catch(() => undefined);
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw conflict('duplicate_invoice', 'Esta factura ya fue subida');
@@ -269,34 +347,41 @@ export class ExpensesService {
   }
 
   async list(user: TenantPrincipal, f: ListFilter) {
-    const where: Prisma.ExpenseInvoiceWhereInput = {
-      tenantId: user.tenantId,
-      ...this.ownerFilter(user),
-      ...this.groupWhere(f.groupId),
-      AND: [await this.supervisorWhere(user, f.supervisorId), f.vehicleId ? { vehicleId: f.vehicleId } : {}],
-      ...(f.uploadedById && user.role === 'ADMIN' ? { uploadedById: f.uploadedById } : {}),
-      ...(f.status ? { reviewStatus: f.status } : {}),
-    };
+    await this.assertAccess(user);
+    const and: Prisma.ExpenseInvoiceWhereInput[] = [
+      this.visibleWhere(user),
+      this.groupWhere(f.groupId),
+      await this.supervisorWhere(user, f.supervisorId),
+      f.vehicleId ? { vehicleId: f.vehicleId } : {},
+      f.uploadedById && user.role !== 'WORKER' ? { uploadedById: f.uploadedById } : {},
+      f.status ? { reviewStatus: f.status } : {},
+      f.approvable ? this.approvableWhere(user) : {},
+    ];
     if (f.month) {
       const range = monthRange(f.month);
-      // Las pendientes sin fecha se muestran en el mes en que se subieron.
-      where.OR = [{ issueDate: range }, { issueDate: null, createdAt: range }];
+      // Las que no tienen fecha se muestran en el mes en que se subieron.
+      and.push({ OR: [{ issueDate: range }, { issueDate: null, createdAt: range }] });
     }
     const rows = await this.prisma.expenseInvoice.findMany({
-      where,
+      where: { tenantId: user.tenantId, AND: and },
       include,
-      orderBy: [{ issueDate: { sort: 'desc', nulls: 'first' } }, { createdAt: 'desc' }],
+      orderBy: f.approvable ? [{ submittedAt: 'asc' }] : [{ issueDate: { sort: 'desc', nulls: 'first' } }, { createdAt: 'desc' }],
       take: f.limit,
     });
-    return rows.map(serializeExpense);
+    return rows.map((r) => serializeExpense(r, user));
   }
 
   async get(user: TenantPrincipal, id: string) {
-    return serializeExpense(await this.findOwned(user, id));
+    await this.assertAccess(user);
+    return serializeExpense(await this.findVisible(user, id), user);
   }
 
   async update(user: TenantPrincipal, id: string, input: UpdateInput) {
-    const current = await this.findOwned(user, id);
+    await this.assertAccess(user);
+    const current = await this.findVisible(user, id);
+    const ref = refOf(current);
+    if (!canEditExpense(user, ref)) throw new ApiError('expense_locked', 409, 'Esta rendición ya no se puede modificar');
+    if (input.confirm && !canSubmitExpense(user, ref)) throw new ApiError('expense_locked', 409, 'Solo quien la subió puede enviarla');
     const ctx = await this.tenantContext(user.tenantId);
     const vehicleGroup = input.vehicleId !== undefined ? await this.assertVehicle(user, input.vehicleId) : undefined;
     if (input.groupId !== undefined) await this.assertGroup(user, input.groupId);
@@ -331,22 +416,22 @@ export class ExpensesService {
       if (input[f] !== undefined) data[f] = amounts[f] == null ? null : new Prisma.Decimal(amounts[f]!);
     }
     const read = (current.extraction as { values?: Partial<Record<AmountKey, number | null>> }).values ?? {};
-    const edited = AMOUNT_FIELDS.some((f) => (amounts[f] ?? null) !== (read[f] ?? null));
-    data.manuallyEdited = edited;
+    data.manuallyEdited = AMOUNT_FIELDS.some((f) => (amounts[f] ?? null) !== (read[f] ?? null));
 
-    const confirming = input.confirm === true || current.reviewStatus === 'CONFIRMED';
-    if (confirming) {
-      const issueDate = input.issueDate !== undefined ? input.issueDate : current.issueDate;
-      const missing = [...AMOUNT_FIELDS.filter((f) => amounts[f] == null), ...(issueDate ? [] : ['issueDate'])];
-      if (missing.length) throw unprocessable('expense_incomplete', missing.map((m) => ({ path: [m], message: 'Requerido' })), 'Faltan datos para confirmar');
-      const sum = roundTo(amounts.netAmount! + amounts.exemptAmount! + amounts.taxAmount! + amounts.otherTaxesAmount!, ctx.decimals);
-      if (sum !== amounts.totalAmount) {
-        throw unprocessable('totals_do_not_add_up', { expectedTotal: sum }, 'Neto + exento + IVA + otros impuestos no suma el total');
-      }
-      if (current.reviewStatus !== 'CONFIRMED') {
-        data.reviewStatus = 'CONFIRMED';
+    const issueDate = input.issueDate !== undefined ? input.issueDate : current.issueDate;
+    if (input.confirm || current.reviewStatus === 'CONFIRMED') this.assertComplete(amounts, issueDate, ctx.decimals);
+    let submitted: 'SUBMITTED' | 'CONFIRMED' | null = null;
+    if (input.confirm) {
+      submitted = statusOnSubmit(user.role as 'ADMIN' | 'SUBADMIN' | 'WORKER') as 'SUBMITTED' | 'CONFIRMED';
+      data.reviewStatus = submitted;
+      data.submittedAt = new Date();
+      data.rejectionReason = null;
+      if (submitted === 'CONFIRMED') {
         data.reviewedAt = new Date();
         data.reviewedById = user.userId;
+      } else {
+        data.reviewedAt = null;
+        data.reviewedById = null;
       }
     }
 
@@ -360,21 +445,91 @@ export class ExpensesService {
     }
 
     try {
-      const updated = await this.prisma.expenseInvoice.update({ where: { id: current.id }, data, include });
-      return serializeExpense(updated);
+      const updated = await this.prisma.$transaction(async (tx) => {
+        const row = await tx.expenseInvoice.update({ where: { id: current.id }, data, include });
+        if (submitted) {
+          await this.audit.log(
+            { tenantId: user.tenantId, actorId: user.userId, action: 'expense.submitted', entityType: 'expense', entityId: row.id, data: { total: num(row.totalAmount), supplier: row.supplierName ?? '—', autoApproved: submitted === 'CONFIRMED' } },
+            tx,
+          );
+        }
+        return row;
+      });
+      return serializeExpense(updated, user);
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw conflict('duplicate_invoice', 'Esta factura ya fue registrada');
       throw e;
     }
   }
 
+  /** Aprueba una rendición enviada (con correcciones opcionales de quien aprueba). Desde aquí suma al gasto. */
+  async approve(user: TenantPrincipal, id: string, input: Omit<UpdateInput, 'confirm'>) {
+    const fields = Object.entries(input).filter(([, v]) => v !== undefined);
+    if (fields.length) await this.update(user, id, Object.fromEntries(fields));
+    const current = await this.findVisible(user, id);
+    if (!canApproveExpense(user, refOf(current))) throw forbidden('cannot_approve_expense');
+    const ctx = await this.tenantContext(user.tenantId);
+    const amounts = Object.fromEntries(AMOUNT_FIELDS.map((f) => [f, num(current[f])])) as Record<AmountKey, number | null>;
+    this.assertComplete(amounts, current.issueDate, ctx.decimals);
+    const row = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.expenseInvoice.updateMany({
+        where: { id, tenantId: user.tenantId, reviewStatus: 'SUBMITTED' },
+        data: { reviewStatus: 'CONFIRMED', reviewedAt: new Date(), reviewedById: user.userId, rejectionReason: null },
+      });
+      if (!count) throw conflict('expense_locked', 'Otra persona ya revisó esta rendición');
+      await this.audit.log({ tenantId: user.tenantId, actorId: user.userId, action: 'expense.approved', entityType: 'expense', entityId: id, data: { total: num(current.totalAmount), uploadedById: current.uploadedById } }, tx);
+      return tx.expenseInvoice.findUniqueOrThrow({ where: { id }, include });
+    });
+    return serializeExpense(row, user);
+  }
+
+  /** Rechaza una rendición enviada: vuelve a quien la subió con el motivo para que la corrija. */
+  async reject(user: TenantPrincipal, id: string, reason: string) {
+    const current = await this.findVisible(user, id);
+    if (!canApproveExpense(user, refOf(current))) throw forbidden('cannot_approve_expense');
+    const row = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.expenseInvoice.updateMany({
+        where: { id, tenantId: user.tenantId, reviewStatus: 'SUBMITTED' },
+        data: { reviewStatus: 'REJECTED', reviewedAt: new Date(), reviewedById: user.userId, rejectionReason: reason },
+      });
+      if (!count) throw conflict('expense_locked', 'Otra persona ya revisó esta rendición');
+      await this.audit.log({ tenantId: user.tenantId, actorId: user.userId, action: 'expense.rejected', entityType: 'expense', entityId: id, data: { reason, uploadedById: current.uploadedById } }, tx);
+      return tx.expenseInvoice.findUniqueOrThrow({ where: { id }, include });
+    });
+    return serializeExpense(row, user);
+  }
+
   async remove(user: TenantPrincipal, id: string) {
-    const e = await this.findOwned(user, id);
+    await this.assertAccess(user);
+    const e = await this.findVisible(user, id);
+    if (!canDeleteExpense(user, refOf(e))) throw new ApiError('expense_locked', 409, 'Una rendición aprobada solo la borra el Admin');
     await this.prisma.$transaction([
       this.prisma.expenseInvoice.delete({ where: { id: e.id } }),
       this.prisma.attachment.delete({ where: { id: e.attachmentId } }),
     ]);
     await this.storage.remove(e.attachment.storageKey).catch((err) => this.logger.warn(`No se pudo borrar ${e.attachment.storageKey}: ${err}`));
+  }
+
+  /** Conductores que este supervisor (o el Admin) puede habilitar para rendir gastos. */
+  async listDrivers(user: TenantPrincipal) {
+    const rows = await this.prisma.user.findMany({
+      where: { tenantId: user.tenantId, role: 'WORKER', isActive: true, ...(user.role === 'SUBADMIN' && user.driverScope ? { id: { in: [...user.driverScope] } } : {}) },
+      select: { id: true, firstName: true, lastName: true, expensesEnabled: true },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+    });
+    return rows.map((r) => ({ id: r.id, name: `${r.firstName} ${r.lastName}`, expensesEnabled: r.expensesEnabled }));
+  }
+
+  async setDriverAccess(user: TenantPrincipal, driverId: string, enabled: boolean) {
+    const d = await this.prisma.user.findFirst({ where: { id: driverId, tenantId: user.tenantId, role: 'WORKER' }, select: { id: true, firstName: true, lastName: true, expensesEnabled: true } });
+    if (!d || !canSeeDriver(user, d.id)) throw notFound('driver_not_found');
+    if (d.expensesEnabled !== enabled) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.user.update({ where: { id: d.id }, data: { expensesEnabled: enabled } });
+        await this.audit.log({ tenantId: user.tenantId, actorId: user.userId, action: enabled ? 'user.expenses_enabled' : 'user.expenses_disabled', entityType: 'user', entityId: d.id, data: { name: `${d.firstName} ${d.lastName}` } }, tx);
+      });
+    }
+    return { id: d.id, name: `${d.firstName} ${d.lastName}`, expensesEnabled: enabled };
   }
 
   /**
@@ -386,14 +541,19 @@ export class ExpensesService {
     const currentMonth = localDateKey(new Date(), ctx.timezone).slice(0, 7);
     const focus = opts.month ?? currentMonth;
     const firstMonth = addMonths(focus, -(opts.months - 1));
+    await this.assertAccess(user);
     const base: Prisma.ExpenseInvoiceWhereInput = {
       tenantId: user.tenantId,
-      ...this.ownerFilter(user),
-      ...(opts.uploadedById && user.role === 'ADMIN' ? { uploadedById: opts.uploadedById } : {}),
-      ...this.groupWhere(opts.groupId),
-      AND: [await this.supervisorWhere(user, opts.supervisorId), opts.vehicleId ? { vehicleId: opts.vehicleId } : {}],
+      AND: [
+        this.visibleWhere(user),
+        opts.uploadedById && user.role !== 'WORKER' ? { uploadedById: opts.uploadedById } : {},
+        this.groupWhere(opts.groupId),
+        await this.supervisorWhere(user, opts.supervisorId),
+        opts.vehicleId ? { vehicleId: opts.vehicleId } : {},
+      ],
     };
-    const [rows, pending] = await Promise.all([
+    const agg = (where: Prisma.ExpenseInvoiceWhereInput) => this.prisma.expenseInvoice.aggregate({ where: { AND: [base, where] }, _count: true, _sum: { totalAmount: true } });
+    const [rows, pending, awaiting, toApprove] = await Promise.all([
       this.prisma.expenseInvoice.findMany({
         where: { ...base, reviewStatus: 'CONFIRMED', currency: ctx.currency, issueDate: { gte: monthRange(firstMonth).gte, lt: monthRange(focus).lt } },
         select: {
@@ -403,7 +563,12 @@ export class ExpensesService {
         },
         take: 50_000,
       }),
-      this.prisma.expenseInvoice.aggregate({ where: { ...base, reviewStatus: 'PENDING_REVIEW' }, _count: true, _sum: { totalAmount: true } }),
+      // Mis borradores y las que me rechazaron: falta que yo haga algo.
+      agg({ uploadedById: user.userId, reviewStatus: { in: ['PENDING_REVIEW', 'REJECTED'] } }),
+      // Las mías enviadas, esperando aprobación.
+      agg({ uploadedById: user.userId, reviewStatus: 'SUBMITTED' }),
+      // Las que yo debo aprobar.
+      agg(this.approvableWhere(user)),
     ]);
 
     type Totals = { count: number; net: number; exempt: number; tax: number; otherTaxes: number; total: number };
@@ -460,21 +625,26 @@ export class ExpensesService {
       byVehicle: [...byVehicle].map(([vehicleId, t]) => ({ vehicleId: vehicleId || null, ...t })).sort(desc),
       // Gasto del mes por cliente final / grupo (groupId null = sin grupo o gasto general).
       byGroup: [...byGroup].map(([groupId, t]) => ({ groupId: groupId || null, ...t })).sort(desc),
-      byUploader: user.role === 'ADMIN' ? [...byUploader].map(([userId, t]) => ({ userId, ...t })).sort(desc) : [],
+      byUploader: user.role !== 'WORKER' ? [...byUploader].map(([userId, t]) => ({ userId, ...t })).sort(desc) : [],
       pendingReview: { count: pending._count, total: num(pending._sum.totalAmount) ?? 0 },
+      awaitingApproval: { count: awaiting._count, total: num(awaiting._sum.totalAmount) ?? 0 },
+      toApprove: { count: toApprove._count, total: num(toApprove._sum.totalAmount) ?? 0 },
     };
   }
 
   /** ZIP del mes con todos los PDF y un resumen CSV (para el contador o la rendición). */
   async streamMonthZip(user: TenantPrincipal, month: string, res: Response, uploadedById?: string, groupId?: string) {
+    await this.assertAccess(user);
     const range = monthRange(month);
     const rows = await this.prisma.expenseInvoice.findMany({
       where: {
         tenantId: user.tenantId,
-        ...this.ownerFilter(user),
-        ...(uploadedById && user.role === 'ADMIN' ? { uploadedById } : {}),
-        ...this.groupWhere(groupId),
-        OR: [{ issueDate: range }, { issueDate: null, createdAt: range }],
+        AND: [
+          this.visibleWhere(user),
+          uploadedById && user.role !== 'WORKER' ? { uploadedById } : {},
+          this.groupWhere(groupId),
+          { OR: [{ issueDate: range }, { issueDate: null, createdAt: range }] },
+        ],
       },
       include,
       orderBy: [{ issueDate: 'asc' }, { createdAt: 'asc' }],
@@ -493,7 +663,8 @@ export class ExpensesService {
       ];
       for (const [i, e] of rows.entries()) {
         const date = e.issueDate?.toISOString().slice(0, 10) ?? 'sin-fecha';
-        const name = `${String(i + 1).padStart(3, '0')} - ${safeFileName(`${date} - ${e.supplierName ?? 'Proveedor'} - ${DOCTYPE_ES[e.documentType]} ${e.documentNumber ?? ''}`, 120)}.pdf`;
+        const ext = e.attachment.mimeType === 'application/pdf' ? 'pdf' : e.attachment.mimeType === 'image/png' ? 'png' : e.attachment.mimeType === 'image/webp' ? 'webp' : 'jpg';
+        const name = `${String(i + 1).padStart(3, '0')} - ${safeFileName(`${date} - ${e.supplierName ?? 'Proveedor'} - ${DOCTYPE_ES[e.documentType]} ${e.documentNumber ?? ''}`, 120)}.${ext}`;
         await zip.add(name, await this.storage.read(e.attachment.storageKey), e.createdAt);
         const cell = (v: unknown) => {
           const s = v == null ? '' : String(v);
@@ -505,7 +676,7 @@ export class ExpensesService {
           [
             date, e.supplierName, e.supplierTaxId, DOCTYPE_ES[e.documentType], e.documentNumber, e.vehicle?.identifier, e.group?.name, CATEGORY_ES[e.category],
             num(e.netAmount), num(e.exemptAmount), num(e.taxAmount), num(e.otherTaxesAmount), num(e.totalAmount),
-            e.reviewStatus === 'CONFIRMED' ? 'Confirmada' : 'Por revisar', `${e.uploadedBy.firstName} ${e.uploadedBy.lastName}`, name,
+            STATUS_ES[e.reviewStatus], `${e.uploadedBy.firstName} ${e.uploadedBy.lastName}`, name,
           ].map(cell).join(';'),
         );
       }

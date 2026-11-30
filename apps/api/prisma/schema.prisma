@@ -309,13 +309,19 @@ enum ExpenseExtractionStatus {
   EXTRACTED // Neto, IVA y total leídos del PDF y cuadran
   PARTIAL // Algún monto se calculó o no cuadra: revisar
   FAILED // PDF sin texto (escaneado) o ilegible: ingresar a mano
+  MANUAL // Foto de la boleta o factura: los datos se ingresan a mano
 
   @@map("expense_extraction_status")
 }
 
+// Rendición: quien sube revisa los datos (PENDING_REVIEW) y la envía (SUBMITTED). El gasto del
+// supervisor lo aprueba el Admin; el del conductor, su supervisor (o el Admin). Solo CONFIRMED
+// suma al gasto. Rechazada (REJECTED) vuelve a quien la subió para corregir y reenviar.
 enum ExpenseReviewStatus {
   PENDING_REVIEW
+  SUBMITTED
   CONFIRMED
+  REJECTED
 
   @@map("expense_review_status")
 }
@@ -443,6 +449,7 @@ model Tenant {
   invoices             Invoice[]
   payments             Payment[]
   expenseInvoices      ExpenseInvoice[]
+  erutDocuments        ErutDocument[]
   documentRenewals     VehicleDocumentRenewal[]
   substitutions        SupervisorSubstitution[]
   leaveRequests        LeaveRequest[]
@@ -495,6 +502,9 @@ model User {
   // agreguen después. NULL = sin restricción por grupo (manda vehicle_scope).
   groupScope   Json? @map("group_scope") @db.JsonB
 
+  // Solo WORKER: su supervisor (o el Admin) lo autoriza a rendir gastos desde su app.
+  expensesEnabled Boolean @default(false) @map("expenses_enabled")
+
   isActive    Boolean   @default(true) @map("is_active")
   lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(3)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -544,6 +554,8 @@ model User {
   leaveRequestsSubmitted       LeaveRequest[]             @relation("LeaveSubmitter")
   leaveRequestsReviewed        LeaveRequest[]             @relation("LeaveReviewer")
   leaveRequestsCancelled       LeaveRequest[]             @relation("LeaveCanceller")
+  erut                         ErutDocument?              @relation("ErutOwner")
+  erutsUploaded                ErutDocument[]             @relation("ErutUploader")
 
   // Destino de las FK compuestas (id, tenant_id) desde tablas del tenant.
   @@unique([id, tenantId])
@@ -961,6 +973,7 @@ model Attachment {
   expenseInvoice ExpenseInvoice?
   renewalFile    VehicleDocumentRenewalFile?
   leaveRequest   LeaveRequest?
+  erut           ErutDocument?
 
   @@unique([id, tenantId])
   @@index([tenantId, submissionId])
@@ -1225,7 +1238,7 @@ model ExpenseInvoice {
   // vehículo pasa después a otro grupo (el historial por cliente no se reescribe).
   groupId      String? @map("group_id") @db.Uuid
   uploadedById String  @map("uploaded_by_id") @db.Uuid
-  attachmentId String  @map("attachment_id") @db.Uuid // El PDF
+  attachmentId String  @map("attachment_id") @db.Uuid // El PDF o la foto
 
   category       ExpenseCategory
   documentType   ExpenseDocumentType @default(FACTURA) @map("document_type")
@@ -1249,6 +1262,8 @@ model ExpenseInvoice {
   reviewStatus     ExpenseReviewStatus     @default(PENDING_REVIEW) @map("review_status")
   reviewedById     String?                 @map("reviewed_by_id") @db.Uuid
   reviewedAt       DateTime?               @map("reviewed_at") @db.Timestamptz(3)
+  submittedAt      DateTime?               @map("submitted_at") @db.Timestamptz(3)
+  rejectionReason  String?                 @map("rejection_reason") @db.VarChar(500)
 
   fileSha256 String   @map("file_sha256") @db.Char(64) // Evita subir dos veces el mismo PDF
   notes      String?
@@ -1271,6 +1286,7 @@ model ExpenseInvoice {
   @@index([tenantId, uploadedById, issueDate])
   @@index([vehicleId])
   @@index([tenantId, groupId, issueDate])
+  @@index([tenantId, reviewStatus])
   @@map("expense_invoices")
 }
 
@@ -1732,4 +1748,27 @@ model KpiDashboard {
   @@unique([ownerId, tenantId]) // Uno por usuario
   @@index([tenantId])
   @@map("kpi_dashboards")
+}
+
+/// e-RUT de la empresa (PDF del SII) que cada persona muestra al comprar para que le facturen a
+/// la empresa. Uno vigente por persona: subir otro reemplaza al anterior. Lo sube el Admin
+/// (de cualquiera) o el supervisor (el suyo y el de sus conductores). Se habilita en
+/// tenant.settings.erutEnabled.
+model ErutDocument {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  attachmentId String   @map("attachment_id") @db.Uuid
+  uploadedById String   @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user       User       @relation("ErutOwner", fields: [userId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  uploadedBy User       @relation("ErutUploader", fields: [uploadedById, tenantId], references: [id, tenantId], onDelete: NoAction)
+  attachment Attachment @relation(fields: [attachmentId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([userId, tenantId])
+  @@unique([attachmentId, tenantId])
+  @@index([tenantId])
+  @@map("erut_documents")
 }

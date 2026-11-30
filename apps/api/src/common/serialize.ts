@@ -12,6 +12,7 @@ import type {
 } from '@prisma/client';
 import { checklistRulesOf } from '../checklists/daily-requirement';
 import { documentRulesOf } from '../documents/prt-rules';
+import { erutEnabledOf } from '../erut/erut-settings';
 
 /**
  * Conversión de filas Prisma a la forma JSON del contrato (apps/web/src/lib/api/types.ts):
@@ -84,7 +85,7 @@ export function serializeTenant(t: Tenant, billing?: TenantBilling) {
     distanceUnit: t.distanceUnit,
     volumeUnit: t.volumeUnit,
     vehicleIdentifierLabel: t.vehicleIdentifierLabel,
-    settings: { subadminPermissions: settings.subadminPermissions ?? [], notifications: { ...DEFAULT_NOTIFICATIONS, ...((settings.notifications as object) ?? {}) }, gpsRules: gpsRulesOf(t.settings), documentRules: documentRulesOf(t.settings), checklistRules: checklistRulesOf(t.settings) },
+    settings: { subadminPermissions: settings.subadminPermissions ?? [], notifications: { ...DEFAULT_NOTIFICATIONS, ...((settings.notifications as object) ?? {}) }, gpsRules: gpsRulesOf(t.settings), documentRules: documentRulesOf(t.settings), checklistRules: checklistRulesOf(t.settings), erutEnabled: erutEnabledOf(t.settings) },
     monthlyFee: billing?.monthlyFee ?? null,
     currency: billing?.currency ?? null,
     alertWebhookUrl: t.alertWebhookUrl, // el secreto HMAC nunca se devuelve
@@ -121,6 +122,8 @@ export function serializeUser(u: User) {
     vehicleScope: (u.vehicleScope as string[] | null) ?? null,
     driverScope: (u.driverScope as string[] | null) ?? null,
     groupScope: (u.groupScope as string[] | null) ?? null,
+    /** Solo conductor: su supervisor lo habilitó para rendir gastos. */
+    expensesEnabled: u.expensesEnabled,
     isActive: u.isActive,
     lastLoginAt: iso(u.lastLoginAt),
     createdAt: u.createdAt.toISOString(),

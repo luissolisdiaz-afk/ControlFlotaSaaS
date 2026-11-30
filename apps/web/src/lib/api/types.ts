@@ -143,6 +143,8 @@ export interface TenantSettings {
   documentRules?: DocumentRules;
   /** Cuándo se pide el checklist diario (días de operación, feriados, solo con actividad). */
   checklistRules?: ChecklistRules;
+  /** Pestaña e-RUT habilitada por el Admin. */
+  erutEnabled?: boolean;
 }
 
 /** Umbrales de las alertas de telemetría. 0 desactiva cada alerta. */
@@ -249,6 +251,8 @@ export interface User {
   driverScope: UUID[] | null;
   /** Solo SUBADMIN: grupos (cliente final / zona) que maneja; ve todos sus vehículos. null = sin restricción por grupo. */
   groupScope?: UUID[] | null;
+  /** Solo conductor: su supervisor lo habilitó para rendir gastos. */
+  expensesEnabled?: boolean;
 }
 
 /** Titular al que el supervisor reemplaza hoy (modo vacaciones). */

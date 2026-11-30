@@ -33,6 +33,13 @@ export const AUDIT_ACTIONS = [
   'leave.rejected',
   'leave.cancelled',
   'leave.ended_early',
+  'expense.submitted',
+  'expense.approved',
+  'expense.rejected',
+  'user.expenses_enabled',
+  'user.expenses_disabled',
+  'erut.uploaded',
+  'erut.removed',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

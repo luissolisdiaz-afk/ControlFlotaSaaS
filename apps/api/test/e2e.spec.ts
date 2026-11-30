@@ -762,7 +762,7 @@ describe('cumplimiento', () => {
   });
 });
 
-describe('facturas de gastos del supervisor', () => {
+describe('rendición de gastos: supervisor, Admin y conductor', () => {
   let sup: string;
   let adm: string;
   let vehicleId: string;
@@ -814,8 +814,24 @@ describe('facturas de gastos del supervisor', () => {
     assert.equal(bad.body.code, 'totals_do_not_add_up');
     const ok = await api('PATCH', `/expenses/${e.id}`, { token: sup, body: { confirm: true } });
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
-    assert.equal(ok.body.reviewStatus, 'CONFIRMED');
+    // El gasto del supervisor lo aprueba el Admin: queda enviado y aún no suma.
+    assert.equal(ok.body.reviewStatus, 'SUBMITTED');
     assert.equal(ok.body.manuallyEdited, false);
+    assert.deepEqual(ok.body.can, { edit: false, submit: false, approve: false, delete: true });
+    const waiting = (await api('GET', `/expenses/summary?month=${month}`, { token: sup })).body;
+    assert.equal(waiting.monthTotals.total, before.monthTotals.total);
+    assert.ok(waiting.awaitingApproval.count >= 1);
+    assert.equal((await api('PATCH', `/expenses/${e.id}`, { token: sup, body: { notes: 'cambio' } })).body.code, 'expense_locked');
+    assert.equal((await api('POST', `/expenses/${e.id}/approve`, { token: sup, body: {} })).status, 403);
+
+    const toApprove = await api('GET', '/expenses?approvable=true', { token: adm });
+    assert.ok(toApprove.body.some((x: any) => x.id === e.id && x.can.approve), JSON.stringify(toApprove.body));
+    const approved = await api('POST', `/expenses/${e.id}/approve`, { token: adm, body: {} });
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+    assert.equal(approved.body.reviewStatus, 'CONFIRMED');
+    assert.ok(approved.body.reviewedByName);
+    // Dos aprobaciones de la misma: la segunda choca.
+    assert.equal((await api('POST', `/expenses/${e.id}/approve`, { token: adm, body: {} })).status, 403);
 
     const sum = await api('GET', `/expenses/summary?month=${month}`, { token: sup });
     const m = sum.body.monthTotals;
@@ -826,7 +842,7 @@ describe('facturas de gastos del supervisor', () => {
     assert.equal(sum.body.pendingReview.count, before.pendingReview.count - 1);
     assert.equal(sum.body.months.length, 12);
     assert.ok(sum.body.byCategory.some((c: any) => c.category === 'MAINTENANCE'));
-    assert.deepEqual(sum.body.byUploader, []); // solo el admin ve el desglose por persona
+    assert.ok(sum.body.byUploader.every((u: any) => u.userId === SEED_IDS.users.subadmin || u.userId === SEED_IDS.users.worker1 || u.userId === SEED_IDS.users.worker2));
   });
 
   it('PDF escaneado: se ingresan los montos a mano', async () => {
@@ -843,13 +859,76 @@ describe('facturas de gastos del supervisor', () => {
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
     assert.equal(ok.body.manuallyEdited, true);
     assert.equal(ok.body.supplierTaxId, '11111111-1');
-    const badRut = await api('PATCH', `/expenses/${res.body.id}`, { token: sup, body: { supplierTaxId: '11.111.111-2' } });
+
+    // El Admin la rechaza con motivo; el supervisor la corrige y la reenvía; el Admin la aprueba.
+    assert.equal((await api('POST', `/expenses/${res.body.id}/reject`, { token: adm, body: { reason: '' } })).status, 422);
+    const rejected = await api('POST', `/expenses/${res.body.id}/reject`, { token: adm, body: { reason: 'Falta la patente en la nota' } });
+    assert.equal(rejected.body.reviewStatus, 'REJECTED', JSON.stringify(rejected.body));
+    const mine = await api('GET', `/expenses/${res.body.id}`, { token: sup });
+    assert.deepEqual([mine.body.rejectionReason, mine.body.can.edit, mine.body.can.submit], ['Falta la patente en la nota', true, true]);
+    const again = await api('PATCH', `/expenses/${res.body.id}`, { token: sup, body: { notes: 'Camión KJTR-21', confirm: true } });
+    assert.deepEqual([again.body.reviewStatus, again.body.rejectionReason], ['SUBMITTED', null]);
+    assert.equal((await api('POST', `/expenses/${res.body.id}/approve`, { token: adm, body: {} })).body.reviewStatus, 'CONFIRMED');
+
+    // Aprobada: el supervisor ya no la toca; el Admin sí (y se valida el RUT).
+    assert.equal((await api('DELETE', `/expenses/${res.body.id}`, { token: sup })).body.code, 'expense_locked');
+    const badRut = await api('PATCH', `/expenses/${res.body.id}`, { token: adm, body: { supplierTaxId: '11.111.111-2' } });
     assert.equal(badRut.body.code, 'invalid_rut');
   });
 
-  it('rechaza archivos que no son PDF y a los conductores', async () => {
-    assert.equal((await send(sup, PNG, { category: 'OTHER' }, 'image/png')).status, 415);
+  it('foto de una boleta: se guarda y los datos se ingresan a mano', async () => {
+    const res = await send(sup, PNG, { category: 'FUEL' }, 'image/png');
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.deepEqual([res.body.extractionStatus, res.body.fileMimeType, res.body.totalAmount], ['MANUAL', 'image/png', null]);
+    assert.equal((await api('DELETE', `/expenses/${res.body.id}`, { token: sup })).status, 204);
+    const txt = await send(sup, Buffer.from('esto no es un archivo válido de nada'), { category: 'OTHER' }, 'text/plain');
+    assert.deepEqual([txt.status, txt.body.code], [415, 'file_type_not_allowed']);
+  });
+
+  it('el conductor rinde gastos solo si su supervisor lo habilita, y el supervisor los aprueba', async () => {
     const worker = (await login('conductor1@transportes-andinos.example')).accessToken;
+    const w1 = SEED_IDS.users.worker1;
+    try {
+      const denied = await api('GET', '/expenses', { token: worker });
+      assert.deepEqual([denied.status, denied.body.code], [403, 'expenses_disabled']);
+      assert.equal((await api('GET', '/expenses/drivers', { token: worker })).status, 403);
+
+      const drivers = await api('GET', '/expenses/drivers', { token: sup });
+      assert.ok(drivers.body.some((d: any) => d.id === w1 && d.expensesEnabled === false), JSON.stringify(drivers.body));
+      const on = await api('PUT', `/expenses/drivers/${w1}`, { token: sup, body: { enabled: true } });
+      assert.equal(on.body.expensesEnabled, true, JSON.stringify(on.body));
+      assert.equal((await api('GET', '/auth/me', { token: worker })).body.user.expensesEnabled, true);
+
+      // Un vehículo que no tiene asignado: no.
+      const others = (await api('GET', '/vehicles', { token: adm })).body.map((v: any) => v.id);
+      const assigned = new Set((await api('GET', '/assignments', { token: adm })).body.filter((a: any) => a.driverId === w1).map((a: any) => a.vehicleId));
+      const foreign = others.find((id: string) => !assigned.has(id));
+      if (foreign) assert.equal((await send(worker, PNG, { category: 'FUEL', vehicleId: foreign }, 'image/png')).status, 404);
+
+      const photo = await send(worker, Buffer.concat([PNG, Buffer.from(run)]), { category: 'FUEL' }, 'image/png');
+      assert.equal(photo.status, 201, JSON.stringify(photo.body));
+      assert.equal(photo.body.extractionStatus, 'MANUAL');
+      // El supervisor no ve el borrador del conductor.
+      assert.equal((await api('GET', `/expenses/${photo.body.id}`, { token: sup })).status, 404);
+      const sent = await api('PATCH', `/expenses/${photo.body.id}`, {
+        token: worker,
+        body: { issueDate: today, supplierName: 'Copec Ruta 5', documentType: 'BOLETA', netAmount: 25210, exemptAmount: 0, taxAmount: 4790, otherTaxesAmount: 0, totalAmount: 30000, confirm: true },
+      });
+      assert.equal(sent.body.reviewStatus, 'SUBMITTED', JSON.stringify(sent.body));
+      assert.equal((await api('POST', `/expenses/${photo.body.id}/approve`, { token: worker, body: {} })).status, 403);
+
+      const sum = (await api('GET', `/expenses/summary?month=${month}`, { token: sup })).body;
+      assert.ok(sum.toApprove.count >= 1);
+      const queue = await api('GET', '/expenses?approvable=true', { token: sup });
+      assert.ok(queue.body.some((x: any) => x.id === photo.body.id && x.uploadedByRole === 'WORKER'));
+      const ok = await api('POST', `/expenses/${photo.body.id}/approve`, { token: sup, body: { notes: 'Revisado por supervisor' } });
+      assert.equal(ok.status, 200, JSON.stringify(ok.body));
+      assert.deepEqual([ok.body.reviewStatus, ok.body.notes], ['CONFIRMED', 'Revisado por supervisor']);
+      assert.equal((await api('DELETE', `/expenses/${photo.body.id}`, { token: worker })).body.code, 'expense_locked');
+      assert.ok((await api('GET', '/expenses', { token: worker })).body.some((x: any) => x.id === photo.body.id));
+    } finally {
+      await api('PUT', `/expenses/drivers/${w1}`, { token: sup, body: { enabled: false } });
+    }
     assert.equal((await api('GET', '/expenses', { token: worker })).status, 403);
   });
 
@@ -868,6 +947,48 @@ describe('facturas de gastos del supervisor', () => {
     assert.equal(again.status, 409);
     assert.equal((await api('DELETE', `/expenses/${mine.body.id}`, { token: adm })).status, 204);
     assert.equal((await api('GET', `/expenses/${mine.body.id}`, { token: adm })).status, 404);
+  });
+
+  it('e-RUT: lo habilita el Admin, el supervisor carga el suyo y el de sus conductores, el conductor lo ve', async () => {
+    const worker = (await login('conductor1@transportes-andinos.example')).accessToken;
+    const w1 = SEED_IDS.users.worker1;
+    const sendErut = (token: string, file: Buffer | Uint8Array, userIds?: string) => {
+      const form = new FormData();
+      if (userIds) form.append('userIds', userIds);
+      form.append('file', new Blob([file], { type: 'application/pdf' }), 'erut.pdf');
+      return api('POST', '/erut', { token, form });
+    };
+    const erutPdf = buildSimplePdf([{ x: 60, y: 760, text: 'e-RUT Transportes Andinos SpA' }, { x: 60, y: 740, text: `76.123.456-7 ${run}` }]);
+    assert.equal((await api('GET', '/erut', { token: adm })).body.enabled, false);
+    assert.equal((await sendErut(adm, erutPdf)).body.code, 'erut_disabled');
+    await api('PATCH', '/tenant', { token: adm, body: { erutEnabled: true } });
+    try {
+      assert.equal((await api('GET', '/tenant', { token: adm })).body.settings.erutEnabled, true);
+      const own = await sendErut(sup, erutPdf);
+      assert.equal(own.status, 201, JSON.stringify(own.body));
+      assert.ok(own.body.mine?.fileKey);
+      assert.ok(own.body.people.every((p: any) => p.role === 'WORKER'));
+      // El supervisor no carga el del Admin; sí el de su conductor.
+      assert.equal((await sendErut(sup, erutPdf, SEED_IDS.users.admin)).status, 404);
+      const forDriver = await sendErut(sup, erutPdf, w1);
+      assert.ok(forDriver.body.people.find((p: any) => p.userId === w1)?.erut, JSON.stringify(forDriver.body));
+      assert.equal((await sendErut(sup, PNG, w1)).status, 415);
+      assert.equal((await sendErut(worker, erutPdf)).status, 403);
+
+      const mine = await api('GET', '/erut', { token: worker });
+      assert.ok(mine.body.mine?.fileKey, JSON.stringify(mine.body));
+      assert.deepEqual(mine.body.people, []);
+      const url = await api('GET', `/uploads/${encodeURIComponent(mine.body.mine.fileKey)}/url`, { token: worker });
+      assert.equal(url.status, 200, JSON.stringify(url.body));
+      // Reemplazar deja uno solo; el Admin ve a todos.
+      await sendErut(adm, erutPdf, w1);
+      const all = await api('GET', '/erut', { token: adm });
+      assert.ok(all.body.people.some((p: any) => p.role === 'SUBADMIN' && p.erut));
+      assert.equal((await api('DELETE', `/erut/${w1}`, { token: sup })).status, 204);
+      assert.equal((await api('GET', '/erut', { token: worker })).body.mine, null);
+    } finally {
+      await api('PATCH', '/tenant', { token: adm, body: { erutEnabled: false } });
+    }
   });
 
   it('descarga el mes en ZIP con los PDF y resumen.csv', async () => {
