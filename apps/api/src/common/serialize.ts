@@ -10,6 +10,7 @@ import type {
   VehicleAssignment,
   VehicleDocument,
 } from '@prisma/client';
+import { checklistRulesOf } from '../checklists/daily-requirement';
 import { documentRulesOf } from '../documents/prt-rules';
 
 /**
@@ -83,7 +84,7 @@ export function serializeTenant(t: Tenant, billing?: TenantBilling) {
     distanceUnit: t.distanceUnit,
     volumeUnit: t.volumeUnit,
     vehicleIdentifierLabel: t.vehicleIdentifierLabel,
-    settings: { subadminPermissions: settings.subadminPermissions ?? [], notifications: { ...DEFAULT_NOTIFICATIONS, ...((settings.notifications as object) ?? {}) }, gpsRules: gpsRulesOf(t.settings), documentRules: documentRulesOf(t.settings) },
+    settings: { subadminPermissions: settings.subadminPermissions ?? [], notifications: { ...DEFAULT_NOTIFICATIONS, ...((settings.notifications as object) ?? {}) }, gpsRules: gpsRulesOf(t.settings), documentRules: documentRulesOf(t.settings), checklistRules: checklistRulesOf(t.settings) },
     monthlyFee: billing?.monthlyFee ?? null,
     currency: billing?.currency ?? null,
     alertWebhookUrl: t.alertWebhookUrl, // el secreto HMAC nunca se devuelve

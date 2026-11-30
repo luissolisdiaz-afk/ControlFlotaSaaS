@@ -49,12 +49,16 @@ export function CompanyDashboardPage() {
     for (const a of alerts.data.filter((x) => x.blocksVehicle)) {
       attention.push({ key: a.id, tone: 'danger', plate: plateOf(a.vehicleId), text: t('attention.blocked', { title: a.failedItems?.[0]?.label ?? a.title }), to: '/company/alerts', action: t('attention.review') });
     }
+    // Un aviso por vehículo (basta un checklist aunque tenga varios conductores); primero los
+    // que se movieron sin checklist.
+    const drivers = (p: (typeof k.pendingToday)[number]) =>
+      new Intl.ListFormat(lng, { type: 'disjunction' }).format(p.drivers.map((d) => (d.shiftLabel ? `${d.driverName} (${d.shiftLabel})` : d.driverName)));
     for (const p of k.pendingToday) {
       attention.push({
-        key: `p-${p.vehicleId}-${p.driverId}`,
-        tone: 'warn',
+        key: `p-${p.vehicleId}`,
+        tone: p.reason === 'ACTIVITY' ? 'danger' : 'warn',
         plate: p.identifier,
-        text: p.shiftLabel ? t('attention.pendingShift', { name: p.driverName, shift: p.shiftLabel }) : t('attention.pending', { name: p.driverName }),
+        text: t(p.activity === 'TRIP' ? 'attention.pendingTrip' : p.activity === 'GPS' ? 'attention.pendingGps' : 'attention.pending', { drivers: drivers(p) }),
       });
     }
     for (const d of k.expiringDocuments.filter((x) => daysUntil(x.expiresAt) <= 15)) {
@@ -98,6 +102,17 @@ export function CompanyDashboardPage() {
               <span className="text-sm text-ink-muted">{t('attention.subtitle')}</span>
             </CardHeader>
             <CardBody>
+              {k.checklistDay && !k.checklistDay.operating ? (
+                <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-sunken px-3 py-2 text-sm">
+                  <CalendarClock aria-hidden="true" className="size-4 shrink-0" />
+                  <span className="flex-1">
+                    {t(k.checklistDay.requireWhen === 'ACTIVITY_ONLY' ? 'attention.dayActivityOnly' : k.checklistDay.reason === 'HOLIDAY' ? 'attention.dayHoliday' : 'attention.dayOff')}
+                  </span>
+                  {session.user.role === 'ADMIN' ? (
+                    <Link to="/company/settings?tab=checklist" className="font-semibold underline underline-offset-2">{t('attention.dayChange')}</Link>
+                  ) : null}
+                </p>
+              ) : null}
               {attention.length === 0 ? (
                 <p className="flex items-center gap-2 font-semibold text-ok">
                   <CheckCircle2 aria-hidden="true" className="size-5" />

@@ -191,7 +191,7 @@ async function main(): Promise<void> {
         countryCode: 'CL',
         status: 'ACTIVE' as const,
         plan: 'professional',
-        currentPeriodEndsAt: monthRange(0)[1],
+        currentPeriodEndsAt: monthRange(1)[0], // Fin del periodo = inicio del mes siguiente (el último día del mes también es del periodo)
         maxVehicles: 50,
         maxUsers: 100,
         defaultLocale: 'es' as const,

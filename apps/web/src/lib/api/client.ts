@@ -12,6 +12,7 @@
 import type { PaymentMethod } from './types';
 import type { AnswerMap } from '@/lib/checklist/types';
 import type { ExpenseFilter, ExpenseInvoice, ExpensePatch, ExpenseSummary, ExpenseUploadInput } from './expense-types';
+import type { ChecklistRules } from '@contract/daily-requirement';
 import type { DocumentRules } from '@documents/prt-rules';
 import type { ApproveRenewalInput, CreateRenewalInput, DocumentRenewal, DocumentRenewalDetail, RenewalFilter } from './renewal-types';
 import type { ApiKey, ApiKeyInput, CreatedApiKey, ReportingOverview } from './reporting-types';
@@ -122,7 +123,7 @@ export type TenantSettingsInput = Partial<
     Tenant,
     'name' | 'legalName' | 'taxId' | 'defaultLocale' | 'timezone' | 'distanceUnit' | 'volumeUnit' | 'vehicleIdentifierLabel'
   >
-> & { subadminPermissions?: SubadminPermission[]; notifications?: NotificationSettings; gpsRules?: Partial<GpsRules>; documentRules?: Partial<DocumentRules> };
+> & { subadminPermissions?: SubadminPermission[]; notifications?: NotificationSettings; gpsRules?: Partial<GpsRules>; documentRules?: Partial<DocumentRules>; checklistRules?: Partial<ChecklistRules> };
 
 export interface UserInput {
   role: Extract<UserRole, 'SUBADMIN' | 'WORKER'>;
