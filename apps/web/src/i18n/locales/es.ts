@@ -157,6 +157,7 @@ const es = {
       'templates.write': 'Editar plantillas',
       'documents.review': 'Revisar y aprobar documentos renovados',
       'drivers.scoring': 'Ver la evaluación de conductores y registrar multas',
+      'reporting.connect': 'Conectar Power BI / Excel con los datos de su alcance',
     },
     legalDoc: {
       TERMS_OF_SERVICE: 'Términos y Condiciones',
@@ -178,6 +179,8 @@ const es = {
     supervisor_not_found: 'Elige un supervisor activo.',
     kpi_already_assigned: 'Ese supervisor ya tiene este KPI para ese grupo.',
     widget_needs_kpi: 'Los bloques de barras y tendencia necesitan un KPI.',
+    widget_needs_dimension: 'Elige qué dato reparte el gráfico de torta.',
+    reporting_not_allowed: 'Tu gerente no te autorizó a conectar Power BI / Excel.',
     invalid_driver_scope: 'Alguno de los conductores elegidos ya no existe.',
     substitute_same_as_absent: 'El reemplazante debe ser otra persona.',
     substitution_invalid_dates: 'La fecha de término debe ser igual o posterior a la de inicio.',

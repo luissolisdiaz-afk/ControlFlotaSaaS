@@ -134,6 +134,7 @@ const pt: Messages = {
       'templates.write': 'Editar modelos',
       'documents.review': 'Revisar e aprovar documentos renovados',
       'drivers.scoring': 'Ver a avaliação de motoristas e registrar multas',
+      'reporting.connect': 'Conectar Power BI / Excel aos dados do seu escopo',
     },
     legalDoc: {
       TERMS_OF_SERVICE: 'Termos e Condições',
@@ -155,6 +156,8 @@ const pt: Messages = {
     supervisor_not_found: 'Escolha um supervisor ativo.',
     kpi_already_assigned: 'Esse supervisor já tem este KPI para esse grupo.',
     widget_needs_kpi: 'Blocos de barras e tendência precisam de um KPI.',
+    widget_needs_dimension: 'Escolha o que o gráfico de pizza distribui.',
+    reporting_not_allowed: 'Seu gerente não autorizou você a conectar o Power BI / Excel.',
     invalid_driver_scope: 'Algum dos motoristas escolhidos não existe mais.',
     substitute_same_as_absent: 'O substituto deve ser outra pessoa.',
     substitution_invalid_dates: 'A data de término deve ser igual ou posterior à de início.',

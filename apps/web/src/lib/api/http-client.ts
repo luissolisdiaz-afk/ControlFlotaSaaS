@@ -343,6 +343,8 @@ export class HttpApiClient implements ApiClient {
   updateKpiAssignment: ApiClient['updateKpiAssignment'] = (id, patch) => this.patch(`/kpis/assignments/${id}`, patch);
   unassignKpi: ApiClient['unassignKpi'] = (id) => this.del(`/kpis/assignments/${id}`);
   getKpiResults: ApiClient['getKpiResults'] = (filter) => this.get(`/kpis/results${this.query(filter)}`);
+  getKpiBreakdown: ApiClient['getKpiBreakdown'] = (filter) => this.get(`/kpis/breakdown${this.query(filter)}`);
+  sendSummaryTest: ApiClient['sendSummaryTest'] = (frequency) => this.post('/tenant/summary/test', { frequency });
   getKpiHistory: ApiClient['getKpiHistory'] = (id, filter) => this.get(`/kpis/assignments/${id}/history${this.query(filter)}`);
   getKpiDashboard: ApiClient['getKpiDashboard'] = () => this.get('/kpis/dashboard');
   saveKpiDashboard: ApiClient['saveKpiDashboard'] = (widgets) => this.put('/kpis/dashboard', { widgets });

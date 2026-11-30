@@ -18,11 +18,16 @@ import { useResource } from '@/hooks/use-resource';
 import { api, type KpiResult, type KpiResults, type KpiWidget, type User } from '@/lib/api';
 import { fullName } from '@/lib/format';
 
-/** Bloques del dashboard en grilla (FULL ocupa dos columnas). */
+/**
+ * Bloques del dashboard en grilla (FULL ocupa dos columnas). Sin KPI asignados igual se ven los
+ * gráficos de reparto de la flota (no dependen de los KPI).
+ */
 function WidgetGrid({ widgets, data, manager, onOpen }: { widgets: KpiWidget[]; data: KpiResults; manager: boolean; onOpen(r: KpiResult): void }) {
+  const shown = data.results.length ? widgets : widgets.filter((w) => w.type === 'BREAKDOWN');
+  if (!shown.length) return null;
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      {widgets.map((w) => (
+      {shown.map((w) => (
         <KpiWidgetCard key={w.id} widget={w} data={data} manager={manager} onOpen={onOpen} />
       ))}
     </div>
@@ -131,7 +136,7 @@ function SupervisorDashboards({ supervisors, date, onOpen }: { supervisors: User
             <Send aria-hidden="true" className="size-5" />
             {t('kpis.delivery.preview', { name })}
           </h2>
-          {results.data.results.length ? <WidgetGrid widgets={layout.data.widgets} data={results.data} manager={false} onOpen={onOpen} /> : null}
+          <WidgetGrid widgets={layout.data.widgets} data={results.data} manager={false} onOpen={onOpen} />
         </>
       ) : null}
     </div>
@@ -206,7 +211,7 @@ export function KpisPage() {
           onCancel={() => setEditing(false)}
         />
       ) : null}
-      {results.data && !empty ? <WidgetGrid widgets={widgets} data={results.data} manager={manager} onOpen={setOpen} /> : null}
+      {results.data ? <WidgetGrid widgets={widgets} data={results.data} manager={manager} onOpen={setOpen} /> : null}
     </>
   );
 
@@ -260,7 +265,7 @@ export function KpisPage() {
         <AsOf date={date} today={today} onChange={setDate} />
       </div>
       <p className="mb-4 text-ink-muted">{t('kpis.fromManager')}</p>
-      {results.data && layout.data && !empty ? <WidgetGrid widgets={layout.data.widgets} data={results.data} manager={false} onOpen={setOpen} /> : null}
+      {results.data && layout.data ? <WidgetGrid widgets={layout.data.widgets} data={results.data} manager={false} onOpen={setOpen} /> : null}
     </>
   );
   return (
@@ -269,7 +274,7 @@ export function KpisPage() {
       {errorBox}
       {loading ? <Spinner /> : null}
       {emptyState}
-      {layout.data && !empty ? (
+      {layout.data ? (
         layout.data.allowCustom ? (
           <Tabs value={tab} onValueChange={(v) => { setTab(v); setEditing(false); }}>
             <TabsList className="mb-4">

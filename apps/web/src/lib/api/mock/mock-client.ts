@@ -70,7 +70,7 @@ export class MockApiClient implements ApiClient {
     driverScope: (db, user) => this.accessOf(db, user).driverScope,
   });
   /** Claves de la API de reportes (Power BI). */
-  private readonly reporting = new MockReporting({ me: (...roles) => this.me(...roles), persist: () => this.persist() });
+  private readonly reporting = new MockReporting({ me: (...roles) => this.me(...roles), persist: () => this.persist(), permissions: (db, user) => this.permissionsOf(db, user) });
 
   /** Evaluación de conductores: eventos de manejo, multas y puntaje. */
   private readonly scoring = new MockScoring({
@@ -1609,6 +1609,8 @@ export class MockApiClient implements ApiClient {
   updateKpiAssignment: ApiClient['updateKpiAssignment'] = (id, patch) => this.kpis.updateAssignment(id, patch);
   unassignKpi: ApiClient['unassignKpi'] = (id) => this.kpis.unassign(id);
   getKpiResults: ApiClient['getKpiResults'] = (filter) => this.kpis.results(filter);
+  getKpiBreakdown: ApiClient['getKpiBreakdown'] = (filter) => this.kpis.breakdown(filter);
+  sendSummaryTest: ApiClient['sendSummaryTest'] = (frequency) => this.kpis.summaryTest(frequency);
   getKpiHistory: ApiClient['getKpiHistory'] = (id, filter) => this.kpis.history(id, filter);
   getKpiDashboard: ApiClient['getKpiDashboard'] = () => this.kpis.dashboard();
   saveKpiDashboard: ApiClient['saveKpiDashboard'] = (widgets) => this.kpis.saveDashboard(widgets);

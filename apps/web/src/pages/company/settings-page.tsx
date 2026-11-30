@@ -23,7 +23,77 @@ import { formatDate } from '@/lib/format';
 import { ReportingSettings } from './reporting-settings';
 import { ChecklistDaySettings } from '@/components/checklist/checklist-day-settings';
 
-const DEFAULT_NOTIFICATIONS: NotificationSettings = { criticalEmail: true, recipients: [], documentExpiryDays: 30, dailyDigest: false };
+const DEFAULT_NOTIFICATIONS: NotificationSettings = { criticalEmail: true, recipients: [], documentExpiryDays: 30, dailyDigest: false, summaryFrequency: 'OFF', summaryHour: 8, summaryToSupervisors: false };
+const SUMMARY_FREQUENCIES = ['OFF', 'DAILY', 'WEEKLY', 'MONTHLY'] as const;
+
+/**
+ * Resumen por correo: la empresa elige si lo recibe a diario, cada semana o cada mes, desde qué
+ * hora y si cada supervisor recibe el de su alcance. Se puede enviar uno de prueba al instante.
+ */
+function SummarySettings({ notif, onChange }: { notif: NotificationSettings; onChange(patch: Partial<NotificationSettings>): void }) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const errorMessage = useErrorMessage();
+  const [busy, setBusy] = useState(false);
+  const frequency = notif.summaryFrequency ?? (notif.dailyDigest ? 'DAILY' : 'OFF');
+  const sendTest = async () => {
+    if (frequency === 'OFF') return;
+    setBusy(true);
+    try {
+      const r = await api.sendSummaryTest(frequency);
+      toast(t('notifications.summaryTestSent', { email: r.sentTo }));
+    } catch (err) {
+      toast(errorMessage(err), 'danger');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <fieldset className="grid gap-3 rounded-lg border border-line bg-surface p-4">
+      <legend className="px-1 font-display text-lg font-semibold uppercase tracking-wider">{t('notifications.summaryTitle')}</legend>
+      <p className="text-sm text-ink-muted">{t('notifications.summaryHelp')}</p>
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label={t('notifications.summaryFrequency')} className="w-56">
+          {(p) => (
+            <Select {...p} value={frequency} onChange={(e) => onChange({ summaryFrequency: e.target.value as (typeof SUMMARY_FREQUENCIES)[number], dailyDigest: e.target.value === 'DAILY' })}>
+              {SUMMARY_FREQUENCIES.map((f) => (
+                <option key={f} value={f}>{t(`notifications.summaryFreq.${f}`)}</option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        {frequency !== 'OFF' ? (
+          <Field label={t('notifications.summaryHour')} className="w-36">
+            {(p) => (
+              <Select {...p} value={notif.summaryHour ?? 8} onChange={(e) => onChange({ summaryHour: Number(e.target.value) })}>
+                {Array.from({ length: 24 }, (_, h) => (
+                  <option key={h} value={h}>{`${String(h).padStart(2, '0')}:00`}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        ) : null}
+        {frequency !== 'OFF' ? (
+          <Button type="button" variant="outline" disabled={busy} onClick={() => void sendTest()}>
+            {busy ? t('notifications.summarySending') : t('notifications.summaryTest')}
+          </Button>
+        ) : null}
+      </div>
+      {frequency !== 'OFF' ? (
+        <>
+          <p className="text-sm text-ink-muted">{t(`notifications.summaryWhen.${frequency}`, { hour: `${String(notif.summaryHour ?? 8).padStart(2, '0')}:00` })}</p>
+          <label className="flex min-h-11 items-start gap-3">
+            <Checkbox className="mt-0.5" checked={!!notif.summaryToSupervisors} onChange={(e) => onChange({ summaryToSupervisors: e.target.checked })} />
+            <span>
+              <span className="block font-semibold">{t('notifications.summarySupervisors')}</span>
+              <span className="text-sm text-ink-muted">{t('notifications.summarySupervisorsHelp')}</span>
+            </span>
+          </label>
+        </>
+      ) : null}
+    </fieldset>
+  );
+}
 
 /** Reglas de telemetría: unidad y paso de cada campo, en el orden en que se muestran. */
 const GPS_ALERT_RULES: { key: keyof GpsRules; unit: 'min' | 'm' }[] = [
@@ -253,13 +323,7 @@ export function SettingsPage() {
                 <span className="text-sm text-ink-muted">{t('notifications.criticalHelp')}</span>
               </span>
             </label>
-            <label className="flex min-h-11 items-start gap-3">
-              <Checkbox className="mt-0.5" checked={notif.dailyDigest} onChange={(e) => setNotif({ dailyDigest: e.target.checked })} />
-              <span>
-                <span className="block font-semibold">{t('notifications.digest')}</span>
-                <span className="text-sm text-ink-muted">{t('notifications.digestHelp')}</span>
-              </span>
-            </label>
+            <SummarySettings notif={notif} onChange={setNotif} />
             <Field label={t('notifications.expiryDays')} hint={t('notifications.expiryDaysHelp')} className="max-w-xs">
               {(p) => (
                 <Select {...p} value={notif.documentExpiryDays} onChange={(e) => setNotif({ documentExpiryDays: Number(e.target.value) })}>
