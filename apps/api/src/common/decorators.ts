@@ -2,6 +2,7 @@ import { createParamDecorator, ExecutionContext, SetMetadata } from '@nestjs/com
 import type { UserRole } from '@prisma/client';
 import type { Request } from 'express';
 import { ApiError } from './api-error';
+import type { ProFeature } from './features';
 import type { PlatformPermission } from './platform-permissions';
 import type { Permission, Principal, TenantPrincipal } from './principal';
 
@@ -12,6 +13,7 @@ export const SKIP_LEGAL = 'cf:skipLegal';
 export const PLATFORM_PERMISSION = 'cf:platformPermission';
 export const ALLOW_READ_ONLY_TENANT = 'cf:allowReadOnly';
 export const ALLOW_SUSPENDED = 'cf:allowSuspended';
+export const FEATURE = 'cf:feature';
 
 /** Ruta sin autenticación (login, textos legales, baja de correos…). */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
@@ -30,6 +32,12 @@ export const RequirePermission = (permission: Permission) => SetMetadata(PERMISS
  * otorgaron. Una ruta que acepta STAFF sin este decorador lo rechaza (cerrado por defecto).
  */
 export const RequirePlatformPermission = (permission: PlatformPermission) => SetMetadata(PLATFORM_PERMISSION, permission);
+
+/**
+ * Función Pro requerida: la empresa del usuario debe tenerla (por su plan o porque el dueño se
+ * la activó). Si no, 403 `feature_not_in_plan`. No afecta a los usuarios de la plataforma.
+ */
+export const RequireFeature = (feature: ProFeature) => SetMetadata(FEATURE, feature);
 
 /**
  * La ruta funciona aunque el usuario tenga documentos legales pendientes de aceptar

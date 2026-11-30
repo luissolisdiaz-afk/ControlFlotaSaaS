@@ -1,4 +1,5 @@
 import { summaryPrefsOf } from '../summaries/summary-rules';
+import { effectiveFeatures, featureOverridesOf } from './features';
 import type {
   ChecklistSubmission,
   ChecklistTemplate,
@@ -78,7 +79,8 @@ export interface TenantBilling {
   currency: string;
 }
 
-export function serializeTenant(t: Tenant, billing?: TenantBilling) {
+/** `planFeatures`: funciones del plan, para calcular las funciones Pro efectivas de la empresa. */
+export function serializeTenant(t: Tenant, billing?: TenantBilling, planFeatures?: readonly string[]) {
   const settings = (t.settings ?? {}) as { subadminPermissions?: string[]; notifications?: unknown };
   return {
     id: t.id,
@@ -103,6 +105,10 @@ export function serializeTenant(t: Tenant, billing?: TenantBilling) {
     suspendedAt: iso(t.suspendedAt),
     suspendedReason: t.suspendedReason,
     trialEndsAt: iso(t.trialEndsAt),
+    /** Funciones Pro efectivas (plan + excepciones del dueño). */
+    features: planFeatures ? effectiveFeatures(planFeatures, t.featureOverrides) : [],
+    /** Excepciones del dueño respecto del plan. */
+    featureOverrides: featureOverridesOf(t.featureOverrides),
     currentPeriodEndsAt: iso(t.currentPeriodEndsAt),
     cancelRequestedAt: iso(t.cancelRequestedAt),
     cancelEffectiveAt: iso(t.cancelEffectiveAt),

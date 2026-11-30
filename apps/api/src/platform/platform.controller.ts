@@ -2,6 +2,8 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Que
 import { InvoiceStatus, PaymentMethod } from '@prisma/client';
 import { z } from 'zod';
 import { CurrentUser, RequirePlatformPermission, Roles } from '../common/decorators';
+import { ApiError } from '../common/api-error';
+import { PRO_FEATURES } from '../common/features';
 import type { Principal } from '../common/principal';
 import { isoDateTime, optionalText, parse, timeZone } from '../common/zod';
 import { BillingService } from './billing.service';
@@ -27,7 +29,17 @@ const tenantFields = {
   distanceUnit: z.enum(['KM', 'MI']),
   volumeUnit: z.enum(['LITERS', 'GALLONS']),
   vehicleIdentifierLabel: z.string().trim().min(1).max(40),
+  /**
+   * Funciones Pro activas para esta empresa (solo el dueño). Lo que coincide con el plan no se
+   * guarda como excepción, así que cambiar de plan sigue aplicando sus valores.
+   */
+  features: z.object({ expenses: z.boolean(), powerbi: z.boolean(), gps: z.boolean(), driver_scoring: z.boolean() }).partial().strict().optional(),
 };
+
+/** Las funciones Pro se cobran: solo el dueño (SUPERADMIN) las cambia, no el staff. */
+function assertCanSetFeatures(user: Principal, body: { features?: unknown }) {
+  if (body.features !== undefined && user.role !== 'SUPERADMIN') throw new ApiError('forbidden', 403, 'Solo el administrador de la plataforma activa funciones Pro');
+}
 
 const createTenantSchema = z
   .object({
@@ -61,7 +73,7 @@ const tenantUserPatchSchema = z
 const statusSchema = z.object({ status: z.enum(['ACTIVE', 'SUSPENDED']), reason: optionalText(300) });
 
 /** Funciones premium que el Superadmin puede incluir en un plan. */
-const PLAN_FEATURES = ['powerbi', 'driver_scoring'] as const;
+const PLAN_FEATURES = PRO_FEATURES;
 
 const planSchema = z.object({
   code: z.string().regex(/^[a-z0-9][a-z0-9_-]{1,39}$/),
@@ -74,7 +86,7 @@ const planSchema = z.object({
   taxRate: z.number().min(0).max(1).default(0.19),
   maxVehicles: z.number().int().min(1),
   maxUsers: z.number().int().min(1),
-  /** Funciones premium: "powerbi" = API de reportes para Power BI / Excel; "driver_scoring" = evaluación de conductores. */
+  /** Funciones Pro que trae el plan: expenses (rendiciones y e-RUT), powerbi, gps, driver_scoring. */
   features: z.array(z.enum(PLAN_FEATURES)).max(PLAN_FEATURES.length).optional(),
   isActive: z.boolean().optional(),
 });
@@ -142,13 +154,17 @@ export class PlatformController {
   @RequirePlatformPermission('tenants.manage')
   @Post('tenants')
   createTenant(@CurrentUser() user: Principal, @Body() body: unknown) {
-    return this.platform.createTenant(parse(createTenantSchema, body), user.userId);
+    const input = parse(createTenantSchema, body);
+    assertCanSetFeatures(user, input);
+    return this.platform.createTenant(input, user.userId);
   }
 
   @RequirePlatformPermission('tenants.manage')
   @Patch('tenants/:id')
-  updateTenant(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    return this.platform.updateTenant(id, parse(updateTenantSchema, body));
+  updateTenant(@CurrentUser() user: Principal, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const patch = parse(updateTenantSchema, body);
+    assertCanSetFeatures(user, patch);
+    return this.platform.updateTenant(id, patch);
   }
 
   @RequirePlatformPermission('tenants.manage')

@@ -63,6 +63,7 @@ import type {
   Invoice,
   InvoiceStatus,
   Plan,
+  ProFeature,
   LegalAcceptance,
   LegalAcceptanceMethod,
   LegalDocumentRef,
@@ -123,6 +124,8 @@ export interface TenantInput {
   kind?: 'DEMO' | 'PLAN';
   demoDays?: number;
   adminPhone?: string | null;
+  /** Solo el dueño: funciones Pro activas para esta empresa (lo que coincide con el plan no queda como excepción). */
+  features?: Partial<Record<ProFeature, boolean>>;
 }
 
 /** PATCH /platform/tenants/:id: los mismos campos que al crear (sin el Admin). */

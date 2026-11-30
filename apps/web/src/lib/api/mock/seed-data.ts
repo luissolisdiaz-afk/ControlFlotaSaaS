@@ -931,9 +931,9 @@ export function createSeedDb(): MockDb {
 
   // --- Planes y facturación de la plataforma ---
   const plans: Plan[] = [
-    { id: X(701), code: 'standard', name: 'Standard', currency: 'USD', monthlyPrice: 49, pricePerVehicle: 6, includedVehicles: 5, taxRate: 0.19, maxVehicles: 25, maxUsers: 40, features: [], isActive: true },
-    { id: X(702), code: 'professional', name: 'Professional', currency: 'USD', monthlyPrice: 149, pricePerVehicle: 5, includedVehicles: 20, taxRate: 0.19, maxVehicles: 100, maxUsers: 200, features: ['powerbi', 'driver_scoring'], isActive: true },
-    { id: X(703), code: 'enterprise', name: 'Enterprise', currency: 'USD', monthlyPrice: 499, pricePerVehicle: 4, includedVehicles: 100, taxRate: 0.19, maxVehicles: 500, maxUsers: 1000, features: ['powerbi', 'driver_scoring'], isActive: true },
+    { id: X(701), code: 'standard', name: 'Plan Básico', currency: 'USD', monthlyPrice: 49, pricePerVehicle: 6, includedVehicles: 5, taxRate: 0.19, maxVehicles: 25, maxUsers: 40, features: [], isActive: true },
+    { id: X(702), code: 'professional', name: 'Plan Pro', currency: 'USD', monthlyPrice: 149, pricePerVehicle: 5, includedVehicles: 20, taxRate: 0.19, maxVehicles: 100, maxUsers: 200, features: ['expenses', 'gps', 'driver_scoring', 'powerbi'], isActive: true },
+    { id: X(703), code: 'enterprise', name: 'Enterprise', currency: 'USD', monthlyPrice: 499, pricePerVehicle: 4, includedVehicles: 100, taxRate: 0.19, maxVehicles: 500, maxUsers: 1000, features: ['expenses', 'gps', 'driver_scoring', 'powerbi'], isActive: true },
   ];
   const invoices: Invoice[] = [];
   let invSeq = 1;

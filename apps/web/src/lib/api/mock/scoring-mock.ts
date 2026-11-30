@@ -21,7 +21,7 @@ import {
 import { SEED_IDS } from '@seed/ids';
 import { ApiError, type ApiClient } from '../client';
 import type { DriverScoreRow, DrivingEvent, TrafficFine } from '../scoring-types';
-import type { AuditLogEntry, EffectiveAccess, Tenant, UserRole } from '../types';
+import { effectiveFeatures, type AuditLogEntry, type EffectiveAccess, type Tenant, type UserRole } from '../types';
 import type { MockDb, MockUser } from './seed-data';
 import { DEMO_IDS } from './seed-data';
 
@@ -137,7 +137,7 @@ export class MockScoring {
   }
 
   private enabled(db: MockDb, tenant: Tenant): boolean {
-    return !!db.plans.find((p) => p.code === tenant.plan)?.features?.includes(SCORING_FEATURE);
+    return effectiveFeatures(db.plans.find((p) => p.code === tenant.plan)?.features, tenant.featureOverrides).includes(SCORING_FEATURE);
   }
 
   private rules(tenant: Tenant): DriverScoringRules {

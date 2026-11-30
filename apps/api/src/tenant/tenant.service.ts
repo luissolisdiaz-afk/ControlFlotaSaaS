@@ -59,7 +59,7 @@ export class TenantService implements OnModuleInit, OnApplicationShutdown {
     const { tenant, subtotal, currency } = await this.billing.quote(tenantId).catch(() => {
       throw notFound();
     });
-    return serializeTenant(tenant, { monthlyFee: Number(subtotal), currency });
+    return serializeTenant(tenant, { monthlyFee: Number(subtotal), currency }, tenant.planRef.features);
   }
 
   async update(tenantId: string, { subadminPermissions, notifications, gpsRules, documentRules, checklistRules, erutEnabled, ...input }: TenantSettingsInput) {

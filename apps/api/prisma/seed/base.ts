@@ -22,7 +22,7 @@ export function loadTemplate(file: string): Prisma.InputJsonValue {
 /** Planes que se ofrecen al crear un cliente (la demo usa uno de ellos durante N días). Precios en CLP sin IVA. */
 export const BASE_PLANS = [
   { id: SEED_IDS.plans.standard, code: 'standard', name: 'Plan Básico', monthlyPrice: 49_000, pricePerVehicle: 4_500, includedVehicles: 5, maxVehicles: 10, maxUsers: 20, features: [] as string[] },
-  { id: SEED_IDS.plans.professional, code: 'professional', name: 'Plan Pro', monthlyPrice: 129_000, pricePerVehicle: 3_500, includedVehicles: 20, maxVehicles: 50, maxUsers: 100, features: ['powerbi', 'driver_scoring'] },
+  { id: SEED_IDS.plans.professional, code: 'professional', name: 'Plan Pro', monthlyPrice: 129_000, pricePerVehicle: 3_500, includedVehicles: 20, maxVehicles: 50, maxUsers: 100, features: ['expenses', 'powerbi', 'gps', 'driver_scoring'] },
 ];
 
 export function globalTemplates() {

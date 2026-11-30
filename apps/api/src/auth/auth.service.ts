@@ -50,11 +50,11 @@ export class AuthService {
 
   /** Usuario, empresa y documentos legales pendientes (cuerpo de GET /auth/me). */
   async sessionOf(userId: string) {
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, include: { tenant: true } });
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, include: { tenant: { include: { planRef: { select: { features: true } } } } } });
     const access = await this.scope.resolve(user);
     return {
       user: serializeUser(user),
-      tenant: user.tenant ? serializeTenant(user.tenant) : null,
+      tenant: user.tenant ? serializeTenant(user.tenant, undefined, user.tenant.planRef.features) : null,
       pendingLegal: await this.legal.pendingFor(user.id),
       // Privilegios de plataforma (SUPERADMIN todos; STAFF los otorgados). Vacío para usuarios de empresa.
       platformPermissions: [...platformPermissionsFor(user.role, user.permissions)],

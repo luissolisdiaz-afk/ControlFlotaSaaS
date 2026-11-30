@@ -210,6 +210,10 @@ export interface Tenant {
   suspendedAt: ISODate | null;
   suspendedReason: string | null;
   trialEndsAt: ISODate | null;
+  /** Funciones Pro efectivas: las del plan más/menos las que el dueño activó o desactivó. */
+  features?: ProFeature[];
+  /** Excepciones del dueño respecto del plan. */
+  featureOverrides?: Partial<Record<ProFeature, boolean>>;
   // Cancelación (migración legal_compliance)
   currentPeriodEndsAt: ISODate | null;
   cancelRequestedAt: ISODate | null;
@@ -567,7 +571,7 @@ export interface Plan {
   taxRate: number;
   maxVehicles: number;
   maxUsers: number;
-  /** Funciones premium del plan, p. ej. "powerbi" (API de reportes). */
+  /** Funciones Pro que trae el plan (ver PRO_FEATURES). */
   features?: string[];
   isActive: boolean;
 }
@@ -683,4 +687,22 @@ export interface WorkerHome {
 export interface Page<T> {
   items: T[];
   total: number;
+}
+
+/**
+ * Funciones Pro. El plan define cuáles trae; el dueño puede activar o desactivar cada una por
+ * empresa. expenses = rendición de gastos y e-RUT; gps = integración GPS; driver_scoring =
+ * evaluación de conductores; powerbi = conexión con Power BI / Excel.
+ */
+export const PRO_FEATURES = ['expenses', 'gps', 'driver_scoring', 'powerbi'] as const;
+export type ProFeature = (typeof PRO_FEATURES)[number];
+
+/** ¿La empresa tiene la función Pro? */
+export function hasFeature(tenant: Pick<Tenant, 'features'> | null | undefined, feature: ProFeature): boolean {
+  return !!tenant?.features?.includes(feature);
+}
+
+/** Funciones efectivas a partir del plan y las excepciones (igual que la API). */
+export function effectiveFeatures(planFeatures: readonly string[] | undefined, overrides: Partial<Record<ProFeature, boolean>> | undefined): ProFeature[] {
+  return PRO_FEATURES.filter((f) => overrides?.[f] ?? (planFeatures ?? []).includes(f));
 }

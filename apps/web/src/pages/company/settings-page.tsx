@@ -17,7 +17,7 @@ import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
 import { useUnsavedChangesWarning } from '@/hooks/use-unsaved-changes';
 import { LOCALE_NAMES, SUPPORTED_LOCALES } from '@/i18n';
-import { api, DEFAULT_GPS_RULES, SUBADMIN_PERMISSIONS, type GpsRules, type NotificationSettings, type SubadminPermission, type DataExportInfo, type Tenant, type TenantSettingsInput } from '@/lib/api';
+import { api, hasFeature, DEFAULT_GPS_RULES, SUBADMIN_PERMISSIONS, type GpsRules, type NotificationSettings, type SubadminPermission, type DataExportInfo, type Tenant, type TenantSettingsInput } from '@/lib/api';
 
 import { formatDate } from '@/lib/format';
 import { ReportingSettings } from './reporting-settings';
@@ -114,6 +114,8 @@ const TIMEZONES = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedV
 export function SettingsPage() {
   const { t } = useTranslation();
   const session = useSession();
+  // Integración GPS: función Pro (plan o activada por el dueño).
+  const gpsOn = hasFeature(session.tenant, 'gps');
   const { setTenant } = useAuth();
   const toast = useToast();
   const errorMessage = useErrorMessage();
@@ -219,9 +221,9 @@ export function SettingsPage() {
           <TabsTrigger value="permissions">{t('settings.permissions')}</TabsTrigger>
           <TabsTrigger value="notifications">{t('notifications.tab')}</TabsTrigger>
           <TabsTrigger value="checklist">{t('checklistRules.tab')}</TabsTrigger>
-          <TabsTrigger value="gps">{t('gpsRules.tab')}</TabsTrigger>
+          {gpsOn ? <TabsTrigger value="gps">{t('gpsRules.tab')}</TabsTrigger> : null}
           <TabsTrigger value="documents">{t('documents.settings.tab')}</TabsTrigger>
-          <TabsTrigger value="integrations">{t('nav.integrations')}</TabsTrigger>
+          {gpsOn ? <TabsTrigger value="integrations">{t('nav.integrations')}</TabsTrigger> : null}
           <TabsTrigger value="powerbi">{t('reporting.tab')}</TabsTrigger>
           <TabsTrigger value="plan">{t('settings.plan')}</TabsTrigger>
         </TabsList>
