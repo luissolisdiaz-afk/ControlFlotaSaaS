@@ -33,6 +33,7 @@ const ExpensesPage = named(() => import('@/pages/company/expenses-page'), 'Expen
 const DriverScoringPage = named(() => import('@/pages/company/driver-scoring-page'), 'DriverScoringPage');
 const KpisPage = named(() => import('@/pages/company/kpis-page'), 'KpisPage');
 const DocumentsPage = named(() => import('@/pages/company/documents-page'), 'DocumentsPage');
+const PaymentsPage = named(() => import('@/pages/company/payments-page'), 'PaymentsPage');
 const IntegrationsPage = named(() => import('@/pages/company/integrations-page'), 'IntegrationsPage');
 const DriverHomePage = named(() => import('@/pages/driver/driver-home-page'), 'DriverHomePage');
 const DriverHistoryPage = named(() => import('@/pages/driver/driver-history-page'), 'DriverHistoryPage');
@@ -91,6 +92,7 @@ export function App() {
                   <Route path="/company/vacations" element={guard(['ADMIN'], <VacationsPage />)} />
                   <Route path="/company/integrations" element={guard(['ADMIN'], <IntegrationsPage />)} />
                   <Route path="/company/settings" element={guard(['ADMIN'], <SettingsPage />)} />
+                  <Route path="/company/billing" element={guard(['ADMIN'], <PaymentsPage />)} />
                   <Route path="/driver" element={guard(['WORKER'], <DriverHomePage />)} />
                   <Route path="/driver/history" element={guard(['WORKER'], <DriverHistoryPage />)} />
                   <Route path="/preferences" element={<PreferencesPage />} />

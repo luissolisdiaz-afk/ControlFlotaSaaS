@@ -8,6 +8,7 @@ import { kpisPt } from './kpis';
 import { extraPt } from './extra';
 import { vacationsPt } from './vacations';
 import { auditLogPt } from './audit-log';
+import { paymentsPt } from './payments';
 
 const pt: Messages = {
   ...extraPt,
@@ -19,6 +20,7 @@ const pt: Messages = {
   ...reportingPt,
   ...scoringPt,
   ...kpisPt,
+  ...paymentsPt,
   common: {
     appName: 'ControlFlota',
     save: 'Salvar',
