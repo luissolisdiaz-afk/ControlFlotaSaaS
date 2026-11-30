@@ -1700,3 +1700,18 @@ model ErutDocument {
   @@index([tenantId])
   @@map("erut_documents")
 }
+
+// Resúmenes periódicos por correo ya enviados: uno por destinatario y período, para no
+// repetirlos aunque el servidor se reinicie. El destinatario se guarda como SHA-256 del
+// correo (sin datos personales). Sin relaciones Prisma a propósito: la FK a tenants va en el SQL.
+model SummaryDelivery {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  recipientHash String   @map("recipient_hash") @db.Char(64)
+  // D:2026-11-29, W:2026-W48 o M:2026-11
+  periodKey     String   @map("period_key") @db.VarChar(20)
+  sentAt        DateTime @default(now()) @map("sent_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, recipientHash, periodKey])
+  @@map("summary_deliveries")
+}

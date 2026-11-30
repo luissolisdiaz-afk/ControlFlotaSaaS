@@ -1,4 +1,4 @@
-import { AlertTriangle, Award, Building2, CalendarClock, ClipboardCheck, ClipboardList, FileBadge, FileSearch, Gauge, IdCard, History, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Wallet, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Award, BarChart3, Building2, CalendarClock, ClipboardCheck, ClipboardList, FileBadge, FileSearch, Gauge, IdCard, History, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Wallet, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useLocation } from 'react-router';
@@ -45,6 +45,7 @@ const NAV: NavItem[] = [
   { to: '/company/erut', label: 'erut.nav', icon: IdCard, roles: ['ADMIN'] },
   { to: '/company/erut', label: 'erut.nav', icon: IdCard, roles: ['SUBADMIN'], when: erutOn },
   { to: '/company/driver-scoring', label: 'scoring.nav', icon: Award, roles: ['ADMIN', 'SUBADMIN'], permission: 'drivers.scoring' },
+  { to: '/company/power-bi', label: 'reporting.nav', icon: BarChart3, roles: ['SUBADMIN'], permission: 'reporting.connect' },
   { to: '/company/audit', label: 'nav.audit', icon: FileSearch, roles: ['ADMIN', 'SUBADMIN'], permission: 'submissions.view' },
   { to: '/company/integrations', label: 'nav.integrations', icon: Satellite, roles: ['ADMIN'] },
   { to: '/company/settings', label: 'nav.settings', icon: Settings, roles: ['ADMIN'] },

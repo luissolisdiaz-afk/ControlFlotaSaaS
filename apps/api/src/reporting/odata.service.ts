@@ -4,6 +4,36 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { ColumnDef, DatasetDef } from './datasets';
 import { DATASETS } from './datasets';
 import { encodeSkipToken, type ODataQuery } from './odata-query';
+import type { ReportScope } from './api-keys.service';
+
+const ids = (list: readonly string[]) => Prisma.sql`${[...list]}::uuid[]`;
+
+/**
+ * Filtro por alcance del supervisor dueño de la clave. NULL = conjunto no disponible para
+ * supervisores (no tiene regla de alcance).
+ */
+export function scopeSql(ds: DatasetDef, s: ReportScope): Prisma.Sql | null {
+  const v = s.vehicleIds;
+  const g = s.groupIds;
+  switch (ds.scope) {
+    case 'VEHICLE':
+      return v ? Prisma.sql`t.id = ANY(${ids(v)})` : Prisma.sql`TRUE`;
+    case 'VEHICLE_ID':
+      return v ? Prisma.sql`t.vehicle_id = ANY(${ids(v)})` : Prisma.sql`TRUE`;
+    case 'GROUP':
+      if (!v) return Prisma.sql`TRUE`;
+      return Prisma.sql`(t.id = ANY(${ids(g ?? [])}) OR t.id IN (SELECT gv.group_id FROM vehicles gv WHERE gv.id = ANY(${ids(v)})))`;
+    case 'PERSON':
+      return s.driverIds
+        ? Prisma.sql`(t.id = ${s.userId}::uuid OR (t.role = 'WORKER' AND t.id = ANY(${ids(s.driverIds)})))`
+        : Prisma.sql`(t.id = ${s.userId}::uuid OR t.role = 'WORKER')`;
+    case 'EXPENSE':
+      if (!v) return Prisma.sql`TRUE`;
+      return Prisma.sql`(t.vehicle_id = ANY(${ids(v)}) OR (t.vehicle_id IS NULL AND t.group_id = ANY(${ids(g ?? [])})) OR t.uploaded_by_id = ${s.userId}::uuid)`;
+    default:
+      return null;
+  }
+}
 
 export const ODATA_NAMESPACE = 'ControlFlota';
 
@@ -76,15 +106,16 @@ export class ODataService {
     return DATASETS;
   }
 
-  private where(ds: DatasetDef, tenantId: string, q: ODataQuery): Prisma.Sql {
+  private where(ds: DatasetDef, tenantId: string, q: ODataQuery, scope: ReportScope | null): Prisma.Sql {
     const parts: Prisma.Sql[] = [Prisma.sql`t.tenant_id = ${tenantId}::uuid`];
+    if (scope) parts.push(scopeSql(ds, scope) ?? Prisma.sql`FALSE`);
     if (ds.where) parts.push(Prisma.raw(ds.where));
     if (q.filter) parts.push(q.filter);
     return Prisma.join(parts, ' AND ');
   }
 
-  async count(ds: DatasetDef, tenantId: string, q: ODataQuery): Promise<number> {
-    const [{ n }] = await this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*)::bigint AS n FROM ${Prisma.raw(ds.from)} WHERE ${this.where(ds, tenantId, q)}`;
+  async count(ds: DatasetDef, tenantId: string, q: ODataQuery, scope: ReportScope | null = null): Promise<number> {
+    const [{ n }] = await this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*)::bigint AS n FROM ${Prisma.raw(ds.from)} WHERE ${this.where(ds, tenantId, q, scope)}`;
     return Number(n);
   }
 
@@ -92,7 +123,7 @@ export class ODataService {
    * Una página de resultados. Sin $orderby se pagina por Id (keyset: rápido aunque la tabla
    * tenga millones de filas); con $orderby, por desplazamiento.
    */
-  async page(ds: DatasetDef, tenantId: string, q: ODataQuery): Promise<{ rows: Record<string, unknown>[]; next: string | null }> {
+  async page(ds: DatasetDef, tenantId: string, q: ODataQuery, scope: ReportScope | null = null): Promise<{ rows: Record<string, unknown>[]; next: string | null }> {
     const remaining = q.skipToken?.r ?? q.top;
     const limit = Math.min(q.pageSize, remaining ?? Number.POSITIVE_INFINITY);
     if (limit <= 0) return { rows: [], next: null };
@@ -103,7 +134,7 @@ export class ODataService {
     const selectSql = Prisma.raw(cols.map((c) => `${c.sql} AS "${c.name}"`).join(', '));
 
     const keyset = q.orderBy.length === 0;
-    let where = this.where(ds, tenantId, q);
+    let where = this.where(ds, tenantId, q, scope);
     let offset = 0;
     if (keyset) {
       if (q.skipToken && 'k' in q.skipToken) where = Prisma.sql`${where} AND t.id > ${q.skipToken.k}::uuid`;

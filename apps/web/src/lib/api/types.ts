@@ -81,6 +81,8 @@ export const SUBADMIN_PERMISSIONS = [
   'documents.review',
   /** Ver la evaluación de conductores de su alcance, registrar multas y descartar eventos. */
   'drivers.scoring',
+  /** Conectar Power BI o Excel con los datos de su alcance (plan con Power BI). */
+  'reporting.connect',
 ] as const;
 export type SubadminPermission = (typeof SUBADMIN_PERMISSIONS)[number];
 
@@ -91,8 +93,14 @@ export interface NotificationSettings {
   recipients: string[];
   /** Avisar con esta anticipación los vencimientos de documentos y licencias. */
   documentExpiryDays: number;
-  /** Resumen diario por correo a las 07:00 hora de la empresa. */
+  /** Obsoleto: lo reemplaza summaryFrequency (se mantiene por compatibilidad). */
   dailyDigest: boolean;
+  /** Resumen por correo: nunca, diario (de ayer), semanal (lunes) o mensual (día 1). */
+  summaryFrequency?: 'OFF' | 'DAILY' | 'WEEKLY' | 'MONTHLY';
+  /** Hora local (0-23) desde la que se envía el resumen. */
+  summaryHour?: number;
+  /** Cada supervisor recibe además el resumen de su propio alcance. */
+  summaryToSupervisors?: boolean;
   /** Enviar por WhatsApp las alertas críticas (CRITICAL o que bloquean el vehículo). */
   whatsappCritical?: boolean;
   /** Números que reciben esas alertas, formato +56912345678 (máximo 10). */

@@ -9,6 +9,10 @@ import { expandVehicleScope } from '../supervisors/effective-scope';
 import { scopeFor } from '../common/principal';
 import {
   addDays,
+  BREAKDOWN_INFO,
+  topSlices,
+  type BreakdownDimension,
+  type BreakdownSlice,
   complianceScore,
   computeKpi,
   DEFAULT_WORK_DAYS,
@@ -48,7 +52,7 @@ export interface AssignmentInput {
 }
 
 /** Alcance de un supervisor para medir sus KPI (NULL = toda la empresa). */
-interface KpiScope {
+export interface KpiScope {
   supervisorId: string;
   vehicleIds: string[] | null;
   groupIds: string[] | null;
@@ -57,7 +61,7 @@ interface KpiScope {
   groupId: string | null;
 }
 
-interface TenantCtx {
+export interface TenantCtx {
   timeZone: string;
   currency: string;
 }
@@ -117,7 +121,7 @@ export class KpisService {
     private readonly audit: AuditService,
   ) {}
 
-  private async tenantCtx(tenantId: string): Promise<TenantCtx> {
+  async tenantCtx(tenantId: string): Promise<TenantCtx> {
     const t = await this.prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { timezone: true, countryCode: true, planRef: { select: { currency: true } } } });
     return { timeZone: t.timezone, currency: t.countryCode === 'CL' ? 'CLP' : t.planRef.currency };
   }
@@ -602,6 +606,114 @@ export class KpisService {
     return expected === 0 ? null : (met / expected) * 100;
   }
 
+  // --- Reparto (gráficos de torta / dona) ----------------------------------------------------
+
+  /** Alcance para un reparto: supervisor = el suyo; admin = toda la empresa o la zona del supervisor elegido. */
+  async scopeForPrincipal(p: Pick<TenantPrincipal, 'tenantId' | 'userId' | 'role'>, supervisorId?: string): Promise<KpiScope> {
+    const whole: KpiScope = { supervisorId: p.userId, vehicleIds: null, groupIds: null, driverIds: null, groupId: null };
+    const target = p.role === 'SUBADMIN' ? p.userId : supervisorId;
+    if (!target) return whole;
+    if (p.role !== 'SUBADMIN') await this.assertSupervisor(p.tenantId, target);
+    const own = (await this.scopes(p.tenantId, [target])).get(target);
+    return own ? { supervisorId: target, ...own, groupId: null } : { ...whole, supervisorId: target, vehicleIds: [] };
+  }
+
+  async breakdown(p: TenantPrincipal, opts: { dimension: BreakdownDimension; period: KpiPeriod; date?: string; supervisorId?: string }) {
+    const ctx = await this.tenantCtx(p.tenantId);
+    const today = localDateKey(new Date(), ctx.timeZone);
+    const period = periodContaining(opts.period, opts.date ?? today);
+    const scope = await this.scopeForPrincipal(p, opts.supervisorId);
+    return this.breakdownFor(p.tenantId, ctx, opts.dimension, scope, period, today);
+  }
+
+  /** Reparto ya calculado para un alcance y período (lo usa también el resumen por correo). */
+  async breakdownFor(tenantId: string, ctx: TenantCtx, dimension: BreakdownDimension, scope: KpiScope, period: KpiPeriodRange, today: string) {
+    const info = BREAKDOWN_INFO[dimension];
+    const range = this.instantRange(period, ctx.timeZone);
+    const all = period.from > today && !info.snapshot ? [] : await this.rawSlices(tenantId, ctx, dimension, scope, period, range);
+    const total = Math.round(all.reduce((n, s) => n + Math.max(0, s.value), 0) * 100) / 100;
+    return {
+      dimension,
+      unit: info.unit,
+      currency: ctx.currency,
+      snapshot: info.snapshot,
+      period: { ...period, current: period.from <= today && today <= period.to },
+      total,
+      slices: topSlices(all),
+    };
+  }
+
+  /** Cifras sueltas para el resumen por correo: rutas, km, alertas críticas abiertas y documentos por vencer. */
+  async summaryNumbers(tenantId: string, ctx: TenantCtx, scope: KpiScope, period: KpiPeriodRange, today: string) {
+    const range = this.instantRange(period, ctx.timeZone);
+    const vehicleId = this.vehicleIn(scope);
+    const horizon = new Date(`${addDays(today, 30)}T00:00:00Z`);
+    const [tripsCompleted, kmDriven, criticalAlertsOpen, expiringDocuments] = await Promise.all([
+      this.prisma.trip.count({ where: { tenantId, vehicleId, status: 'COMPLETED', endedAt: { gte: range.from, lt: range.to } } }),
+      this.kmDriven(tenantId, scope, range),
+      this.prisma.maintenanceAlert.count({ where: { tenantId, vehicleId, status: { notIn: [...CLOSED_ALERTS] }, OR: [{ severity: 'CRITICAL' }, { blocksVehicle: true }] } }),
+      this.prisma.vehicleDocument.count({ where: { tenantId, expiresAt: { lte: horizon }, vehicle: this.vehicleWhere(tenantId, scope) } }),
+    ]);
+    return { tripsCompleted, kmDriven, criticalAlertsOpen, expiringDocuments };
+  }
+
+  private async rawSlices(tenantId: string, ctx: TenantCtx, dimension: BreakdownDimension, scope: KpiScope, period: KpiPeriodRange, range: { from: Date; to: Date }): Promise<BreakdownSlice[]> {
+    const vehicleId = this.vehicleIn(scope);
+    const slice = (key: string | null, value: number, label: string | null = null): BreakdownSlice => ({ key: key ?? 'NONE', label, value: Math.round(value * 100) / 100 });
+    const sumBy = <K extends string>(rows: { key: K | null; documentType: string; total: Prisma.Decimal | null }[]) => {
+      const map = new Map<string, number>();
+      for (const r of rows) map.set(r.key ?? 'NONE', (map.get(r.key ?? 'NONE') ?? 0) + (r.documentType === 'NOTA_CREDITO' ? -1 : 1) * Number(r.total ?? 0));
+      return map;
+    };
+    const expenseWhere: Prisma.ExpenseInvoiceWhereInput = {
+      tenantId,
+      reviewStatus: 'CONFIRMED',
+      currency: ctx.currency,
+      issueDate: { gte: new Date(`${period.from}T00:00:00Z`), lte: new Date(`${period.to}T00:00:00Z`) },
+      ...this.expenseScope(scope),
+    };
+    switch (dimension) {
+      case 'EXPENSE_BY_CATEGORY': {
+        const rows = await this.prisma.expenseInvoice.groupBy({ by: ['category', 'documentType'], where: expenseWhere, _sum: { totalAmount: true } });
+        return [...sumBy(rows.map((r) => ({ key: r.category, documentType: r.documentType, total: r._sum.totalAmount })))].map(([k, v]) => slice(k, v));
+      }
+      case 'EXPENSE_BY_GROUP': {
+        const rows = await this.prisma.expenseInvoice.groupBy({ by: ['groupId', 'documentType'], where: expenseWhere, _sum: { totalAmount: true } });
+        const map = sumBy(rows.map((r) => ({ key: r.groupId, documentType: r.documentType, total: r._sum.totalAmount })));
+        const names = new Map((await this.prisma.vehicleGroup.findMany({ where: { tenantId, id: { in: [...map.keys()].filter((k) => k !== 'NONE') } }, select: { id: true, name: true } })).map((g) => [g.id, g.name]));
+        return [...map].map(([k, v]) => slice(k, v, names.get(k) ?? null));
+      }
+      case 'EXPENSE_BY_VEHICLE': {
+        const rows = await this.prisma.expenseInvoice.groupBy({ by: ['vehicleId', 'documentType'], where: expenseWhere, _sum: { totalAmount: true } });
+        const map = sumBy(rows.map((r) => ({ key: r.vehicleId, documentType: r.documentType, total: r._sum.totalAmount })));
+        const names = new Map((await this.prisma.vehicle.findMany({ where: { tenantId, id: { in: [...map.keys()].filter((k) => k !== 'NONE') } }, select: { id: true, identifier: true, unitLabel: true } })).map((v) => [v.id, v.unitLabel ? `${v.unitLabel} · ${v.identifier}` : v.identifier]));
+        return [...map].map(([k, v]) => slice(k, v, names.get(k) ?? null));
+      }
+      case 'ALERTS_BY_SEVERITY':
+      case 'ALERTS_BY_SOURCE': {
+        const by = dimension === 'ALERTS_BY_SEVERITY' ? 'severity' : 'source';
+        const rows = await this.prisma.maintenanceAlert.groupBy({ by: [by], where: { tenantId, vehicleId, createdAt: { gte: range.from, lt: range.to } }, _count: { _all: true } });
+        return rows.map((r) => slice(String((r as Record<string, unknown>)[by]), r._count._all));
+      }
+      case 'CHECKLISTS_BY_RESULT': {
+        const rows = await this.prisma.checklistSubmission.groupBy({ by: ['status'], where: { tenantId, vehicleId, completedAt: { gte: range.from, lt: range.to } }, _count: { _all: true } });
+        return rows.map((r) => slice(r.status, r._count._all));
+      }
+      case 'VEHICLES_BY_STATUS': {
+        const rows = await this.prisma.vehicle.groupBy({ by: ['status'], where: this.vehicleWhere(tenantId, scope), _count: { _all: true } });
+        return rows.map((r) => slice(r.status, r._count._all));
+      }
+      case 'FINES_BY_SEVERITY': {
+        const rows = await this.prisma.trafficFine.groupBy({ by: ['severity'], where: { tenantId, vehicleId, status: { not: 'ANNULLED' }, occurredAt: { gte: range.from, lt: range.to } }, _count: { _all: true } });
+        return rows.map((r) => slice(r.severity, r._count._all));
+      }
+      case 'DRIVING_EVENTS_BY_TYPE': {
+        const rows = await this.prisma.drivingEvent.groupBy({ by: ['type'], where: { tenantId, vehicleId, dismissedAt: null, startedAt: { gte: range.from, lt: range.to } }, _count: { _all: true } });
+        return rows.map((r) => slice(r.type, r._count._all));
+      }
+    }
+  }
+
   // --- Dashboard configurable --------------------------------------------------------------
 
   private dashboardRow(tenantId: string, ownerId: string) {
@@ -614,6 +726,7 @@ export class KpisService {
       if (ids.has(w.id)) throw unprocessable('duplicate_widget_id');
       ids.add(w.id);
       if ((w.type === 'BAR' || w.type === 'TREND') && w.definitionIds.length === 0) throw unprocessable('widget_needs_kpi', { widgetId: w.id });
+      if (w.type === 'BREAKDOWN' && !w.dimension) throw unprocessable('widget_needs_dimension', { widgetId: w.id });
       // El dashboard de un supervisor muestra solo sus KPI: la tabla de supervisores no aplica.
       if (forSupervisor && w.type === 'SUPERVISOR_TABLE') throw unprocessable('widget_not_for_supervisor', { widgetId: w.id });
     }
