@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { PaymentProofStatus } from '@prisma/client';
 import { memoryStorage } from 'multer';
 import { z } from 'zod';
-import { AllowSuspendedTenant, CurrentUser, Roles, TenantUser } from '../common/decorators';
+import { AllowSuspendedTenant, CurrentUser, RequirePlatformPermission, Roles, TenantUser } from '../common/decorators';
 import type { Principal, TenantPrincipal } from '../common/principal';
 import { dateOnly, optionalText, parse } from '../common/zod';
 import { env } from '../config/env';
@@ -88,8 +88,11 @@ export class BillingPortalController {
   }
 }
 
-/** Bandeja de comprobantes "por confirmar" y datos bancarios (panel del dueño). */
-@Roles('SUPERADMIN')
+/**
+ * Bandeja de comprobantes "por confirmar" (dueño y staff con billing.view / billing.manage)
+ * y datos bancarios (solo el dueño).
+ */
+@Roles('SUPERADMIN', 'STAFF')
 @Controller('platform')
 export class PaymentProofsAdminController {
   constructor(
@@ -97,28 +100,33 @@ export class PaymentProofsAdminController {
     private readonly settings: PaymentSettingsService,
   ) {}
 
+  @RequirePlatformPermission('billing.view')
   @Get('payment-proofs')
   list(@Query() q: unknown) {
     return this.proofs.list(parse(listSchema, q));
   }
 
+  @RequirePlatformPermission('billing.view')
   @Get('payment-proofs/:id')
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.proofs.get(id);
   }
 
+  @RequirePlatformPermission('billing.view')
   @Get('payment-proofs/:id/file')
   file(@Param('id', ParseUUIDPipe) id: string) {
     return this.proofs.fileUrl(id);
   }
 
   /** Confirma: registra el pago (por el monto declarado o el corregido) en la factura. */
+  @RequirePlatformPermission('billing.manage')
   @Post('payment-proofs/:id/confirm')
   @HttpCode(200)
   confirm(@CurrentUser() user: Principal, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.proofs.confirm(id, parse(confirmSchema, body ?? {}), user.userId);
   }
 
+  @RequirePlatformPermission('billing.manage')
   @Post('payment-proofs/:id/reject')
   @HttpCode(200)
   reject(@CurrentUser() user: Principal, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
@@ -126,11 +134,13 @@ export class PaymentProofsAdminController {
   }
 
   /** Cuenta bancaria que ven las empresas en su portal de pago (null si nunca se configuró). */
+  @Roles('SUPERADMIN')
   @Get('settings/bank-transfer')
   bank() {
     return this.settings.bankTransfer();
   }
 
+  @Roles('SUPERADMIN')
   @Put('settings/bank-transfer')
   saveBank(@CurrentUser() user: Principal, @Body() body: unknown) {
     return this.settings.saveBankTransfer(parse(bankSchema, body), user.userId);

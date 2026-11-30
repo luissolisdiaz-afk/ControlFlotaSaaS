@@ -31,8 +31,15 @@ export interface WhatsappConfig {
 type Stored<T, S extends keyof T> = Omit<T, S> & { [K in S as `${string & K}Enc`]: string | null };
 type StoredSmtp = Stored<SmtpConfig, 'password'>;
 type StoredWhatsapp = Stored<WhatsappConfig, 'apiKey'>;
+type SettingKey = 'smtp' | 'whatsapp' | 'branding';
 
 const CACHE_MS = 30_000;
+
+/** Marca blanca: nombre con que se presenta la plataforma (login, menú, correos). */
+export interface BrandingConfig {
+  name: string;
+}
+export const DEFAULT_BRANDING: BrandingConfig = { name: 'ControlFlota' };
 
 /**
  * Configuración de la plataforma que edita el SUPERADMIN desde su panel: servidor SMTP para
@@ -93,8 +100,18 @@ export class PlatformSettingsService {
     return this.whatsappPublic();
   }
 
+  // --- Marca --------------------------------------------------------------------------------
+  async branding(): Promise<BrandingConfig> {
+    return { ...DEFAULT_BRANDING, ...((await this.load<Partial<BrandingConfig>>('branding')) ?? {}) };
+  }
+
+  async saveBranding(input: BrandingConfig, userId: string | null) {
+    await this.store('branding', input, userId);
+    return this.branding();
+  }
+
   // --- Persistencia -------------------------------------------------------------------------
-  private async load<T>(key: 'smtp' | 'whatsapp'): Promise<T | null> {
+  private async load<T>(key: SettingKey): Promise<T | null> {
     const hit = this.cache.get(key);
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.value as T | null;
     const row = await this.prisma.platformSetting.findUnique({ where: { key } });
@@ -103,7 +120,7 @@ export class PlatformSettingsService {
     return value;
   }
 
-  private async store(key: 'smtp' | 'whatsapp', value: object, userId: string) {
+  private async store(key: SettingKey, value: object, userId: string | null) {
     const json = value as Prisma.InputJsonValue;
     await this.prisma.platformSetting.upsert({ where: { key }, create: { key, value: json, updatedById: userId }, update: { value: json, updatedById: userId } });
     this.cache.delete(key);

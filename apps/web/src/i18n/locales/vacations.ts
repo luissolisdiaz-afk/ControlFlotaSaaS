@@ -6,7 +6,7 @@ type Widen<T> = T extends string ? string : { [K in keyof T]: Widen<T[K]> };
 
 export const vacationsEs = {
   vacations: {
-    title: 'Vacaciones y licencias',
+    title: 'Reemplazos de supervisores',
     subtitle: 'Designa a un supervisor que reemplace a otro mientras está de vacaciones o con licencia médica.',
     howTitle: 'Cómo funciona',
     how1: 'Durante las fechas que elijas, el reemplazante ve y gestiona además los vehículos y conductores del titular, con sus permisos.',
@@ -69,7 +69,7 @@ export type VacationsMessages = Widen<typeof vacationsEs>;
 
 export const vacationsEn: VacationsMessages = {
   vacations: {
-    title: 'Vacation and sick leave',
+    title: 'Supervisor cover',
     subtitle: 'Pick a supervisor to stand in for another while they are on vacation or on sick leave.',
     howTitle: 'How it works',
     how1: 'During the dates you choose, the substitute also sees and manages the vehicles and drivers of the absent supervisor, with their permissions.',
@@ -130,7 +130,7 @@ export const vacationsEn: VacationsMessages = {
 
 export const vacationsPt: VacationsMessages = {
   vacations: {
-    title: 'Férias e licenças',
+    title: 'Substituições de supervisores',
     subtitle: 'Designe um supervisor para substituir outro enquanto ele estiver de férias ou de licença médica.',
     howTitle: 'Como funciona',
     how1: 'Durante as datas escolhidas, o substituto também vê e gerencia os veículos e motoristas do titular, com as permissões dele.',

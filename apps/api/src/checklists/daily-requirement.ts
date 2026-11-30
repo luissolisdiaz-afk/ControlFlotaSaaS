@@ -13,6 +13,9 @@
  *   marcados y que no estén en la lista de feriados) también se avisa a los vehículos operativos
  *   con conductor asignado aunque todavía no se hayan movido.
  * - Modo ACTIVITY_ONLY: solo se avisa cuando hubo actividad (flotas sin calendario fijo).
+ * - Conductores con vacaciones o licencia médica aprobadas para hoy: no se les pide. Si todos
+ *   los conductores del vehículo están ausentes, el vehículo no aparece por calendario; si
+ *   igual se movió, se avisa (alguien lo usó sin checklist) y se marca quién está ausente.
  */
 
 export const CHECKLIST_REQUIRE_MODES = ['OPERATING_DAYS', 'ACTIVITY_ONLY'] as const;
@@ -87,6 +90,8 @@ export interface PendingDriver {
   driverId: string;
   driverName: string;
   shiftLabel: string | null;
+  /** Hoy tiene vacaciones o licencia médica aprobadas (solo aparece si el vehículo se movió). */
+  onLeave?: boolean;
 }
 
 export interface PendingChecklist {
@@ -106,6 +111,8 @@ export interface PendingInput {
   checked: Set<string>;
   /** Actividad de hoy por vehículo (ruta iniciada pesa más que el GPS). */
   activity: Map<string, VehicleActivity>;
+  /** Conductores con vacaciones o licencia médica aprobadas que cubren hoy. */
+  absent?: Set<string>;
 }
 
 /** Un elemento por vehículo; primero los que se movieron sin checklist. */
@@ -121,8 +128,13 @@ export function pendingChecklists(day: ChecklistDay, input: PendingInput): Pendi
     const assigned = drivers.get(v.id);
     if (!assigned?.length || input.checked.has(v.id) || BLOCKED.has(v.status)) continue;
     const activity = input.activity.get(v.id) ?? null;
-    if (activity) out.push({ vehicleId: v.id, identifier: v.identifier, drivers: assigned, reason: 'ACTIVITY', activity });
-    else if (day.operating && v.status === 'OPERATIONAL') out.push({ vehicleId: v.id, identifier: v.identifier, drivers: assigned, reason: 'SCHEDULED', activity: null });
+    const present = assigned.filter((d) => !input.absent?.has(d.driverId));
+    if (activity) {
+      const marked = assigned.map((d) => (input.absent?.has(d.driverId) ? { ...d, onLeave: true } : d));
+      out.push({ vehicleId: v.id, identifier: v.identifier, drivers: marked, reason: 'ACTIVITY', activity });
+    } else if (day.operating && v.status === 'OPERATIONAL' && present.length) {
+      out.push({ vehicleId: v.id, identifier: v.identifier, drivers: present, reason: 'SCHEDULED', activity: null });
+    }
   }
   return out.sort((a, b) => (a.reason === b.reason ? a.identifier.localeCompare(b.identifier) : a.reason === 'ACTIVITY' ? -1 : 1));
 }

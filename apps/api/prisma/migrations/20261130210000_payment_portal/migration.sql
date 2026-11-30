@@ -133,4 +133,4 @@ ALTER TABLE "billing_subscriptions" ADD CONSTRAINT "billing_subscriptions_failed
 
 -- Datos bancarios para transferencias (los configura el dueño; se muestran en el portal de pago).
 ALTER TABLE "platform_settings" DROP CONSTRAINT "platform_settings_key_chk";
-ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_key_chk" CHECK ("key" IN ('smtp', 'whatsapp', 'bank_transfer'));
+ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_key_chk" CHECK ("key" IN ('smtp', 'whatsapp', 'bank_transfer', 'branding'));

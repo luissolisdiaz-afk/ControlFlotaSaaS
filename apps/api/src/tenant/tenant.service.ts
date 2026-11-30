@@ -1,3 +1,4 @@
+import type { SummaryFrequency } from '../summaries/summary-rules';
 import { randomBytes } from 'node:crypto';
 import { Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -22,10 +23,11 @@ export interface TenantSettingsInput {
   volumeUnit?: 'LITERS' | 'GALLONS';
   vehicleIdentifierLabel?: string;
   subadminPermissions?: Permission[];
-  notifications?: { criticalEmail: boolean; recipients: string[]; documentExpiryDays: number; dailyDigest: boolean; whatsappCritical: boolean; whatsappNumbers: string[] };
+  notifications?: { criticalEmail: boolean; recipients: string[]; documentExpiryDays: number; dailyDigest: boolean; summaryFrequency?: SummaryFrequency; summaryHour: number; summaryToSupervisors: boolean; whatsappCritical: boolean; whatsappNumbers: string[] };
   gpsRules?: Partial<GpsRules>;
   documentRules?: { renewalWindowDays?: number; technicalByType?: Partial<DocumentRules['technicalByType']>; emissionsByType?: Partial<DocumentRules['emissionsByType']> };
   checklistRules?: Partial<ChecklistRules>;
+  erutEnabled?: boolean;
   alertWebhookUrl?: string | null;
 }
 
@@ -60,15 +62,17 @@ export class TenantService implements OnModuleInit, OnApplicationShutdown {
     return serializeTenant(tenant, { monthlyFee: Number(subtotal), currency });
   }
 
-  async update(tenantId: string, { subadminPermissions, notifications, gpsRules, documentRules, checklistRules, ...input }: TenantSettingsInput) {
+  async update(tenantId: string, { subadminPermissions, notifications, gpsRules, documentRules, checklistRules, erutEnabled, ...input }: TenantSettingsInput) {
     const current = await this.prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { settings: true } });
     const data: Prisma.TenantUpdateInput = { ...input };
     if (input.alertWebhookUrl) await assertPublicUrl(input.alertWebhookUrl);
-    if (subadminPermissions || notifications || gpsRules || documentRules || checklistRules) {
+    if (subadminPermissions || notifications || gpsRules || documentRules || checklistRules || erutEnabled !== undefined) {
       data.settings = {
         ...((current.settings as object) ?? {}),
+        ...(erutEnabled !== undefined ? { erutEnabled } : {}),
         ...(subadminPermissions ? { subadminPermissions: [...new Set(subadminPermissions)] } : {}),
-        ...(notifications ? { notifications } : {}),
+        // Sin frecuencia explícita se respeta el antiguo "resumen diario".
+        ...(notifications ? { notifications: { ...notifications, summaryFrequency: notifications.summaryFrequency ?? (notifications.dailyDigest ? 'DAILY' : 'OFF'), dailyDigest: (notifications.summaryFrequency ?? (notifications.dailyDigest ? 'DAILY' : 'OFF')) === 'DAILY' } } : {}),
         ...(gpsRules ? { gpsRules: { ...gpsRulesOf(current.settings), ...gpsRules } } : {}),
         ...(checklistRules ? { checklistRules: checklistRulesOf({ checklistRules: { ...checklistRulesOf(current.settings), ...checklistRules } }) } : {}),
         ...(documentRules ? { documentRules: (() => {

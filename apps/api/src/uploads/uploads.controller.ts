@@ -90,13 +90,13 @@ export class UploadsController {
     return { key };
   }
 
-  /** URL temporal (5 min) para ver un archivo de la empresa. El trabajador solo ve lo que subió. */
+  /** URL temporal (5 min) para ver un archivo de la empresa. El trabajador solo ve lo que subió y su e-RUT. */
   @Roles('ADMIN', 'SUBADMIN', 'WORKER')
   @SkipLegalCheck()
   @Get('uploads/:key/url')
   async url(@TenantUser() user: TenantPrincipal, @Param('key') key: string) {
     const att = await this.prisma.attachment.findFirst({
-      where: { storageKey: key, tenantId: user.tenantId, ...(user.role === 'WORKER' ? { uploadedById: user.userId } : {}) },
+      where: { storageKey: key, tenantId: user.tenantId, ...(user.role === 'WORKER' ? { OR: [{ uploadedById: user.userId }, { erut: { userId: user.userId } }] } : {}) },
       select: { storageKey: true },
     });
     if (!att) throw notFound();

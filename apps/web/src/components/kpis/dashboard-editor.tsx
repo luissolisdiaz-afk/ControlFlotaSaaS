@@ -1,4 +1,4 @@
-import { KPI_DASHBOARD_LIMITS, KPI_WIDGET_TYPES } from '@kpis/kpi-rules';
+import { BREAKDOWN_DIMENSIONS, KPI_CHART_KINDS, KPI_DASHBOARD_LIMITS, KPI_PERIODS, KPI_WIDGET_TYPES } from '@kpis/kpi-rules';
 import { ArrowDown, ArrowUp, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +10,7 @@ import { Checkbox, Input, Select } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
 import { useUnsavedChangesWarning } from '@/hooks/use-unsaved-changes';
-import type { KpiWidget, KpiWidgetType } from '@/lib/api';
+import type { BreakdownDimension, KpiChartKind, KpiPeriod, KpiWidget, KpiWidgetType } from '@/lib/api';
 
 interface Option {
   id: string;
@@ -84,7 +84,21 @@ export function KpiDashboardEditor({
       return next;
     });
   const add = (type: KpiWidgetType) =>
-    setWidgets((ws) => [...ws, { id: newId(), type, title: null, width: type === 'BAR' || type === 'TREND' ? 'HALF' : 'FULL', definitionIds: type === 'BAR' || type === 'TREND' ? kpis.slice(0, 1).map((k) => k.id) : [], supervisorIds: [], periods: 6 }]);
+    setWidgets((ws) => [
+      ...ws,
+      {
+        id: newId(),
+        type,
+        title: null,
+        width: ['BAR', 'TREND', 'STATUS_DONUT', 'BREAKDOWN'].includes(type) ? 'HALF' : 'FULL',
+        definitionIds: type === 'BAR' || type === 'TREND' ? kpis.slice(0, 1).map((k) => k.id) : [],
+        supervisorIds: [],
+        periods: 6,
+        chart: 'DONUT',
+        dimension: type === 'BREAKDOWN' ? 'EXPENSE_BY_CATEGORY' : null,
+        period: 'MONTHLY',
+      },
+    ]);
 
   const save = async () => {
     setBusy(true);
@@ -135,7 +149,7 @@ export function KpiDashboardEditor({
                         onChange={(e) => {
                           const type = e.target.value as KpiWidgetType;
                           const needsOne = type === 'BAR' || type === 'TREND';
-                          update(i, { type, definitionIds: needsOne ? (w.definitionIds.length ? w.definitionIds.slice(0, 1) : kpis.slice(0, 1).map((k) => k.id)) : w.definitionIds });
+                          update(i, { type, dimension: type === 'BREAKDOWN' ? (w.dimension ?? 'EXPENSE_BY_CATEGORY') : w.dimension, definitionIds: needsOne ? (w.definitionIds.length ? w.definitionIds.slice(0, 1) : kpis.slice(0, 1).map((k) => k.id)) : w.definitionIds });
                         }}
                       >
                         {types.map((x) => (
@@ -145,7 +159,7 @@ export function KpiDashboardEditor({
                     )}
                   </Field>
                   <Field label={t('kpis.editor.blockTitle')} className="min-w-52 flex-1">
-                    {(p) => <Input {...p} maxLength={80} value={w.title ?? ''} placeholder={t(`kpis.widget.${w.type}`)} onChange={(e) => update(i, { title: e.target.value })} />}
+                    {(p) => <Input {...p} maxLength={80} value={w.title ?? ''} placeholder={w.type === 'BREAKDOWN' && w.dimension ? t(`kpis.dimension.${w.dimension}`) : t(`kpis.widget.${w.type}`)} onChange={(e) => update(i, { title: e.target.value })} />}
                   </Field>
                   <Field label={t('kpis.editor.width')} className="w-36">
                     {(p) => (
@@ -168,6 +182,53 @@ export function KpiDashboardEditor({
                   </span>
                 </div>
                 <p className="text-xs text-ink-muted">{t(`kpis.widget.help.${w.type}`)}</p>
+                {w.type === 'STATUS_DONUT' || w.type === 'BREAKDOWN' ? (
+                  <div className="flex flex-wrap gap-3">
+                    {w.type === 'BREAKDOWN' ? (
+                      <Field label={t('kpis.editor.dimension')} className="min-w-60 flex-1">
+                        {(p) => (
+                          <Select {...p} required value={w.dimension ?? ''} onChange={(e) => update(i, { dimension: e.target.value as BreakdownDimension })}>
+                            {BREAKDOWN_DIMENSIONS.map((d) => (
+                              <option key={d} value={d}>{t(`kpis.dimension.${d}`)}</option>
+                            ))}
+                          </Select>
+                        )}
+                      </Field>
+                    ) : null}
+                    <Field label={t('kpis.editor.chart')} className="w-40">
+                      {(p) => (
+                        <Select {...p} value={w.chart ?? 'DONUT'} onChange={(e) => update(i, { chart: e.target.value as KpiChartKind })}>
+                          {KPI_CHART_KINDS.map((c) => (
+                            <option key={c} value={c}>{t(`kpis.chart.${c}`)}</option>
+                          ))}
+                        </Select>
+                      )}
+                    </Field>
+                    {w.type === 'BREAKDOWN' && w.dimension !== 'VEHICLES_BY_STATUS' ? (
+                      <Field label={t('kpis.builder.periodLabel')} className="w-40">
+                        {(p) => (
+                          <Select {...p} value={w.period ?? 'MONTHLY'} onChange={(e) => update(i, { period: e.target.value as KpiPeriod })}>
+                            {KPI_PERIODS.map((x) => (
+                              <option key={x} value={x}>{t(`kpis.period.${x}`)}</option>
+                            ))}
+                          </Select>
+                        )}
+                      </Field>
+                    ) : null}
+                    {w.type === 'BREAKDOWN' && manager ? (
+                      <Field label={t('kpis.editor.scope')} className="min-w-52 flex-1">
+                        {(p) => (
+                          <Select {...p} value={w.supervisorIds[0] ?? ''} onChange={(e) => update(i, { supervisorIds: e.target.value ? [e.target.value] : [] })}>
+                            <option value="">{t('kpis.editor.wholeCompany')}</option>
+                            {supervisors.map((o) => (
+                              <option key={o.id} value={o.id}>{t('kpis.breakdown.zoneOf', { name: o.name })}</option>
+                            ))}
+                          </Select>
+                        )}
+                      </Field>
+                    ) : null}
+                  </div>
+                ) : null}
                 {single ? (
                   <div className="flex flex-wrap gap-3">
                     <Field label={t('kpis.editor.kpiOne')} className="min-w-60 flex-1">
@@ -195,10 +256,10 @@ export function KpiDashboardEditor({
                       </Field>
                     ) : null}
                   </div>
-                ) : w.type !== 'SUMMARY' ? (
+                ) : w.type !== 'SUMMARY' && w.type !== 'BREAKDOWN' ? (
                   <MultiPick legend={t('kpis.editor.kpis')} options={kpis} value={w.definitionIds} onChange={(definitionIds) => update(i, { definitionIds })} allLabel={t('kpis.editor.kpisAll')} />
                 ) : null}
-                {manager ? (
+                {manager && w.type !== 'BREAKDOWN' ? (
                   <MultiPick legend={t('kpis.supervisors')} options={supervisors} value={w.supervisorIds} onChange={(supervisorIds) => update(i, { supervisorIds })} allLabel={t('kpis.editor.supervisorsAll')} />
                 ) : null}
               </li>

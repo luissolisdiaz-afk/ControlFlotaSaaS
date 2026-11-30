@@ -30,7 +30,8 @@ export function sha256OfLegalFile(file: string): string {
   return createHash('sha256').update(readFileSync(join(LEGAL_DIR, file))).digest('hex');
 }
 
-export async function seedLegal(prisma: PrismaClient): Promise<void> {
+/** Publica los textos legales vigentes (sin usuarios): lo usa también la instalación en producción. */
+export async function seedLegalDocuments(prisma: PrismaClient): Promise<void> {
   const rows: Prisma.LegalDocumentCreateManyInput[] = DOCUMENTS.map((d) => ({
     id: d.id,
     type: d.type,
@@ -56,6 +57,11 @@ export async function seedLegal(prisma: PrismaClient): Promise<void> {
     }
   }
 
+}
+
+/** Textos legales y la aceptación de los usuarios demo. */
+export async function seedLegal(prisma: PrismaClient): Promise<void> {
+  await seedLegalDocuments(prisma);
   // Los usuarios demo del tenant aceptan todas las versiones de Términos y Privacidad
   // (las cookies se consienten por visitante, no por usuario).
   const { admin, subadmin, worker1, worker2 } = SEED_IDS.users;

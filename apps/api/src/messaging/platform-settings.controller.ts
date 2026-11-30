@@ -45,6 +45,17 @@ export class PlatformSettingsController {
     private readonly whatsapp: WhatsappService,
   ) {}
 
+  @Get('branding')
+  branding() {
+    return this.settings.branding();
+  }
+
+  /** Marca blanca: nombre con que se presenta la plataforma. */
+  @Put('branding')
+  saveBranding(@CurrentUser() user: Principal, @Body() body: unknown) {
+    return this.settings.saveBranding(parse(z.object({ name: z.string().trim().min(2).max(60) }).strict(), body), user.userId);
+  }
+
   @Get('smtp')
   smtp() {
     return this.settings.smtpPublic();

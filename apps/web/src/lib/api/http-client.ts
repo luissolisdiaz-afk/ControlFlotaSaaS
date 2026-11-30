@@ -152,6 +152,46 @@ export class HttpApiClient implements ApiClient {
     }
   };
 
+  // --- Primera instalación, cuenta y soporte ---------------------------------------------
+  getSetupStatus: ApiClient['getSetupStatus'] = () => this.request('GET', '/setup/status', undefined, { auth: false });
+  runSetup: ApiClient['runSetup'] = async (input) => {
+    const session = await this.request<AuthSession>('POST', '/setup', input, { auth: false });
+    await this.saveTokens({ accessToken: session.accessToken, refreshToken: session.refreshToken });
+    return session;
+  };
+  saveBranding: ApiClient['saveBranding'] = (input) => this.put('/platform/settings/branding', input);
+  listStaff: ApiClient['listStaff'] = () => this.get('/platform/staff');
+  createStaff: ApiClient['createStaff'] = (input) => this.post('/platform/staff', input);
+  updateStaff: ApiClient['updateStaff'] = (id, patch) => this.patch(`/platform/staff/${id}`, patch);
+  resendStaffInvitation: ApiClient['resendStaffInvitation'] = (id) => this.post(`/platform/staff/${id}/invitation`);
+  listTenantUsers: ApiClient['listTenantUsers'] = (tenantId) => this.get(`/platform/tenants/${tenantId}/users`);
+  updateTenantUser: ApiClient['updateTenantUser'] = (tenantId, userId, patch) => this.patch(`/platform/tenants/${tenantId}/users/${userId}`, patch);
+  resendTenantInvitation: ApiClient['resendTenantInvitation'] = (tenantId, userId) => this.post(`/platform/tenants/${tenantId}/users/${userId}/invitation`);
+  listTickets: ApiClient['listTickets'] = (filter = {}) => {
+    const q = new URLSearchParams();
+    if (filter.status?.length) q.set('status', filter.status.join(','));
+    if (filter.mine) q.set('mine', 'true');
+    if (filter.q) q.set('q', filter.q);
+    if (filter.limit) q.set('limit', String(filter.limit));
+    if (filter.offset) q.set('offset', String(filter.offset));
+    return this.get(`/support/tickets${q.size ? `?${q}` : ''}`);
+  };
+  getTicket: ApiClient['getTicket'] = (id) => this.get(`/support/tickets/${id}`);
+  createTicket: ApiClient['createTicket'] = (input) => this.post('/support/tickets', input);
+  replyTicket: ApiClient['replyTicket'] = (id, body, internal = false) => this.post(`/support/tickets/${id}/messages`, { body, internal });
+  updateTicket: ApiClient['updateTicket'] = (id, patch) => this.patch(`/support/tickets/${id}`, patch);
+  listSupportAgents: ApiClient['listSupportAgents'] = () => this.get('/support/agents');
+  updateAccount: ApiClient['updateAccount'] = async (patch) => {
+    const me = await this.patch<Omit<AuthSession, 'accessToken' | 'refreshToken'>>('/auth/me', patch);
+    return { ...me, ...((await this.loadTokens()) as StoredTokens) };
+  };
+  changePassword: ApiClient['changePassword'] = async (currentPassword, newPassword) => {
+    await this.post('/auth/password/change', { currentPassword, newPassword });
+    // Cambiar la contraseña cierra las demás sesiones (también la renovación de esta): se vuelve a entrar.
+  };
+  requestPasswordReset: ApiClient['requestPasswordReset'] = (email) => this.request('POST', '/auth/password/forgot', { email }, { auth: false });
+  resetPassword: ApiClient['resetPassword'] = (token, password) => this.request('POST', '/auth/password/reset', { token, password }, { auth: false });
+
   // --- Cumplimiento ----------------------------------------------------------------------------
   currentLegalDocuments: ApiClient['currentLegalDocuments'] = () => this.request('GET', '/legal/documents/current', undefined, { auth: false });
   acceptLegalDocuments: ApiClient['acceptLegalDocuments'] = (documents, method) => this.post('/legal/acceptances', { documents, method });
@@ -302,6 +342,18 @@ export class HttpApiClient implements ApiClient {
     return this.get(`/expenses/summary${q.size ? `?${q}` : ''}`);
   };
   updateExpense: ApiClient['updateExpense'] = (id, patch) => this.patch(`/expenses/${id}`, patch);
+  approveExpense: ApiClient['approveExpense'] = (id, patch = {}) => this.request('POST', `/expenses/${id}/approve`, patch);
+  rejectExpense: ApiClient['rejectExpense'] = (id, reason) => this.request('POST', `/expenses/${id}/reject`, { reason });
+  listExpenseDrivers: ApiClient['listExpenseDrivers'] = () => this.get('/expenses/drivers');
+  setExpenseDriverAccess: ApiClient['setExpenseDriverAccess'] = (id, enabled) => this.request('PUT', `/expenses/drivers/${id}`, { enabled });
+  getErut: ApiClient['getErut'] = () => this.get('/erut');
+  uploadErut: ApiClient['uploadErut'] = (file, userIds) => {
+    const form = new FormData();
+    if (userIds?.length) form.append('userIds', userIds.join(','));
+    form.append('file', file);
+    return this.request('POST', '/erut', form);
+  };
+  deleteErut: ApiClient['deleteErut'] = (userId) => this.del(`/erut/${userId}`);
   deleteExpense: ApiClient['deleteExpense'] = (id) => this.del(`/expenses/${id}`);
   downloadExpensesZip: ApiClient['downloadExpensesZip'] = (month, uploadedById, groupId) =>
     this.request<Blob>('GET', `/expenses/export.zip?month=${month}${uploadedById ? `&uploadedById=${uploadedById}` : ''}${groupId ? `&groupId=${groupId}` : ''}`, undefined, { blob: true });
@@ -317,6 +369,19 @@ export class HttpApiClient implements ApiClient {
   approveRenewal: ApiClient['approveRenewal'] = (id, input = {}) => this.post(`/document-renewals/${id}/approve`, input);
   rejectRenewal: ApiClient['rejectRenewal'] = (id, reason) => this.post(`/document-renewals/${id}/reject`, { reason });
   cancelRenewal: ApiClient['cancelRenewal'] = (id) => this.post(`/document-renewals/${id}/cancel`);
+
+  // --- Vacaciones y licencias médicas ---------------------------------------------------------
+  listLeaves: ApiClient['listLeaves'] = (filter = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(filter)) if (v !== undefined && v !== null && v !== '' && v !== false) q.set(k, String(v));
+    return this.get(`/leave-requests${q.size ? `?${q}` : ''}`);
+  };
+  getLeave: ApiClient['getLeave'] = (id) => this.get(`/leave-requests/${id}`);
+  extractLeave: ApiClient['extractLeave'] = (fileKey) => this.post('/leave-requests/extract', { fileKey });
+  createLeave: ApiClient['createLeave'] = (input) => this.post('/leave-requests', input);
+  approveLeave: ApiClient['approveLeave'] = (id, input = {}) => this.post(`/leave-requests/${id}/approve`, input);
+  rejectLeave: ApiClient['rejectLeave'] = (id, reason) => this.post(`/leave-requests/${id}/reject`, { reason });
+  cancelLeave: ApiClient['cancelLeave'] = (id) => this.post(`/leave-requests/${id}/cancel`);
   getReporting: ApiClient['getReporting'] = () => this.get('/tenant/reporting');
   createApiKey: ApiClient['createApiKey'] = (input) => this.post('/tenant/reporting/keys', input);
   revokeApiKey: ApiClient['revokeApiKey'] = (id) => this.del(`/tenant/reporting/keys/${id}`);
@@ -347,6 +412,8 @@ export class HttpApiClient implements ApiClient {
   updateKpiAssignment: ApiClient['updateKpiAssignment'] = (id, patch) => this.patch(`/kpis/assignments/${id}`, patch);
   unassignKpi: ApiClient['unassignKpi'] = (id) => this.del(`/kpis/assignments/${id}`);
   getKpiResults: ApiClient['getKpiResults'] = (filter) => this.get(`/kpis/results${this.query(filter)}`);
+  getKpiBreakdown: ApiClient['getKpiBreakdown'] = (filter) => this.get(`/kpis/breakdown${this.query(filter)}`);
+  sendSummaryTest: ApiClient['sendSummaryTest'] = (frequency) => this.post('/tenant/summary/test', { frequency });
   getKpiHistory: ApiClient['getKpiHistory'] = (id, filter) => this.get(`/kpis/assignments/${id}/history${this.query(filter)}`);
   getKpiDashboard: ApiClient['getKpiDashboard'] = () => this.get('/kpis/dashboard');
   saveKpiDashboard: ApiClient['saveKpiDashboard'] = (widgets) => this.put('/kpis/dashboard', { widgets });

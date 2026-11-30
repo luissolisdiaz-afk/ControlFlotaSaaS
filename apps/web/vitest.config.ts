@@ -13,6 +13,7 @@ export default defineConfig({
       '@kpis': fileURLToPath(new URL('../api/src/kpis', import.meta.url)),
       // Catálogo de acciones de auditoría: cada código tiene su texto traducido
       '@audit': fileURLToPath(new URL('../api/src/audit', import.meta.url)),
+      '@leaves': fileURLToPath(new URL('../api/src/leaves', import.meta.url)),
     },
   },
   test: { environment: 'node', include: ['src/**/*.test.ts'] },

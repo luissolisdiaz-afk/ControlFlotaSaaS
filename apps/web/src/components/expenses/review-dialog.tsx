@@ -1,5 +1,5 @@
 import { parseAmount, roundTo } from '@expenses/invoice-extract';
-import { Calculator, CheckCircle2, ExternalLink, TriangleAlert } from 'lucide-react';
+import { Calculator, CheckCircle2, ExternalLink, TriangleAlert, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
@@ -9,8 +9,9 @@ import { Dialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input, Select, Textarea } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
+import { useSession } from '@/auth/auth-context';
 import { api, EXPENSE_CATEGORIES, EXPENSE_DOC_TYPES, type AmountField, type ExpenseCategory, type ExpenseDocumentType, type ExpenseInvoice, type Vehicle } from '@/lib/api';
-import { useExpenseError, useMoney } from './expense-ui';
+import { openStoredFile, useExpenseError, useMoney } from './expense-ui';
 
 const AMOUNTS: AmountField[] = ['netAmount', 'exemptAmount', 'taxAmount', 'otherTaxesAmount', 'totalAmount'];
 const LABEL: Record<AmountField, string> = {
@@ -45,8 +46,9 @@ const toForm = (e: ExpenseInvoice): Form => ({
 });
 
 /**
- * Revisión de una factura recién leída (o edición de una existente): muestra de dónde salió
- * cada monto, avisa si no cuadra y permite calcular IVA / total antes de confirmar.
+ * Revisión de un gasto: quien lo subió completa los datos y lo envía a aprobación; quien
+ * aprueba (supervisor o gerente) puede corregir y aprobar o rechazar con motivo. Muestra de
+ * dónde salió cada monto, avisa si no cuadra y permite calcular IVA / total.
  */
 export function ReviewExpenseDialog({
   expense,
@@ -68,13 +70,18 @@ export function ReviewExpenseDialog({
   const money = useMoney(expense?.currency ?? 'CLP');
   const [form, setForm] = useState<Form | null>(null);
   const [edited, setEdited] = useState<Set<AmountField>>(new Set());
-  const [busy, setBusy] = useState<'save' | 'confirm' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'confirm' | 'reject' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState('');
+  const session = useSession();
 
   useEffect(() => {
     setForm(expense ? toForm(expense) : null);
     setEdited(new Set());
     setError(null);
+    setRejecting(false);
+    setReason('');
   }, [expense]);
 
   if (!expense || !form) return null;
@@ -95,24 +102,29 @@ export function ReviewExpenseDialog({
     return expense.extraction.sources[f] ?? (expense.manuallyEdited ? 'MANUAL' : null);
   };
 
-  const save = async (confirm: boolean) => {
-    setBusy(confirm ? 'confirm' : 'save');
+  const can = expense.can ?? { edit: true, submit: expense.reviewStatus !== 'CONFIRMED', approve: false, delete: true };
+  /** submit = quien la subió la completa y envía; approve = supervisor/gerente; edit = Admin corrige una aprobada. */
+  const mode = can.submit ? 'submit' : can.approve ? 'approve' : can.edit ? 'edit' : 'view';
+  const readOnly = mode === 'view';
+  const ownAdmin = session.user.role === 'ADMIN';
+  const fields = () => ({
+    supplierName: form.supplierName.trim() || null,
+    supplierTaxId: form.supplierTaxId.trim() || null,
+    documentType: form.documentType,
+    documentNumber: form.documentNumber.trim() || null,
+    issueDate: form.issueDate || null,
+    category: form.category,
+    vehicleId: form.vehicleId || null,
+    notes: form.notes.trim() || null,
+    ...Object.fromEntries(AMOUNTS.map((f) => [f, val(f)])),
+  });
+
+  const run = async (kind: 'save' | 'confirm' | 'reject', action: () => Promise<ExpenseInvoice>, done: string) => {
+    setBusy(kind);
     setError(null);
     try {
-      const amounts = Object.fromEntries(AMOUNTS.map((f) => [f, val(f)]));
-      const saved = await api.updateExpense(expense.id, {
-        supplierName: form.supplierName.trim() || null,
-        supplierTaxId: form.supplierTaxId.trim() || null,
-        documentType: form.documentType,
-        documentNumber: form.documentNumber.trim() || null,
-        issueDate: form.issueDate || null,
-        category: form.category,
-        vehicleId: form.vehicleId || null,
-        notes: form.notes.trim() || null,
-        ...amounts,
-        ...(confirm ? { confirm: true } : {}),
-      });
-      toast(confirm ? t('expenses.confirmed') : t('expenses.saved'));
+      const saved = await action();
+      toast(done);
       onSaved(saved);
     } catch (e) {
       setError(errorOf(e));
@@ -120,43 +132,86 @@ export function ReviewExpenseDialog({
       setBusy(null);
     }
   };
-
-  const openPdf = async () => {
-    const url = await api.fileUrl(expense.fileKey);
-    if (!url) return;
-    // Los data: URL (modo demo) no se pueden abrir directo en otra pestaña.
-    const href = url.startsWith('data:') ? URL.createObjectURL(await (await fetch(url)).blob()) : url;
-    window.open(href, '_blank', 'noopener');
+  const save = (confirm: boolean) =>
+    run(confirm ? 'confirm' : 'save', () => api.updateExpense(expense.id, { ...fields(), ...(confirm ? { confirm: true } : {}) }), confirm ? (ownAdmin ? t('rendicion.confirmedOwn') : t('expenses.confirmed')) : t('expenses.saved'));
+  const approve = () => run('confirm', () => api.approveExpense(expense.id, fields()), t('rendicion.approved'));
+  const reject = () => {
+    if (!rejecting) {
+      setRejecting(true);
+      return;
+    }
+    if (reason.trim().length < 3) {
+      setError(t('rendicion.rejectReasonHint'));
+      return;
+    }
+    void run('reject', () => api.rejectExpense(expense.id, reason.trim()), t('rendicion.rejected'));
   };
 
-  const statusTone = expense.extractionStatus === 'EXTRACTED' ? 'ok' : expense.extractionStatus === 'PARTIAL' ? 'warn' : 'danger';
-  const confirmed = expense.reviewStatus === 'CONFIRMED';
+  const statusTone = expense.extractionStatus === 'EXTRACTED' ? 'ok' : expense.extractionStatus === 'PARTIAL' ? 'warn' : expense.extractionStatus === 'MANUAL' ? 'info' : 'danger';
+  const title = mode === 'approve' ? t('rendicion.approveTitle') : mode === 'view' ? t('rendicion.viewTitle') : mode === 'edit' ? t('expenses.edit') : t('expenses.reviewTitle');
+  const primaryLabel = ownAdmin ? t('rendicion.confirmOwn') : expense.reviewStatus === 'REJECTED' ? t('rendicion.resend') : t('expenses.confirm');
 
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
       size="lg"
-      title={position ? `${t('expenses.reviewTitle')} · ${t('expenses.nextOf', position)}` : confirmed ? t('expenses.edit') : t('expenses.reviewTitle')}
-      description={t('expenses.reviewDescription')}
+      title={position ? `${title} · ${t('expenses.nextOf', position)}` : title}
+      description={mode === 'approve' ? t('rendicion.approveDescription') : mode === 'submit' ? t('expenses.reviewDescription') : undefined}
       footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={!!busy}>
-            {position ? t('expenses.skip') : t('common.cancel')}
+        readOnly ? (
+          <Button variant="outline" onClick={onClose}>
+            {t('rendicion.close')}
           </Button>
-          {!confirmed ? (
-            <Button variant="outline" onClick={() => void save(false)} disabled={!!busy}>
-              {busy === 'save' ? t('common.saving') : t('expenses.saveDraft')}
+        ) : (
+          <>
+            <Button variant="ghost" onClick={onClose} disabled={!!busy}>
+              {position ? t('expenses.skip') : t('common.cancel')}
             </Button>
-          ) : null}
-          <Button onClick={() => void save(true)} disabled={!!busy}>
-            <CheckCircle2 aria-hidden="true" />
-            {busy === 'confirm' ? t('common.saving') : confirmed ? t('common.save') : t('expenses.confirm')}
-          </Button>
-        </>
+            {mode === 'submit' ? (
+              <>
+                <Button variant="outline" onClick={() => void save(false)} disabled={!!busy}>
+                  {busy === 'save' ? t('common.saving') : t('expenses.saveDraft')}
+                </Button>
+                <Button onClick={() => void save(true)} disabled={!!busy}>
+                  <CheckCircle2 aria-hidden="true" />
+                  {busy === 'confirm' ? t('common.saving') : primaryLabel}
+                </Button>
+              </>
+            ) : mode === 'approve' ? (
+              <>
+                <Button variant="outline" onClick={reject} disabled={!!busy} className="text-danger">
+                  <XCircle aria-hidden="true" />
+                  {busy === 'reject' ? t('common.saving') : rejecting ? t('rendicion.confirmReject') : t('rendicion.reject')}
+                </Button>
+                <Button onClick={() => void approve()} disabled={!!busy}>
+                  <CheckCircle2 aria-hidden="true" />
+                  {busy === 'confirm' ? t('common.saving') : t('rendicion.approve')}
+                </Button>
+              </>
+            ) : (
+              <Button onClick={() => void save(false)} disabled={!!busy}>
+                <CheckCircle2 aria-hidden="true" />
+                {busy === 'save' ? t('common.saving') : t('common.save')}
+              </Button>
+            )}
+          </>
+        )
       }
     >
-      <div className="grid gap-4">
+      <div className="grid min-w-0 gap-4">
+        {expense.reviewStatus === 'REJECTED' && expense.rejectionReason ? (
+          <Callout tone="danger" title={t('rendicion.rejectedTitle', { name: expense.reviewedByName ?? '—' })}>
+            {t('rendicion.rejectedBody', { reason: expense.rejectionReason })}
+          </Callout>
+        ) : null}
+        {expense.uploadedById !== session.user.id || (expense.reviewStatus === 'CONFIRMED' && expense.reviewedByName) ? (
+          <p className="text-sm text-ink-muted">
+            {expense.uploadedById !== session.user.id ? t('rendicion.submittedBy', { name: expense.uploadedByName }) : null}
+            {expense.uploadedById !== session.user.id && expense.reviewStatus === 'CONFIRMED' && expense.reviewedByName ? ' · ' : null}
+            {expense.reviewStatus === 'CONFIRMED' && expense.reviewedByName ? t('rendicion.approvedBy', { name: expense.reviewedByName }) : null}
+          </p>
+        ) : null}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Callout tone={statusTone} className="flex-1" title={t(`expenses.extraction.${expense.extractionStatus}`)}>
             {expense.extraction.warnings.length ? (
@@ -167,12 +222,13 @@ export function ReviewExpenseDialog({
               </ul>
             ) : null}
           </Callout>
-          <Button variant="outline" size="sm" onClick={() => void openPdf()}>
+          <Button variant="outline" size="sm" onClick={() => void openStoredFile(expense.fileKey)}>
             <ExternalLink aria-hidden="true" />
             {t('expenses.viewPdf')}
           </Button>
         </div>
 
+        <fieldset disabled={readOnly} className="grid min-w-0 gap-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('expenses.supplierName')} className="sm:col-span-2">
             {(p) => <Input {...p} value={form.supplierName} maxLength={200} onChange={(e) => set('supplierName', e.target.value)} />}
@@ -275,6 +331,13 @@ export function ReviewExpenseDialog({
         <Field label={t('expenses.notes')}>
           {(p) => <Textarea {...p} value={form.notes} maxLength={1000} onChange={(e) => set('notes', e.target.value)} />}
         </Field>
+
+        </fieldset>
+        {rejecting ? (
+          <Field label={t('rendicion.rejectReason')} hint={t('rendicion.rejectReasonHint')} required>
+            {(p) => <Textarea {...p} autoFocus value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />}
+          </Field>
+        ) : null}
 
         {error ? (
           <Callout tone="danger" role="alert">

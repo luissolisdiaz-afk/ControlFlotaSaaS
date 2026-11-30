@@ -1,13 +1,13 @@
-import { AlertTriangle, Award, Building2, CalendarClock, ClipboardCheck, CreditCard, ClipboardList, FileBadge, FileSearch, Gauge, History, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Wallet, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Award, BarChart3, Building2, CalendarClock, CalendarHeart, ClipboardCheck, ClipboardList, CreditCard, FileBadge, FileSearch, Gauge, IdCard, History, LifeBuoy, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Users2, Wallet, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Navigate, NavLink, Outlet, useLocation } from 'react-router';
+import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth, useSession } from '@/auth/auth-context';
 import { LanguageSelect } from '@/components/domain/language-select';
 import { Logo } from '@/components/domain/logo';
 import { Button } from '@/components/ui/button';
-import { api, type SubadminPermission, type UserRole } from '@/lib/api';
-import { formatDate, fullName } from '@/lib/format';
+import { api, type AuthSession, type PlatformPermission, type SubadminPermission, type UserRole } from '@/lib/api';
+import { daysUntil, formatDate, fullName } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { LegalFooter } from './footer';
 import { SyncStatusBar } from './sync-status';
@@ -18,16 +18,23 @@ interface NavItem {
   icon: LucideIcon;
   roles: UserRole[];
   permission?: SubadminPermission;
+  /** Staff de la plataforma: privilegio que necesita para ver el ítem. */
+  platform?: PlatformPermission;
   end?: boolean;
+  /** Se muestra solo si se cumple (p. ej. pestaña habilitada por el gerente). */
+  when?: (s: AuthSession) => boolean;
 }
 
 /** Portal de pago: con la empresa suspendida es lo único que ve su Admin. */
 const BILLING_PATH = '/company/billing';
+const erutOn = (s: AuthSession) => !!s.tenant?.settings.erutEnabled;
 
 const NAV: NavItem[] = [
-  { to: '/platform', label: 'nav.dashboard', icon: Gauge, roles: ['SUPERADMIN'], end: true },
-  { to: '/platform/tenants', label: 'nav.tenants', icon: Building2, roles: ['SUPERADMIN'] },
-  { to: '/platform/billing', label: 'nav.billing', icon: Receipt, roles: ['SUPERADMIN'] },
+  { to: '/platform', label: 'nav.dashboard', icon: Gauge, roles: ['SUPERADMIN', 'STAFF'], platform: 'tenants.view', end: true },
+  { to: '/platform/tenants', label: 'nav.tenants', icon: Building2, roles: ['SUPERADMIN', 'STAFF'], platform: 'tenants.view' },
+  { to: '/platform/billing', label: 'nav.billing', icon: Receipt, roles: ['SUPERADMIN', 'STAFF'], platform: 'billing.view' },
+  { to: '/support', label: 'ops.nav.tickets', icon: LifeBuoy, roles: ['SUPERADMIN', 'STAFF'] },
+  { to: '/platform/team', label: 'ops.nav.team', icon: Users2, roles: ['SUPERADMIN'] },
   { to: '/platform/templates', label: 'nav.globalTemplates', icon: ClipboardList, roles: ['SUPERADMIN'] },
   { to: '/platform/settings', label: 'nav.messaging', icon: Mail, roles: ['SUPERADMIN'] },
   { to: '/company', label: 'nav.dashboard', icon: Gauge, roles: ['ADMIN', 'SUBADMIN'], end: true, permission: 'dashboard.view' },
@@ -37,18 +44,26 @@ const NAV: NavItem[] = [
   { to: '/company/fleet', label: 'nav.fleet', icon: Truck, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/assignments', label: 'nav.assignments', icon: UserCog, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/users', label: 'nav.users', icon: Users, roles: ['ADMIN', 'SUBADMIN'], permission: 'users.write' },
+  { to: '/company/leaves', label: 'leaves.nav', icon: CalendarHeart, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/vacations', label: 'nav.vacations', icon: CalendarClock, roles: ['ADMIN'] },
   { to: '/company/templates', label: 'nav.templates', icon: ClipboardList, roles: ['ADMIN', 'SUBADMIN'], permission: 'templates.write' },
   { to: '/company/documents', label: 'documents.nav', icon: FileBadge, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/expenses', label: 'expenses.nav', icon: Wallet, roles: ['ADMIN', 'SUBADMIN'] },
+  { to: '/company/erut', label: 'erut.nav', icon: IdCard, roles: ['ADMIN'] },
+  { to: '/company/erut', label: 'erut.nav', icon: IdCard, roles: ['SUBADMIN'], when: erutOn },
   { to: '/company/driver-scoring', label: 'scoring.nav', icon: Award, roles: ['ADMIN', 'SUBADMIN'], permission: 'drivers.scoring' },
+  { to: '/company/power-bi', label: 'reporting.nav', icon: BarChart3, roles: ['SUBADMIN'], permission: 'reporting.connect' },
   { to: '/company/audit', label: 'nav.audit', icon: FileSearch, roles: ['ADMIN', 'SUBADMIN'], permission: 'submissions.view' },
   { to: '/company/integrations', label: 'nav.integrations', icon: Satellite, roles: ['ADMIN'] },
   { to: '/company/settings', label: 'nav.settings', icon: Settings, roles: ['ADMIN'] },
   { to: BILLING_PATH, label: 'payments.nav', icon: CreditCard, roles: ['ADMIN'] },
   { to: '/driver', label: 'nav.home', icon: ClipboardCheck, roles: ['WORKER'], end: true },
   { to: '/driver/history', label: 'nav.history', icon: History, roles: ['WORKER'] },
-  { to: '/preferences', label: 'nav.preferences', icon: SlidersHorizontal, roles: ['SUPERADMIN', 'ADMIN', 'SUBADMIN', 'WORKER'] },
+  { to: '/driver/leaves', label: 'leaves.nav', icon: CalendarHeart, roles: ['WORKER'] },
+  { to: '/driver/expenses', label: 'rendicion.driverNav', icon: Wallet, roles: ['WORKER'], when: (s) => !!s.user.expensesEnabled },
+  { to: '/driver/erut', label: 'erut.nav', icon: IdCard, roles: ['WORKER'], when: erutOn },
+  { to: '/support', label: 'ops.nav.support', icon: LifeBuoy, roles: ['ADMIN', 'SUBADMIN', 'WORKER'] },
+  { to: '/preferences', label: 'nav.preferences', icon: SlidersHorizontal, roles: ['SUPERADMIN', 'STAFF', 'ADMIN', 'SUBADMIN', 'WORKER'] },
 ];
 
 /**
@@ -57,7 +72,7 @@ const NAV: NavItem[] = [
  */
 export function AppShell() {
   const { t, i18n } = useTranslation();
-  const { logout, can } = useAuth();
+  const { logout, can, canPlatform } = useAuth();
   const session = useSession();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -65,9 +80,18 @@ export function AppShell() {
   const mainRef = useRef<HTMLElement>(null);
 
   const suspended = session.tenant?.status === 'SUSPENDED';
-  const items = suspended
-    ? NAV.filter((i) => i.to === BILLING_PATH)
-    : NAV.filter((i) => i.roles.includes(session.user.role) && (!i.permission || session.user.role !== 'SUBADMIN' || can(i.permission)));
+  const items = NAV.filter(
+    (i) => (suspended ? i.to === BILLING_PATH : true),
+  ).filter(
+    (i) =>
+      i.roles.includes(session.user.role) &&
+      (!i.permission || session.user.role !== 'SUBADMIN' || can(i.permission)) &&
+      (!i.platform || session.user.role !== 'STAFF' || canPlatform(i.platform)) &&
+      (!i.when || i.when(session)),
+  );
+  // Demo: días que quedan (aviso permanente para la empresa cliente).
+  const demoEnds = session.tenant?.status === 'TRIAL' ? session.tenant.trialEndsAt : null;
+  const demoLeft = demoEnds ? Math.max(0, daysUntil(demoEnds)) : null;
 
   // Al navegar: cerrar el cajón y mover el foco al contenido (anuncia la nueva página)
   const firstRender = useRef(true);
@@ -104,7 +128,7 @@ export function AppShell() {
     <nav aria-label={t('nav.main')} className="flex-1 overflow-y-auto overscroll-contain px-3 py-4">
       <ul className="flex flex-col gap-1">
         {items.map(({ to, label, icon: Icon, end }) => (
-          <li key={to}>
+          <li key={`${to}-${label}`}>
             <NavLink
               to={to}
               end={end}
@@ -188,6 +212,14 @@ export function AppShell() {
         <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 outline-none sm:px-6 lg:py-10">
           {api.mode === 'mock' ? (
             <p className="-mt-2 mb-4 rounded-md bg-sunken px-3 py-1 text-center text-xs text-ink-muted lg:-mt-6">{t('common.demoMode')}</p>
+          ) : null}
+          {demoEnds && demoLeft !== null ? (
+            <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border-2 border-info bg-info-soft px-4 py-3 text-sm">
+              <p className="font-semibold">
+                {demoLeft === 0 ? t('ops.demoBannerZero') : t('ops.demoBanner', { count: demoLeft, date: formatDate(demoEnds, i18n.language) })}
+              </p>
+              <Link to="/support" className="font-semibold">{t('ops.demoBannerCta')}</Link>
+            </div>
           ) : null}
           {session.access?.coveringFor.length ? (
             <div role="status" className="mb-5 flex items-start gap-3 rounded-lg border-2 border-signal bg-signal/15 px-4 py-3 text-sm">

@@ -2,12 +2,14 @@ import { createParamDecorator, ExecutionContext, SetMetadata } from '@nestjs/com
 import type { UserRole } from '@prisma/client';
 import type { Request } from 'express';
 import { ApiError } from './api-error';
+import type { PlatformPermission } from './platform-permissions';
 import type { Permission, Principal, TenantPrincipal } from './principal';
 
 export const IS_PUBLIC = 'cf:isPublic';
 export const ROLES = 'cf:roles';
 export const PERMISSION = 'cf:permission';
 export const SKIP_LEGAL = 'cf:skipLegal';
+export const PLATFORM_PERMISSION = 'cf:platformPermission';
 export const ALLOW_READ_ONLY_TENANT = 'cf:allowReadOnly';
 export const ALLOW_SUSPENDED = 'cf:allowSuspended';
 
@@ -22,6 +24,12 @@ export const Roles = (...roles: UserRole[]) => SetMetadata(ROLES, roles);
  * otros roles listados en @Roles no se ven afectados (p. ej. SUPERADMIN en plantillas).
  */
 export const RequirePermission = (permission: Permission) => SetMetadata(PERMISSION, permission);
+
+/**
+ * Privilegio de plataforma requerido. El SUPERADMIN siempre lo tiene; el STAFF solo si se lo
+ * otorgaron. Una ruta que acepta STAFF sin este decorador lo rechaza (cerrado por defecto).
+ */
+export const RequirePlatformPermission = (permission: PlatformPermission) => SetMetadata(PLATFORM_PERMISSION, permission);
 
 /**
  * La ruta funciona aunque el usuario tenga documentos legales pendientes de aceptar
@@ -45,7 +53,7 @@ export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionConte
   return req.principal;
 });
 
-/** Usuario autenticado que pertenece a una empresa (rechaza al SUPERADMIN). */
+/** Usuario autenticado que pertenece a una empresa (rechaza al SUPERADMIN y al STAFF). */
 export const TenantUser = createParamDecorator((_: unknown, ctx: ExecutionContext): TenantPrincipal => {
   const req = ctx.switchToHttp().getRequest<RequestWithPrincipal>();
   const p = req.principal;

@@ -15,7 +15,12 @@ export interface MailMessage {
     | 'data_export_ready'
     | 'payment_proof_submitted'
     | 'payment_proof_confirmed'
-    | 'payment_proof_rejected';
+    | 'payment_proof_rejected'
+    | 'demo_notice'
+    | 'ticket_update'
+    | 'leave_requested'
+    | 'leave_decided'
+    | 'periodic_summary';
   link?: string;
   text?: string;
 }
@@ -29,6 +34,11 @@ const INTRO: Record<MailMessage['template'], string> = {
   payment_proof_submitted: 'Una empresa subió un comprobante de pago. Revísalo y confírmalo en Facturación:',
   payment_proof_confirmed: 'Confirmamos tu pago. ¡Gracias!',
   payment_proof_rejected: 'No pudimos confirmar el comprobante de pago que subiste.',
+  demo_notice: 'Aviso sobre la demo de ControlFlota:',
+  ticket_update: 'Hay novedades en un ticket de soporte de ControlFlota:',
+  leave_requested: 'Hay una solicitud de vacaciones o licencia médica esperando tu aprobación:',
+  leave_decided: 'Se revisó tu solicitud de vacaciones o licencia médica:',
+  periodic_summary: '',
   smtp_test: 'Este es un correo de prueba de ControlFlota. Si lo recibiste, el servidor SMTP está bien configurado.',
 };
 
@@ -52,7 +62,7 @@ export class MailService {
       return;
     }
     try {
-      await this.deliver(smtp, message);
+      await this.deliver(smtp, await this.branded(message));
     } catch (e) {
       this.logger.error(`No se pudo enviar [${message.template}] a ${mask(message.to)}: ${(e as Error).message}`);
     }
@@ -67,6 +77,13 @@ export class MailService {
     } finally {
       t.close();
     }
+  }
+
+  /** Marca blanca: los correos llevan el nombre que el dueño eligió para la plataforma. */
+  private async branded(m: MailMessage): Promise<MailMessage & { brand: string }> {
+    const brand = (await this.settings.branding().catch(() => null))?.name ?? 'ControlFlota';
+    const swap = (t?: string) => t?.replaceAll('ControlFlota', brand);
+    return { ...m, brand, subject: swap(m.subject)!, text: swap(m.text) };
   }
 
   private async deliver(smtp: SmtpConfig, message: MailMessage) {
@@ -94,14 +111,15 @@ export class MailService {
     });
   }
 
-  private compose(c: SmtpConfig, m: MailMessage) {
-    const body = [INTRO[m.template], m.text, m.link].filter(Boolean).join('\n\n');
+  private compose(c: SmtpConfig, m: MailMessage & { brand?: string }) {
+    const brand = m.brand ?? 'ControlFlota';
+    const body = [INTRO[m.template].replaceAll('ControlFlota', brand), m.text, m.link].filter(Boolean).join('\n\n');
     return {
       from: { name: c.fromName, address: c.fromEmail },
       replyTo: c.replyTo ?? undefined,
       to: m.to,
       subject: m.subject,
-      text: `${body}\n\n—\nControlFlota`,
+      text: `${body}\n\n—\n${brand}`,
     };
   }
 

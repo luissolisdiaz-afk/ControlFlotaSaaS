@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
+import { DEFAULT_SUMMARY_HOUR, SUMMARY_FREQUENCIES } from '../summaries/summary-rules';
 import { WHATSAPP_NUMBER } from '../messaging/whatsapp.service';
 import { Roles, TenantUser } from '../common/decorators';
 import { SUBADMIN_PERMISSIONS, type TenantPrincipal } from '../common/principal';
@@ -26,7 +27,13 @@ const settingsSchema = z
         criticalEmail: z.boolean(),
         recipients: z.array(z.string().email().max(254)).max(20),
         documentExpiryDays: z.number().int().min(1).max(180),
-        dailyDigest: z.boolean(),
+        /** Obsoleto: lo reemplaza summaryFrequency (se acepta por compatibilidad). */
+        dailyDigest: z.boolean().default(false),
+        /** Resumen por correo: nunca, diario, semanal o mensual, a la hora local elegida. */
+        summaryFrequency: z.enum(SUMMARY_FREQUENCIES).optional(),
+        summaryHour: z.number().int().min(0).max(23).default(DEFAULT_SUMMARY_HOUR),
+        /** Cada supervisor recibe además el resumen de su propio alcance. */
+        summaryToSupervisors: z.boolean().default(false),
         whatsappCritical: z.boolean().default(false),
         whatsappNumbers: z.array(z.string().regex(WHATSAPP_NUMBER, 'número inválido (usa formato +56912345678)')).max(10).default([]),
       })
@@ -69,6 +76,8 @@ const settingsSchema = z
       })
       .partial()
       .strict(),
+    /** Pestaña e-RUT: el Admin, los supervisores y los conductores muestran el e-RUT de la empresa al comprar. */
+    erutEnabled: z.boolean(),
     /** Webhook de alertas (n8n, Zapier, endpoint propio) para Push / WhatsApp / correo. */
     alertWebhookUrl: z.string().url().startsWith('https://').max(500).nullable(),
   })

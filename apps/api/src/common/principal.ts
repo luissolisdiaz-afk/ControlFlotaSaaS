@@ -1,4 +1,5 @@
 import type { TenantStatus, UserRole } from '@prisma/client';
+import type { PlatformPermission } from './platform-permissions';
 
 /**
  * Permisos que el Admin puede delegar al Subadmin (tenant.settings.subadminPermissions).
@@ -20,6 +21,8 @@ export const SUBADMIN_PERMISSIONS = [
   'documents.review',
   /** Ver la evaluación de conductores de su alcance, registrar multas y descartar eventos. */
   'drivers.scoring',
+  /** Conectar Power BI o Excel (feed OData) con los datos de su alcance. Requiere el plan con Power BI. */
+  'reporting.connect',
 ] as const;
 export type Permission = (typeof SUBADMIN_PERMISSIONS)[number];
 
@@ -27,8 +30,10 @@ export type Permission = (typeof SUBADMIN_PERMISSIONS)[number];
 export interface Principal {
   userId: string;
   role: UserRole;
-  /** NULL solo para SUPERADMIN. */
+  /** NULL solo para usuarios de la plataforma (SUPERADMIN y STAFF). */
   tenantId: string | null;
+  /** Privilegios de plataforma: SUPERADMIN todos; STAFF los que le otorgó el Superadmin. */
+  platformPermissions?: ReadonlySet<PlatformPermission>;
   tenantStatus: TenantStatus | null;
   /** Permisos efectivos: ADMIN tiene todos; SUBADMIN los propios o, si no tiene, los de la empresa. */
   permissions: ReadonlySet<Permission>;

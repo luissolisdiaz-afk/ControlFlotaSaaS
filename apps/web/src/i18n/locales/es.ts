@@ -1,5 +1,6 @@
 /** Español (idioma fuente). en.ts y pt.ts deben tener exactamente las mismas claves. */
 import { expensesEs } from './expenses';
+import { rendicionEs } from './rendicion';
 import { groupsEs } from './groups';
 import { documentsEs } from './documents';
 import { reportingEs } from './reporting';
@@ -7,16 +8,21 @@ import { scoringEs } from './scoring';
 import { kpisEs } from './kpis';
 import { extraEs } from './extra';
 import { vacationsEs } from './vacations';
+import { opsEs } from './platform-ops';
 import { auditLogEs } from './audit-log';
 import { paymentsEs } from './payments';
+import { leavesEs } from './leaves';
 
 const es = {
   ...extraEs,
   ...expensesEs,
+  ...rendicionEs,
   ...groupsEs,
   ...documentsEs,
   ...vacationsEs,
+  ...leavesEs,
   ...auditLogEs,
+  ...opsEs,
   ...reportingEs,
   ...scoringEs,
   ...kpisEs,
@@ -70,7 +76,7 @@ const es = {
     none: '',
   },
   enums: {
-    role: { SUPERADMIN: 'Superadmin', ADMIN: 'Admin empresa', SUBADMIN: 'Supervisor', WORKER: 'Conductor' },
+    role: { SUPERADMIN: 'Superadmin', STAFF: 'Equipo interno', ADMIN: 'Admin empresa', SUBADMIN: 'Supervisor', WORKER: 'Conductor' },
     tenantStatus: { TRIAL: 'Prueba', ACTIVE: 'Activa', SUSPENDED: 'Suspendida', CANCELLED: 'Cancelada' },
     vehicleType: {
       LIGHT_VEHICLE: 'Vehículo liviano',
@@ -155,6 +161,7 @@ const es = {
       'templates.write': 'Editar plantillas',
       'documents.review': 'Revisar y aprobar documentos renovados',
       'drivers.scoring': 'Ver la evaluación de conductores y registrar multas',
+      'reporting.connect': 'Conectar Power BI / Excel con los datos de su alcance',
     },
     legalDoc: {
       TERMS_OF_SERVICE: 'Términos y Condiciones',
@@ -169,6 +176,15 @@ const es = {
     },
   },
   errors: {
+    setup_done: 'La plataforma ya tiene administrador. Inicia sesión.',
+    invalid_setup_code: 'El código de instalación no coincide.',
+    demo_expired: 'La demo de tu empresa terminó. Escríbenos para activar tu plan.',
+    email_change_not_allowed: 'Solo el administrador puede cambiar el correo.',
+    last_superadmin: 'Debe quedar al menos un administrador de la plataforma.',
+    cannot_change_self: 'No puedes quitarte el rol ni desactivar tu propia cuenta.',
+    invalid_assignee: 'Elige a alguien del equipo de soporte.',
+    missing_permission: 'No tienes ese privilegio.',
+    tenant_not_active: 'Reactiva la empresa antes de darle una demo.',
     custom_dashboard_not_allowed: 'Tu gerente no te habilitó para armar tu propio dashboard.',
     widget_not_for_supervisor: 'La tabla de supervisores no va en el dashboard de un supervisor.',
     kpi_name_taken: 'Ya existe un KPI con ese nombre.',
@@ -176,6 +192,8 @@ const es = {
     supervisor_not_found: 'Elige un supervisor activo.',
     kpi_already_assigned: 'Ese supervisor ya tiene este KPI para ese grupo.',
     widget_needs_kpi: 'Los bloques de barras y tendencia necesitan un KPI.',
+    widget_needs_dimension: 'Elige qué dato reparte el gráfico de torta.',
+    reporting_not_allowed: 'Tu gerente no te autorizó a conectar Power BI / Excel.',
     invalid_driver_scope: 'Alguno de los conductores elegidos ya no existe.',
     substitute_same_as_absent: 'El reemplazante debe ser otra persona.',
     substitution_invalid_dates: 'La fecha de término debe ser igual o posterior a la de inicio.',
@@ -223,11 +241,11 @@ const es = {
     settings: 'Configuración',
     home: 'Mis vehículos',
     history: 'Mi historial',
-    preferences: 'Preferencias',
+    preferences: 'Mi cuenta y preferencias',
     billing: 'Facturación',
     messaging: 'Correo y WhatsApp',
     integrations: 'Integraciones GPS',
-    vacations: 'Vacaciones y licencias',
+    vacations: 'Reemplazos de supervisores',
   },
   auth: {
     title: 'Iniciar sesión',

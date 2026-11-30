@@ -215,5 +215,5 @@ export class SubstitutionsController {
   }
 }
 
-@Module({ controllers: [SubstitutionsController], providers: [SubstitutionsService] })
+@Module({ controllers: [SubstitutionsController], providers: [SubstitutionsService], exports: [SubstitutionsService] })
 export class SubstitutionsModule {}

@@ -5,28 +5,31 @@
 import { extractInvoice, normalizeRut, roundTo, type AmountField, type InvoiceExtraction } from '@expenses/invoice-extract';
 import { pdfToLines, type PdfJsLike } from '@expenses/pdf-lines';
 import { buildDemoInvoicePdf, type DemoInvoice } from '@expenses/simple-pdf';
+import { canApproveExpense, canDeleteExpense, canEditExpense, canSubmitExpense, statusOnSubmit, type ExpenseRef } from '@expenses/expense-rules';
 import { createZip } from '@/lib/zip';
 import { ApiError, type ApiClient } from '../client';
-import type { ExpenseCategory, ExpenseInvoice, ExpenseTotals } from '../expense-types';
+import type { ErutFile, ErutOverview, ExpenseCategory, ExpenseInvoice, ExpenseTotals } from '../expense-types';
 import type { UserRole } from '../types';
 import type { MockDb, MockUser } from './seed-data';
 import { DEMO_IDS } from './seed-data';
 import { SEED_IDS } from '@seed/ids';
 
-export type MockExpense = ExpenseInvoice & { tenantId: string; sha256: string; readValues: Partial<Record<AmountField, number | null>> };
-type DbWithExpenses = MockDb & { expenses?: MockExpense[] };
+export type MockExpense = Omit<ExpenseInvoice, 'can'> & { tenantId: string; sha256: string; readValues: Partial<Record<AmountField, number | null>> };
+type DbWithExpenses = MockDb & { expenses?: MockExpense[]; eruts?: Record<string, ErutFile> };
 
 interface Ctx {
   me(...roles: UserRole[]): Promise<{ db: MockDb; user: MockUser }>;
   persist(): Promise<void>;
   visibleVehicleIds(db: MockDb, user: MockUser): Set<string>;
+  /** Conductores que maneja el supervisor (incluye modo vacaciones). null = todos. */
+  driverScope(db: MockDb, user: MockUser): string[] | null;
 }
 
 const AMOUNTS: AmountField[] = ['netAmount', 'exemptAmount', 'taxAmount', 'otherTaxesAmount', 'totalAmount'];
 const clone = <T>(v: T): T => structuredClone(v);
 
 let pdfjsPromise: Promise<PdfJsLike> | null = null;
-function loadPdfJs(): Promise<PdfJsLike> {
+export function loadPdfJs(): Promise<PdfJsLike> {
   pdfjsPromise ??= (async () => {
     const [pdfjs, worker] = await Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]);
     pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
@@ -40,10 +43,20 @@ async function sha256(bytes: Uint8Array): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function toDataUrl(bytes: Uint8Array): string {
+function toDataUrl(bytes: Uint8Array, mime = 'application/pdf'): string {
   let bin = '';
   for (const b of bytes) bin += String.fromCharCode(b);
-  return `data:application/pdf;base64,${btoa(bin)}`;
+  return `data:${mime};base64,${btoa(bin)}`;
+}
+
+/** Tipo real por los primeros bytes (igual que la API). */
+function sniff(bytes: Uint8Array): string | null {
+  if (new TextDecoder().decode(bytes.subarray(0, 5)) === '%PDF-') return 'application/pdf';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+  if (new TextDecoder().decode(bytes.subarray(0, 4)) === 'RIFF' && new TextDecoder().decode(bytes.subarray(8, 12)) === 'WEBP') return 'image/webp';
+  if (new TextDecoder().decode(bytes.subarray(4, 8)) === 'ftyp') return 'image/heic';
+  return null;
 }
 
 function monthOf(e: Pick<ExpenseInvoice, 'issueDate' | 'createdAt'>): string {
@@ -124,6 +137,7 @@ export async function createDemoExpenses(db: MockDb): Promise<MockExpense[]> {
       groupId: vehicle?.groupId ?? null,
       uploadedById: uploader.id,
       uploadedByName: `${uploader.firstName} ${uploader.lastName}`,
+      uploadedByRole: uploader.role as 'ADMIN' | 'SUBADMIN',
       category: s.category,
       documentType: 'FACTURA',
       documentNumber,
@@ -136,8 +150,12 @@ export async function createDemoExpenses(db: MockDb): Promise<MockExpense[]> {
       extractionStatus: 'EXTRACTED',
       extraction: { sources: Object.fromEntries(AMOUNTS.map((f) => [f, 'PDF'])), warnings: [] },
       manuallyEdited: false,
-      reviewStatus: s.pending ? 'PENDING_REVIEW' : 'CONFIRMED',
+      reviewStatus: s.pending ? 'SUBMITTED' : 'CONFIRMED',
       reviewedAt: s.pending ? null : created,
+      reviewedByName: s.pending ? null : 'Admin Demo',
+      submittedAt: created,
+      rejectionReason: null,
+      fileMimeType: 'application/pdf',
       fileKey: key,
       fileSizeBytes: pdf.length,
       notes: null,
@@ -164,22 +182,40 @@ export class MockExpenses {
     return new Set([...(s.vehicleScope ?? []), ...inGroups]);
   }
 
-  private async session() {
-    const { db, user } = await this.ctx.me('ADMIN', 'SUBADMIN');
+  private async session(...roles: UserRole[]) {
+    const { db, user } = await this.ctx.me(...(roles.length ? roles : (['ADMIN', 'SUBADMIN', 'WORKER'] as UserRole[])));
+    if (user.role === 'WORKER' && !user.expensesEnabled) throw new ApiError('expenses_disabled', 403);
     const d = db as DbWithExpenses;
     if (!d.expenses) {
       d.expenses = await createDemoExpenses(db);
       await this.ctx.persist();
     }
     const tenant = db.tenants.find((t) => t.id === user.tenantId)!;
-    const mine = (e: MockExpense) => e.tenantId === user.tenantId && (user.role !== 'SUBADMIN' || e.uploadedById === user.id);
-    return { db, user, tenant, all: d.expenses, mine };
+    const scope = user.role === 'SUBADMIN' ? this.ctx.driverScope(db, user) : null;
+    const viewer = { userId: user.id, role: user.role, driverScope: scope };
+    // Igual que la API: borradores de otros no se ven; el supervisor ve lo enviado por sus conductores.
+    const mine = (e: MockExpense) => {
+      if (e.tenantId !== user.tenantId) return false;
+      if (e.uploadedById === user.id) return true;
+      if (user.role === 'WORKER' || e.reviewStatus === 'PENDING_REVIEW') return false;
+      if (user.role === 'ADMIN') return true;
+      return e.uploadedByRole === 'WORKER' && (!scope || scope.includes(e.uploadedById));
+    };
+    return { db, user, tenant, all: d.expenses, mine, viewer };
   }
 
-  private publicOf(e: MockExpense, db: MockDb): ExpenseInvoice {
+  private refOf(e: MockExpense): ExpenseRef {
+    return { uploadedById: e.uploadedById, uploaderRole: e.uploadedByRole ?? 'SUBADMIN', reviewStatus: e.reviewStatus };
+  }
+
+  private publicOf(e: MockExpense, db: MockDb, viewer?: Awaited<ReturnType<MockExpenses['session']>>['viewer']): ExpenseInvoice {
     const { tenantId: _t, sha256: _s, readValues: _r, ...rest } = e;
     const groupId = e.groupId ?? null;
-    return { ...clone(rest), groupId, groupName: groupId ? (db.vehicleGroups?.find((g) => g.id === groupId)?.name ?? null) : null };
+    const ref = this.refOf(e);
+    const can = viewer
+      ? { edit: canEditExpense(viewer, ref), submit: canSubmitExpense(viewer, ref), approve: canApproveExpense(viewer, ref), delete: canDeleteExpense(viewer, ref) }
+      : { edit: false, submit: false, approve: false, delete: false };
+    return { ...clone(rest), groupId, groupName: groupId ? (db.vehicleGroups?.find((g) => g.id === groupId)?.name ?? null) : null, can };
   }
   /** Igual que la API: un grupo archivado o fuera del alcance del supervisor no existe. */
   private checkGroup(s: Awaited<ReturnType<MockExpenses['session']>>, groupId: string | null | undefined) {
@@ -196,13 +232,21 @@ export class MockExpenses {
   }
 
   private checkVehicle(s: Awaited<ReturnType<MockExpenses['session']>>, vehicleId: string | null | undefined) {
-    if (vehicleId && !this.ctx.visibleVehicleIds(s.db, s.user).has(vehicleId)) throw new ApiError('vehicle_not_found', 404);
+    if (!vehicleId) return;
+    if (s.user.role === 'WORKER') {
+      if (!s.db.assignments.some((a) => a.vehicleId === vehicleId && a.driverId === s.user.id && !a.unassignedAt)) throw new ApiError('vehicle_not_found', 404);
+      return;
+    }
+    if (!this.ctx.visibleVehicleIds(s.db, s.user).has(vehicleId)) throw new ApiError('vehicle_not_found', 404);
   }
 
   upload: ApiClient['uploadExpense'] = async (file, input) => {
     const s = await this.session();
     const bytes = new Uint8Array(await file.arrayBuffer());
-    if (new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-') throw new ApiError('pdf_required', 415);
+    const mime = sniff(bytes);
+    if (mime === 'image/heic') throw new ApiError('heic_not_supported', 415);
+    if (!mime) throw new ApiError('file_type_not_allowed', 415);
+    const isPdf = mime === 'application/pdf';
     this.checkVehicle(s, input.vehicleId);
     const hash = await sha256(bytes);
     const same = s.all.find((e) => e.tenantId === s.user.tenantId && e.sha256 === hash);
@@ -210,17 +254,20 @@ export class MockExpenses {
     const chile = s.tenant.countryCode === 'CL';
     const opts = { taxRate: 0.19, decimals: chile ? 0 : 2, ownTaxId: s.tenant.taxId };
     let ex: InvoiceExtraction;
-    try {
-      ex = extractInvoice(await pdfToLines(await loadPdfJs(), bytes), opts);
-    } catch {
-      ex = { ...extractInvoice([], opts), warnings: ['no_text'] };
+    if (!isPdf) ex = { ...extractInvoice([], opts), documentType: 'FACTURA', status: 'MANUAL', sources: {}, warnings: [], netAmount: null, exemptAmount: null, taxAmount: null, otherTaxesAmount: null, totalAmount: null, issueDate: null, supplierName: null, supplierTaxId: null, documentNumber: null };
+    else {
+      try {
+        ex = extractInvoice(await pdfToLines(await loadPdfJs(), bytes), opts);
+      } catch {
+        ex = { ...extractInvoice([], opts), warnings: ['no_text'] };
+      }
     }
     if (ex.supplierTaxId && ex.documentNumber) {
       const dup = s.all.find((e) => e.tenantId === s.user.tenantId && e.supplierTaxId === ex.supplierTaxId && e.documentType === ex.documentType && e.documentNumber === ex.documentNumber);
       if (dup) throw new ApiError('duplicate_invoice', 409, undefined, { expenseId: dup.id });
     }
     const key = `expense/${crypto.randomUUID()}`;
-    s.db.files[key] = toDataUrl(bytes);
+    s.db.files[key] = toDataUrl(bytes, mime);
     const vehicle = input.vehicleId ? s.db.vehicles.find((v) => v.id === input.vehicleId) : null;
     if (!vehicle) this.checkGroup(s, input.groupId);
     const e: MockExpense = {
@@ -232,6 +279,7 @@ export class MockExpenses {
       groupId: vehicle ? (vehicle.groupId ?? null) : (input.groupId ?? null),
       uploadedById: s.user.id,
       uploadedByName: `${s.user.firstName} ${s.user.lastName}`,
+      uploadedByRole: s.user.role as 'ADMIN' | 'SUBADMIN' | 'WORKER',
       category: input.category,
       documentType: ex.documentType,
       documentNumber: ex.documentNumber,
@@ -250,8 +298,12 @@ export class MockExpenses {
       manuallyEdited: false,
       reviewStatus: 'PENDING_REVIEW',
       reviewedAt: null,
+      reviewedByName: null,
+      submittedAt: null,
+      rejectionReason: null,
       fileKey: key,
       fileSizeBytes: bytes.length,
+      fileMimeType: mime,
       notes: input.notes?.trim() || null,
       createdAt: new Date().toISOString(),
       sha256: hash,
@@ -259,7 +311,7 @@ export class MockExpenses {
     };
     s.all.push(e);
     await this.ctx.persist();
-    return this.publicOf(e, s.db);
+    return this.publicOf(e, s.db, s.viewer);
   };
 
   list: ApiClient['listExpenses'] = async (filter = {}) => {
@@ -273,11 +325,12 @@ export class MockExpenses {
           (!filter.vehicleId || e.vehicleId === filter.vehicleId) &&
           (!zone || (!!e.vehicleId && zone.has(e.vehicleId))) &&
           (!filter.groupId || (e.groupId ?? 'none') === filter.groupId) &&
-          (!filter.uploadedById || s.user.role !== 'ADMIN' || e.uploadedById === filter.uploadedById) &&
-          (!filter.status || e.reviewStatus === filter.status),
+          (!filter.uploadedById || s.user.role === 'WORKER' || e.uploadedById === filter.uploadedById) &&
+          (!filter.status || e.reviewStatus === filter.status) &&
+          (!filter.approvable || canApproveExpense(s.viewer, this.refOf(e))),
       )
       .sort((a, b) => (b.issueDate ?? '9999').localeCompare(a.issueDate ?? '9999') || b.createdAt.localeCompare(a.createdAt))
-      .map((e) => this.publicOf(e, s.db));
+      .map((e) => this.publicOf(e, s.db, s.viewer));
   };
 
   summary: ApiClient['getExpenseSummary'] = async (opts = {}) => {
@@ -290,7 +343,7 @@ export class MockExpenses {
     const scoped = s.all.filter(
       (e) =>
         s.mine(e) &&
-        (!opts.uploadedById || s.user.role !== 'ADMIN' || e.uploadedById === opts.uploadedById) &&
+        (!opts.uploadedById || s.user.role === 'WORKER' || e.uploadedById === opts.uploadedById) &&
         (!opts.groupId || (e.groupId ?? 'none') === opts.groupId) &&
         (!opts.vehicleId || e.vehicleId === opts.vehicleId) &&
         (!zone || (!!e.vehicleId && zone.has(e.vehicleId))),
@@ -314,12 +367,17 @@ export class MockExpenses {
     const byUploader = new Map<string, ExpenseTotals & { name: string }>();
     const byGroup = new Map<string, ExpenseTotals & { name: string | null; kind: string | null }>();
     const pending = { count: 0, total: 0 };
+    const awaiting = { count: 0, total: 0 };
+    const toApprove = { count: 0, total: 0 };
     for (const e of scoped) {
-      if (e.reviewStatus === 'PENDING_REVIEW') {
-        pending.count++;
-        pending.total += e.totalAmount ?? 0;
-        continue;
-      }
+      const bump = (b: { count: number; total: number }) => {
+        b.count++;
+        b.total += e.totalAmount ?? 0;
+      };
+      if (e.uploadedById === s.user.id && (e.reviewStatus === 'PENDING_REVIEW' || e.reviewStatus === 'REJECTED')) bump(pending);
+      if (e.uploadedById === s.user.id && e.reviewStatus === 'SUBMITTED') bump(awaiting);
+      if (canApproveExpense(s.viewer, this.refOf(e))) bump(toApprove);
+      if (e.reviewStatus !== 'CONFIRMED') continue;
       const m = e.issueDate!.slice(0, 7);
       if (months.has(m)) add(months.get(m)!, e);
       if (m === previousMonth) prevByVehicle.set(e.vehicleId ?? '', roundTo((prevByVehicle.get(e.vehicleId ?? '') ?? 0) + (e.documentType === 'NOTA_CREDITO' ? -1 : 1) * (e.totalAmount ?? 0), 2));
@@ -352,14 +410,18 @@ export class MockExpenses {
       byCategory: [...byCategory].map(([category, t]) => ({ category, ...t })).sort(desc),
       byVehicle: [...byVehicle].map(([vehicleId, t]) => ({ vehicleId: vehicleId || null, ...t })).sort(desc),
       byGroup: [...byGroup].map(([groupId, t]) => ({ groupId: groupId || null, ...t })).sort(desc),
-      byUploader: s.user.role === 'ADMIN' ? [...byUploader].map(([userId, t]) => ({ userId, ...t })).sort(desc) : [],
+      byUploader: s.user.role !== 'WORKER' ? [...byUploader].map(([userId, t]) => ({ userId, ...t })).sort(desc) : [],
       pendingReview: pending,
+      awaitingApproval: awaiting,
+      toApprove,
     };
   };
 
   update: ApiClient['updateExpense'] = async (id, patch) => {
     const s = await this.session();
     const e = this.find(s, id);
+    if (!canEditExpense(s.viewer, this.refOf(e))) throw new ApiError('expense_locked', 409);
+    if (patch.confirm && !canSubmitExpense(s.viewer, this.refOf(e))) throw new ApiError('expense_locked', 409);
     const next: MockExpense = { ...e };
     if (patch.vehicleId !== undefined) {
       this.checkVehicle(s, patch.vehicleId);
@@ -381,15 +443,13 @@ export class MockExpenses {
     }
     for (const f of AMOUNTS) if (patch[f] !== undefined) next[f] = patch[f] == null ? null : roundTo(patch[f]!, s.tenant.countryCode === 'CL' ? 0 : 2);
     next.manuallyEdited = AMOUNTS.some((f) => (next[f] ?? null) !== (e.readValues[f] ?? null));
-    if (patch.confirm || e.reviewStatus === 'CONFIRMED') {
-      const missing = AMOUNTS.filter((f) => next[f] == null).length || !next.issueDate;
-      if (missing) throw new ApiError('expense_incomplete', 422);
-      const sum = roundTo(next.netAmount! + next.exemptAmount! + next.taxAmount! + next.otherTaxesAmount!, 2);
-      if (sum !== next.totalAmount) throw new ApiError('totals_do_not_add_up', 422, undefined, { expectedTotal: sum });
-      if (e.reviewStatus !== 'CONFIRMED') {
-        next.reviewStatus = 'CONFIRMED';
-        next.reviewedAt = new Date().toISOString();
-      }
+    if (patch.confirm || e.reviewStatus === 'CONFIRMED') this.assertComplete(next);
+    if (patch.confirm) {
+      next.reviewStatus = statusOnSubmit(s.user.role as 'ADMIN' | 'SUBADMIN' | 'WORKER');
+      next.submittedAt = new Date().toISOString();
+      next.rejectionReason = null;
+      next.reviewedAt = next.reviewStatus === 'CONFIRMED' ? next.submittedAt : null;
+      next.reviewedByName = next.reviewStatus === 'CONFIRMED' ? `${s.user.firstName} ${s.user.lastName}` : null;
     }
     if (next.supplierTaxId && next.documentNumber) {
       const dup = s.all.find((x) => x.id !== e.id && x.tenantId === e.tenantId && x.supplierTaxId === next.supplierTaxId && x.documentType === next.documentType && x.documentNumber === next.documentNumber);
@@ -397,12 +457,113 @@ export class MockExpenses {
     }
     Object.assign(e, next);
     await this.ctx.persist();
-    return this.publicOf(e, s.db);
+    return this.publicOf(e, s.db, s.viewer);
+  };
+
+  private assertComplete(e: MockExpense) {
+    if (AMOUNTS.some((f) => e[f] == null) || !e.issueDate) throw new ApiError('expense_incomplete', 422);
+    const sum = roundTo(e.netAmount! + e.exemptAmount! + e.taxAmount! + e.otherTaxesAmount!, 2);
+    if (sum !== e.totalAmount) throw new ApiError('totals_do_not_add_up', 422, undefined, { expectedTotal: sum });
+  }
+
+  approve: ApiClient['approveExpense'] = async (id, patch = {}) => {
+    if (Object.values(patch).some((v) => v !== undefined)) await this.update(id, patch);
+    const s = await this.session('ADMIN', 'SUBADMIN');
+    const e = this.find(s, id);
+    if (!canApproveExpense(s.viewer, this.refOf(e))) throw new ApiError('cannot_approve_expense', 403);
+    this.assertComplete(e);
+    Object.assign(e, { reviewStatus: 'CONFIRMED', reviewedAt: new Date().toISOString(), reviewedByName: `${s.user.firstName} ${s.user.lastName}`, rejectionReason: null });
+    await this.ctx.persist();
+    return this.publicOf(e, s.db, s.viewer);
+  };
+
+  reject: ApiClient['rejectExpense'] = async (id, reason) => {
+    const s = await this.session('ADMIN', 'SUBADMIN');
+    const e = this.find(s, id);
+    if (!canApproveExpense(s.viewer, this.refOf(e))) throw new ApiError('cannot_approve_expense', 403);
+    if (reason.trim().length < 3) throw new ApiError('validation_error', 400);
+    Object.assign(e, { reviewStatus: 'REJECTED', reviewedAt: new Date().toISOString(), reviewedByName: `${s.user.firstName} ${s.user.lastName}`, rejectionReason: reason.trim() });
+    await this.ctx.persist();
+    return this.publicOf(e, s.db, s.viewer);
+  };
+
+  listDrivers: ApiClient['listExpenseDrivers'] = async () => {
+    const { db, user } = await this.ctx.me('ADMIN', 'SUBADMIN');
+    const scope = user.role === 'SUBADMIN' ? this.ctx.driverScope(db, user) : null;
+    return db.users
+      .filter((u) => u.tenantId === user.tenantId && u.role === 'WORKER' && u.isActive && (!scope || scope.includes(u.id)))
+      .map((u) => ({ id: u.id, name: `${u.firstName} ${u.lastName}`, expensesEnabled: !!u.expensesEnabled }));
+  };
+
+  setDriverAccess: ApiClient['setExpenseDriverAccess'] = async (driverId, enabled) => {
+    const { db, user } = await this.ctx.me('ADMIN', 'SUBADMIN');
+    const scope = user.role === 'SUBADMIN' ? this.ctx.driverScope(db, user) : null;
+    const d = db.users.find((u) => u.id === driverId && u.tenantId === user.tenantId && u.role === 'WORKER');
+    if (!d || (scope && !scope.includes(d.id))) throw new ApiError('driver_not_found', 404);
+    d.expensesEnabled = enabled;
+    await this.ctx.persist();
+    return { id: d.id, name: `${d.firstName} ${d.lastName}`, expensesEnabled: enabled };
+  };
+
+  // --- e-RUT -------------------------------------------------------------------------------------
+  private async erutCtx() {
+    const { db, user } = await this.ctx.me('ADMIN', 'SUBADMIN', 'WORKER');
+    const d = db as DbWithExpenses;
+    d.eruts ??= {};
+    const tenant = db.tenants.find((t) => t.id === user.tenantId)!;
+    const scope = user.role === 'SUBADMIN' ? this.ctx.driverScope(db, user) : null;
+    const manages = (u: MockUser) =>
+      u.tenantId === user.tenantId && u.isActive && u.id !== user.id && (user.role === 'ADMIN' ? u.role !== 'SUPERADMIN' : user.role === 'SUBADMIN' && u.role === 'WORKER' && (!scope || scope.includes(u.id)));
+    return { db, user, eruts: d.eruts, enabled: !!tenant.settings.erutEnabled, manages };
+  }
+
+  erut: ApiClient['getErut'] = async (): Promise<ErutOverview> => {
+    const c = await this.erutCtx();
+    if (!c.enabled) return { enabled: false, mine: null, people: [] };
+    return {
+      enabled: true,
+      mine: c.eruts[c.user.id] ?? null,
+      people: c.db.users.filter(c.manages).map((u) => ({ userId: u.id, name: `${u.firstName} ${u.lastName}`, role: u.role as 'ADMIN' | 'SUBADMIN' | 'WORKER', erut: c.eruts[u.id] ?? null })),
+    };
+  };
+
+  uploadErut: ApiClient['uploadErut'] = async (file, userIds) => {
+    const c = await this.erutCtx();
+    if (c.user.role === 'WORKER') throw new ApiError('forbidden', 403);
+    if (!c.enabled) throw new ApiError('erut_disabled', 403);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (sniff(bytes) !== 'application/pdf') throw new ApiError('pdf_required', 415);
+    const targets = userIds?.length ? userIds : [c.user.id];
+    for (const id of targets) {
+      const u = c.db.users.find((x) => x.id === id);
+      if (id !== c.user.id && (!u || !c.manages(u))) throw new ApiError('user_not_found', 404);
+    }
+    for (const id of targets) {
+      const old = c.eruts[id];
+      if (old) delete c.db.files[old.fileKey];
+      const key = `erut/${crypto.randomUUID()}`;
+      c.db.files[key] = toDataUrl(bytes);
+      c.eruts[id] = { fileKey: key, fileSizeBytes: bytes.length, uploadedByName: `${c.user.firstName} ${c.user.lastName}`, uploadedAt: new Date().toISOString() };
+    }
+    await this.ctx.persist();
+    return this.erut();
+  };
+
+  deleteErut: ApiClient['deleteErut'] = async (userId) => {
+    const c = await this.erutCtx();
+    const u = c.db.users.find((x) => x.id === userId);
+    if (c.user.role === 'WORKER' || (userId !== c.user.id && (!u || !c.manages(u)))) throw new ApiError('user_not_found', 404);
+    const old = c.eruts[userId];
+    if (!old) throw new ApiError('not_found', 404);
+    delete c.db.files[old.fileKey];
+    delete c.eruts[userId];
+    await this.ctx.persist();
   };
 
   remove: ApiClient['deleteExpense'] = async (id) => {
     const s = await this.session();
     const e = this.find(s, id);
+    if (!canDeleteExpense(s.viewer, this.refOf(e))) throw new ApiError('expense_locked', 409);
     s.all.splice(s.all.indexOf(e), 1);
     delete s.db.files[e.fileKey];
     await this.ctx.persist();
@@ -417,13 +578,14 @@ export class MockExpenses {
     const csv = ['Fecha;Proveedor;RUT;Tipo;Folio;Vehículo;Grupo / cliente;Categoría;Neto;Exento;IVA;Otros impuestos;Total;Estado;Subida por;Archivo'];
     rows.reverse().forEach((e, i) => {
       const src = s.db.files[e.fileKey];
-      const name = `${String(i + 1).padStart(3, '0')} - ${clean(`${e.issueDate ?? 'sin-fecha'} - ${e.supplierName ?? 'Proveedor'} - ${e.documentType} ${e.documentNumber ?? ''}`)}.pdf`;
+      const ext = e.fileMimeType === 'image/png' ? 'png' : e.fileMimeType === 'image/webp' ? 'webp' : e.fileMimeType?.startsWith('image/') ? 'jpg' : 'pdf';
+      const name = `${String(i + 1).padStart(3, '0')} - ${clean(`${e.issueDate ?? 'sin-fecha'} - ${e.supplierName ?? 'Proveedor'} - ${e.documentType} ${e.documentNumber ?? ''}`)}.${ext}`;
       if (src) {
         const bin = atob(src.split(',')[1] ?? '');
         files.push({ name, data: Uint8Array.from(bin, (c) => c.charCodeAt(0)) });
       }
       csv.push(
-        [e.issueDate, e.supplierName, e.supplierTaxId, e.documentType, e.documentNumber, e.vehicleIdentifier, e.groupName, e.category, e.netAmount, e.exemptAmount, e.taxAmount, e.otherTaxesAmount, e.totalAmount, e.reviewStatus === 'CONFIRMED' ? 'Confirmada' : 'Por revisar', e.uploadedByName, name]
+        [e.issueDate, e.supplierName, e.supplierTaxId, e.documentType, e.documentNumber, e.vehicleIdentifier, e.groupName, e.category, e.netAmount, e.exemptAmount, e.taxAmount, e.otherTaxesAmount, e.totalAmount, ({ PENDING_REVIEW: 'Borrador', SUBMITTED: 'Por aprobar', CONFIRMED: 'Aprobada', REJECTED: 'Rechazada' } as const)[e.reviewStatus], e.uploadedByName, name]
           .map((v) => (v == null ? '' : String(v).replace(/;/g, ',')))
           .join(';'),
       );

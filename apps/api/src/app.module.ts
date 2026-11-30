@@ -10,9 +10,12 @@ import { AuthModule } from './auth/auth.module';
 import { BillingPortalModule } from './billing-portal/billing-portal.controller';
 import { env } from './config/env';
 import { ExpensesModule } from './expenses/expenses.controller';
+import { ErutModule } from './erut/erut.controller';
 import { DriverScoringModule } from './driver-scoring/driver-scoring.controller';
 import { DashboardModule } from './dashboard/dashboard.controller';
 import { KpisModule } from './kpis/kpis.controller';
+import { LeavesModule } from './leaves/leaves.controller';
+import { SummaryModule } from './summaries/summary.service';
 import { GeoModule } from './geo/geo.service';
 import { GpsModule } from './gps/gps.controller';
 import { HealthModule } from './health/health.module';
@@ -21,6 +24,8 @@ import { MailModule } from './mail/mail.service';
 import { MessagingModule } from './messaging/platform-settings.controller';
 import { PlatformModule } from './platform/platform.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { SetupModule } from './setup/setup.controller';
+import { SupportModule } from './support/tickets.controller';
 import { SubstitutionsModule } from './supervisors/substitutions.controller';
 import { ReportingModule } from './reporting/reporting.controller';
 import { SubmissionsModule } from './submissions/submissions.controller';
@@ -48,6 +53,8 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     AuthModule,
     HealthModule,
     PlatformModule,
+    SetupModule,
+    SupportModule,
     TenantModule,
     UsersModule,
     VehiclesModule,
@@ -60,12 +67,15 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     DashboardModule,
     GpsModule,
     ExpensesModule,
+    ErutModule,
     SubstitutionsModule,
     RenewalsModule,
     ReportingModule,
     DriverScoringModule,
     KpisModule,
     BillingPortalModule,
+    LeavesModule,
+    SummaryModule,
   ],
   // El throttler va antes del guard de autenticación (registrado en AuthModule).
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

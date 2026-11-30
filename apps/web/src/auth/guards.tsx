@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { Spinner } from '@/components/ui/misc';
-import type { UserRole } from '@/lib/api';
+import type { PlatformPermission, UserRole } from '@/lib/api';
 import { AcceptTermsPage } from '@/pages/auth/accept-terms-page';
 import { homePathFor, useAuth } from './auth-context';
 
@@ -15,15 +15,19 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-/** Restringe una ruta a ciertos roles (la API aplica la misma regla con RolesGuard). */
-export function RequireRole({ roles, children }: { roles: UserRole[]; children: ReactNode }) {
-  const { session } = useAuth();
+/**
+ * Restringe una ruta a ciertos roles (la API aplica la misma regla con RolesGuard). El staff
+ * de la plataforma entra si la ruta lo admite y tiene el privilegio `platform`.
+ */
+export function RequireRole({ roles, platform, children }: { roles: UserRole[]; platform?: PlatformPermission; children: ReactNode }) {
+  const { session, canPlatform } = useAuth();
   if (!session) return null;
-  if (!roles.includes(session.user.role)) return <Navigate to={homePathFor(session.user.role)} replace />;
+  const staffOk = session.user.role === 'STAFF' && platform !== undefined && canPlatform(platform);
+  if (!roles.includes(session.user.role) && !staffOk) return <Navigate to={homePathFor(session.user.role, session.platformPermissions)} replace />;
   return <>{children}</>;
 }
 
 export function HomeRedirect() {
   const { session } = useAuth();
-  return <Navigate to={session ? homePathFor(session.user.role) : '/login'} replace />;
+  return <Navigate to={session ? homePathFor(session.user.role, session.platformPermissions) : '/login'} replace />;
 }

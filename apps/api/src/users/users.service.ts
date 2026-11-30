@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuthService, unusablePasswordHash } from '../auth/auth.service';
 import { TokenService } from '../auth/token.service';
-import { conflict, forbidden, notFound, unprocessable } from '../common/api-error';
+import { ApiError, conflict, forbidden, notFound, unprocessable } from '../common/api-error';
 import { AuditService } from '../audit/audit.service';
 import { canSeeDriver, driverFilter, type TenantPrincipal } from '../common/principal';
 import { serializeUser } from '../common/serialize';
@@ -153,6 +153,8 @@ export class UsersService {
     if (actor.role === 'SUBADMIN') {
       if (target.role !== 'WORKER' || !canSeeDriver(actor, target.id)) throw notFound();
       if ((patch.role && patch.role !== 'WORKER') || patch.isActive !== undefined) throw forbidden();
+      // El correo es el usuario de acceso: solo lo cambian el gerente (Admin) y el dueño de la plataforma.
+      if (patch.email !== undefined && patch.email.trim().toLowerCase() !== target.email) throw new ApiError('email_change_not_allowed', 403, 'Solo el administrador puede cambiar el correo');
     }
 
     const scope = await this.scopeData(actor, patch.role ?? target.role, { permissions, vehicleScope, driverScope, groupScope });

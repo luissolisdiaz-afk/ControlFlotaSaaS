@@ -2,10 +2,10 @@
  * Tipos de los KPI de supervisores (GET/POST /kpis/...). Las constantes y reglas vienen de la
  * API (`@kpis/kpi-rules`) para que la web y el backend calculen igual.
  */
-import type { KpiDirection, KpiFilters, KpiMetric, KpiMetricInfo, KpiNormalizer, KpiPeriod, KpiPeriodRange, KpiStatus, KpiUnit, KpiWidget, KpiWidgetType, KPI_PRESETS } from '@kpis/kpi-rules';
+import type { BreakdownDimension, BreakdownSlice, KpiChartKind, KpiDirection, KpiFilters, KpiMetric, KpiMetricInfo, KpiNormalizer, KpiPeriod, KpiPeriodRange, KpiStatus, KpiUnit, KpiWidget, KpiWidgetType, KPI_PRESETS } from '@kpis/kpi-rules';
 import type { UUID } from './types';
 
-export type { KpiDirection, KpiFilters, KpiMetric, KpiNormalizer, KpiPeriod, KpiStatus, KpiUnit, KpiWidget, KpiWidgetType };
+export type { BreakdownDimension, BreakdownSlice, KpiChartKind, KpiDirection, KpiFilters, KpiMetric, KpiNormalizer, KpiPeriod, KpiStatus, KpiUnit, KpiWidget, KpiWidgetType };
 
 export interface KpiCatalog {
   metrics: (KpiMetricInfo & { metric: KpiMetric })[];
@@ -128,4 +128,17 @@ export interface KpiDashboardLayout {
 /** Dashboard que el gerente le entrega a un supervisor. */
 export interface KpiSupervisorDashboard extends KpiDashboardLayout {
   supervisorId: UUID;
+}
+
+/** Reparto de un dato de la flota para los gráficos de torta / dona (GET /kpis/breakdown). */
+export interface KpiBreakdown {
+  dimension: BreakdownDimension;
+  unit: 'CURRENCY' | 'COUNT';
+  currency: string;
+  /** Foto de hoy (p. ej. vehículos por estado): no depende del período. */
+  snapshot: boolean;
+  period: KpiPeriodRange & { current: boolean };
+  total: number;
+  /** De mayor a menor, máximo 6 (las menores se juntan en OTHER). */
+  slices: BreakdownSlice[];
 }

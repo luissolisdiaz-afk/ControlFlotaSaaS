@@ -19,7 +19,7 @@ import {
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { ApiError } from '../common/api-error';
-import { Public, Roles, TenantUser } from '../common/decorators';
+import { Public, RequirePermission, Roles, TenantUser } from '../common/decorators';
 import type { TenantPrincipal } from '../common/principal';
 import { parse } from '../common/zod';
 import { env } from '../config/env';
@@ -89,9 +89,10 @@ function odataHeaders(res: Response): void {
 export class ODataController {
   constructor(private readonly odata: ODataService) {}
 
+  /** Conjuntos de la clave; la de un supervisor solo recibe los que se pueden acotar a su alcance. */
   private allowed(req: RequestWithKey) {
-    const names = req.apiKey!.datasets;
-    return DATASETS.filter((d) => names.includes(d.name));
+    const { datasets: names, scope } = req.apiKey!;
+    return DATASETS.filter((d) => names.includes(d.name) && (!scope || !!d.scope));
   }
 
   @Get()
@@ -114,7 +115,7 @@ export class ODataController {
     odataHeaders(res);
     res.type('text/plain');
     const query = parseQuery(ds, q);
-    return String(await this.odata.count(ds, req.apiKey!.tenantId, query));
+    return String(await this.odata.count(ds, req.apiKey!.tenantId, query, req.apiKey!.scope));
   }
 
   @Get(':set')
@@ -122,8 +123,8 @@ export class ODataController {
     const ds = this.dataset(req, set);
     const prefer = typeof req.headers.prefer === 'string' ? req.headers.prefer : undefined;
     const query = parseQuery(ds, q, prefer);
-    const tenantId = req.apiKey!.tenantId;
-    const [page, total] = await Promise.all([this.odata.page(ds, tenantId, query), query.count ? this.odata.count(ds, tenantId, query) : Promise.resolve(null)]);
+    const { tenantId, scope } = req.apiKey!;
+    const [page, total] = await Promise.all([this.odata.page(ds, tenantId, query, scope), query.count ? this.odata.count(ds, tenantId, query, scope) : Promise.resolve(null)]);
 
     odataHeaders(res);
     res.type('application/json; odata.metadata=minimal');
@@ -146,7 +147,7 @@ export class ODataController {
   private dataset(req: RequestWithKey, set: string) {
     const ds = findDataset(set);
     if (!ds) throw new ApiError('odata_not_found', 404, `No existe el conjunto de datos "${set}"`);
-    if (!req.apiKey!.datasets.includes(ds.name)) throw new ApiError('dataset_not_allowed', 403, `Esta clave no tiene acceso a ${ds.name}`);
+    if (!this.allowed(req).includes(ds)) throw new ApiError('dataset_not_allowed', 403, `Esta clave no tiene acceso a ${ds.name}`);
     return ds;
   }
 }
@@ -160,22 +161,28 @@ const createKeySchema = z
   })
   .strict();
 
-/** Gestión de claves de la API de reportes: solo el Admin de la empresa. */
+/**
+ * Gestión de claves de la API de reportes. El Admin ve y revoca todas; el supervisor, solo si
+ * el gerente le dio el permiso "reporting.connect", crea y revoca las suyas (que solo leen su alcance).
+ */
 @Controller('tenant/reporting')
-@Roles('ADMIN')
+@Roles('ADMIN', 'SUBADMIN')
+@RequirePermission('reporting.connect')
 export class ReportingKeysController {
   constructor(private readonly keys: ApiKeysService) {}
 
   /** Estado de la función, URL del feed, catálogo de conjuntos y claves existentes. */
   @Get()
   async overview(@TenantUser() user: TenantPrincipal) {
-    const [enabled, keys] = await Promise.all([this.keys.featureEnabled(user.tenantId), this.keys.list(user.tenantId)]);
+    const [enabled, keys] = await Promise.all([this.keys.featureEnabled(user.tenantId), this.keys.list(user)]);
     return {
       enabled,
       feature: POWERBI_FEATURE,
       odataUrl: odataBaseUrl(),
       maxActiveKeys: MAX_ACTIVE_KEYS,
-      datasets: DATASETS.map((d) => ({
+      /** Las claves de un supervisor solo leen los datos de su alcance. */
+      scoped: user.role !== 'ADMIN',
+      datasets: DATASETS.filter((d) => user.role === 'ADMIN' || !!d.scope).map((d) => ({
         name: d.name,
         title: d.title,
         description: d.description,
@@ -194,7 +201,7 @@ export class ReportingKeysController {
 
   @Delete('keys/:id')
   revoke(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string) {
-    return this.keys.revoke(user.tenantId, user.userId, id);
+    return this.keys.revoke(user, id);
   }
 }
 

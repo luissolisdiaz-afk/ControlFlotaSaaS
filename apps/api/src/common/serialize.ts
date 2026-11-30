@@ -1,3 +1,4 @@
+import { summaryPrefsOf } from '../summaries/summary-rules';
 import type {
   ChecklistSubmission,
   ChecklistTemplate,
@@ -12,17 +13,28 @@ import type {
 } from '@prisma/client';
 import { checklistRulesOf } from '../checklists/daily-requirement';
 import { documentRulesOf } from '../documents/prt-rules';
+import { erutEnabledOf } from '../erut/erut-settings';
 
 /**
  * Conversión de filas Prisma a la forma JSON del contrato (apps/web/src/lib/api/types.ts):
  * fechas ISO-8601 UTC, columnas `@db.Date` como `YYYY-MM-DD`, decimales como number.
  * Nunca se exponen hashes, secretos ni columnas internas.
  */
+/** Frecuencia, hora y supervisores del resumen por correo (con la migración del antiguo "resumen diario"). */
+function summaryNotifications(settings: unknown) {
+  const p = summaryPrefsOf(settings);
+  return { summaryFrequency: p.frequency, summaryHour: p.hour, summaryToSupervisors: p.toSupervisors };
+}
+
 export const DEFAULT_NOTIFICATIONS = {
   criticalEmail: true,
   recipients: [] as string[],
   documentExpiryDays: 30,
   dailyDigest: false,
+  /** Resumen por correo (OFF, DAILY, WEEKLY o MONTHLY) a la hora local elegida. */
+  summaryFrequency: 'OFF' as 'OFF' | 'DAILY' | 'WEEKLY' | 'MONTHLY',
+  summaryHour: 8,
+  summaryToSupervisors: false,
   /** WhatsApp (número central "Control Flota") solo para alertas críticas. */
   whatsappCritical: false,
   /** Números destino en formato internacional, p. ej. "+56912345678". */
@@ -84,7 +96,7 @@ export function serializeTenant(t: Tenant, billing?: TenantBilling) {
     distanceUnit: t.distanceUnit,
     volumeUnit: t.volumeUnit,
     vehicleIdentifierLabel: t.vehicleIdentifierLabel,
-    settings: { subadminPermissions: settings.subadminPermissions ?? [], notifications: { ...DEFAULT_NOTIFICATIONS, ...((settings.notifications as object) ?? {}) }, gpsRules: gpsRulesOf(t.settings), documentRules: documentRulesOf(t.settings), checklistRules: checklistRulesOf(t.settings) },
+    settings: { subadminPermissions: settings.subadminPermissions ?? [], notifications: { ...DEFAULT_NOTIFICATIONS, ...((settings.notifications as object) ?? {}), ...summaryNotifications(t.settings) }, gpsRules: gpsRulesOf(t.settings), documentRules: documentRulesOf(t.settings), checklistRules: checklistRulesOf(t.settings), erutEnabled: erutEnabledOf(t.settings) },
     monthlyFee: billing?.monthlyFee ?? null,
     currency: billing?.currency ?? null,
     alertWebhookUrl: t.alertWebhookUrl, // el secreto HMAC nunca se devuelve
@@ -121,6 +133,8 @@ export function serializeUser(u: User) {
     vehicleScope: (u.vehicleScope as string[] | null) ?? null,
     driverScope: (u.driverScope as string[] | null) ?? null,
     groupScope: (u.groupScope as string[] | null) ?? null,
+    /** Solo conductor: su supervisor lo habilitó para rendir gastos. */
+    expensesEnabled: u.expensesEnabled,
     isActive: u.isActive,
     lastLoginAt: iso(u.lastLoginAt),
     createdAt: u.createdAt.toISOString(),

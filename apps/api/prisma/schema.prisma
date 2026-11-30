@@ -33,6 +33,7 @@ datasource db {
 
 enum UserRole {
   SUPERADMIN // Dueño de la plataforma SaaS (sin tenant)
+  STAFF // Trabajador interno de la plataforma (sin tenant): soporte, tickets, activar cuentas según sus privilegios
   ADMIN // Admin Empresa
   SUBADMIN // Supervisor / Jefe de Operaciones
   WORKER // Trabajador / Conductor
@@ -341,13 +342,19 @@ enum ExpenseExtractionStatus {
   EXTRACTED // Neto, IVA y total leídos del PDF y cuadran
   PARTIAL // Algún monto se calculó o no cuadra: revisar
   FAILED // PDF sin texto (escaneado) o ilegible: ingresar a mano
+  MANUAL // Foto de la boleta o factura: los datos se ingresan a mano
 
   @@map("expense_extraction_status")
 }
 
+// Rendición: quien sube revisa los datos (PENDING_REVIEW) y la envía (SUBMITTED). El gasto del
+// supervisor lo aprueba el Admin; el del conductor, su supervisor (o el Admin). Solo CONFIRMED
+// suma al gasto. Rechazada (REJECTED) vuelve a quien la subió para corregir y reenviar.
 enum ExpenseReviewStatus {
   PENDING_REVIEW
+  SUBMITTED
   CONFIRMED
+  REJECTED
 
   @@map("expense_review_status")
 }
@@ -457,6 +464,9 @@ model Tenant {
   dataExport   Json?     @map("data_export") @db.JsonB
   dataPurgedAt DateTime? @map("data_purged_at") @db.Timestamptz(3)
 
+  // Demo: último aviso de "quedan N días" enviado (para avisar una sola vez por umbral).
+  trialNoticeDays Int? @map("trial_notice_days")
+
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -477,8 +487,10 @@ model Tenant {
   paymentProofs        PaymentProof[]
   subscription         BillingSubscription?
   expenseInvoices      ExpenseInvoice[]
+  erutDocuments        ErutDocument[]
   documentRenewals     VehicleDocumentRenewal[]
   substitutions        SupervisorSubstitution[]
+  leaveRequests        LeaveRequest[]
   auditLogs            AuditLog[]
   drivingEvents        DrivingEvent[]
   trafficFines         TrafficFine[]
@@ -489,6 +501,7 @@ model Tenant {
   planRef              Plan                     @relation(fields: [plan], references: [code], onDelete: Restrict, onUpdate: Cascade)
   cancelRequestedBy    User?                    @relation("TenantCancelRequestedBy", fields: [cancelRequestedById], references: [id], onDelete: SetNull)
   apiKeys              ApiKey[]
+  supportTickets       SupportTicket[]
 
   @@index([status])
   @@index([dataPurgeAt])
@@ -518,6 +531,8 @@ model User {
   driverLicenseClass     String?   @map("driver_license_class") @db.VarChar(20)
   driverLicenseExpiresAt DateTime? @map("driver_license_expires_at") @db.Date
 
+  // SUBADMIN: permisos propios (NULL = los de la empresa). STAFF: privilegios de plataforma
+  // que le otorga el Superadmin (src/common/platform-permissions.ts).
   // Solo SUBADMIN: permisos propios (NULL = los de la empresa), vehículos y conductores que
   // maneja (NULL = todos, incluidos los que se creen después). Arreglos JSON de strings / UUIDs.
   // Los define únicamente el Admin de la empresa.
@@ -527,6 +542,9 @@ model User {
   // Grupos (cliente final / zona) que maneja: ve todos sus vehículos, también los que se
   // agreguen después. NULL = sin restricción por grupo (manda vehicle_scope).
   groupScope   Json? @map("group_scope") @db.JsonB
+
+  // Solo WORKER: su supervisor (o el Admin) lo autoriza a rendir gastos desde su app.
+  expensesEnabled Boolean @default(false) @map("expenses_enabled")
 
   isActive    Boolean   @default(true) @map("is_active")
   lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(3)
@@ -575,6 +593,15 @@ model User {
   kpiAssignments               KpiAssignment[]            @relation("KpiAssignmentSupervisor")
   kpiAssignmentsCreated        KpiAssignment[]            @relation("KpiAssignmentCreatedBy")
   kpiDashboard                 KpiDashboard?
+  ticketsCreated               SupportTicket[]            @relation("TicketCreatedBy")
+  ticketsAssigned              SupportTicket[]            @relation("TicketAssignee")
+  ticketMessages               SupportTicketMessage[]
+  leaveRequests                LeaveRequest[]             @relation("LeaveRequester")
+  leaveRequestsSubmitted       LeaveRequest[]             @relation("LeaveSubmitter")
+  leaveRequestsReviewed        LeaveRequest[]             @relation("LeaveReviewer")
+  leaveRequestsCancelled       LeaveRequest[]             @relation("LeaveCanceller")
+  erut                         ErutDocument?              @relation("ErutOwner")
+  erutsUploaded                ErutDocument[]             @relation("ErutUploader")
 
   // Destino de las FK compuestas (id, tenant_id) desde tablas del tenant.
   @@unique([id, tenantId])
@@ -992,6 +1019,8 @@ model Attachment {
   expenseInvoice ExpenseInvoice?
   renewalFile    VehicleDocumentRenewalFile?
   paymentProof   PaymentProof?
+  leaveRequest   LeaveRequest?
+  erut           ErutDocument?
 
   @@unique([id, tenantId])
   @@index([tenantId, submissionId])
@@ -1324,7 +1353,7 @@ model ExpenseInvoice {
   // vehículo pasa después a otro grupo (el historial por cliente no se reescribe).
   groupId      String? @map("group_id") @db.Uuid
   uploadedById String  @map("uploaded_by_id") @db.Uuid
-  attachmentId String  @map("attachment_id") @db.Uuid // El PDF
+  attachmentId String  @map("attachment_id") @db.Uuid // El PDF o la foto
 
   category       ExpenseCategory
   documentType   ExpenseDocumentType @default(FACTURA) @map("document_type")
@@ -1348,6 +1377,8 @@ model ExpenseInvoice {
   reviewStatus     ExpenseReviewStatus     @default(PENDING_REVIEW) @map("review_status")
   reviewedById     String?                 @map("reviewed_by_id") @db.Uuid
   reviewedAt       DateTime?               @map("reviewed_at") @db.Timestamptz(3)
+  submittedAt      DateTime?               @map("submitted_at") @db.Timestamptz(3)
+  rejectionReason  String?                 @map("rejection_reason") @db.VarChar(500)
 
   fileSha256 String   @map("file_sha256") @db.Char(64) // Evita subir dos veces el mismo PDF
   notes      String?
@@ -1370,6 +1401,7 @@ model ExpenseInvoice {
   @@index([tenantId, uploadedById, issueDate])
   @@index([vehicleId])
   @@index([tenantId, groupId, issueDate])
+  @@index([tenantId, reviewStatus])
   @@map("expense_invoices")
 }
 
@@ -1421,9 +1453,75 @@ model SupervisorSubstitution {
   createdBy   User?  @relation("SubstitutionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   cancelledBy User?  @relation("SubstitutionCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
 
+  leaveRequest LeaveRequest?
+
   @@index([tenantId, substituteId, endsOn]) // Alcance efectivo del reemplazante (cada petición)
   @@index([tenantId, absentId, endsOn])
   @@map("supervisor_substitutions")
+}
+
+// -----------------------------------------------------------------------------
+// Vacaciones y licencias médicas de conductores y supervisores
+// -----------------------------------------------------------------------------
+
+// El conductor (o el supervisor) solicita vacaciones o sube su licencia médica. La del
+// conductor la aprueba su supervisor (alcance de conductores) o el Admin; la del supervisor,
+// solo el Admin, que puede designar un reemplazante (supervisor_substitutions). Registrada
+// por un supervisor o el Admin en nombre de otro, nace aprobada. Las aprobadas sacan al
+// conductor del aviso de checklist pendiente. Reglas puras en apps/api/src/leaves/leave-rules.ts.
+// Privacidad: nunca se guarda el diagnóstico; de la licencia solo fechas, días y folio.
+enum LeaveKind {
+  VACATION // Vacaciones (feriado legal)
+  MEDICAL_LEAVE // Licencia médica
+
+  @@map("leave_kind")
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("leave_status")
+}
+
+model LeaveRequest {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  tenantId       String      @map("tenant_id") @db.Uuid
+  userId         String      @map("user_id") @db.Uuid // Quién se ausenta (conductor o supervisor)
+  kind           LeaveKind
+  status         LeaveStatus @default(PENDING)
+  startsOn       DateTime    @map("starts_on") @db.Date
+  endsOn         DateTime    @map("ends_on") @db.Date // Inclusive
+  folio          String?     @db.VarChar(40) // N.º de licencia médica
+  note           String?     @db.VarChar(500) // Comentario de quien solicita
+  attachmentId   String?     @unique @map("attachment_id") @db.Uuid // PDF o foto de la licencia
+  // Lo que se leyó del PDF ({status, values, warnings}); NULL si es foto o vacaciones.
+  extraction     Json?       @db.JsonB
+  // Las fechas enviadas difieren de las leídas del PDF (el revisor lo ve).
+  manuallyEdited Boolean     @default(false) @map("manually_edited")
+  submittedById  String?     @map("submitted_by_id") @db.Uuid // Distinto de user_id = registrada en su nombre
+  reviewedById   String?     @map("reviewed_by_id") @db.Uuid
+  reviewedAt     DateTime?   @map("reviewed_at") @db.Timestamptz(3)
+  reviewNote     String?     @map("review_note") @db.VarChar(500)
+  substitutionId String?     @unique @map("substitution_id") @db.Uuid // Reemplazo creado al aprobar la de un supervisor
+  cancelledById  String?     @map("cancelled_by_id") @db.Uuid
+  cancelledAt    DateTime?   @map("cancelled_at") @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant       Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user         User                    @relation("LeaveRequester", fields: [userId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  attachment   Attachment?             @relation(fields: [attachmentId], references: [id], onDelete: Restrict)
+  submittedBy  User?                   @relation("LeaveSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+  reviewedBy   User?                   @relation("LeaveReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  cancelledBy  User?                   @relation("LeaveCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+  substitution SupervisorSubstitution? @relation(fields: [substitutionId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status, endsOn]) // Ausentes de hoy (checklist diario) y bandeja de pendientes
+  @@index([tenantId, userId, startsOn])
+  @@map("leave_requests")
 }
 
 // Quién hizo qué sobre la configuración de la empresa (alcances, reemplazos, altas).
@@ -1765,4 +1863,117 @@ model KpiDashboard {
   @@unique([ownerId, tenantId]) // Uno por usuario
   @@index([tenantId])
   @@map("kpi_dashboards")
+}
+
+// =============================================================================
+// Soporte: tickets de clientes (cualquier rol) atendidos por el Superadmin y su staff.
+// =============================================================================
+enum TicketStatus {
+  OPEN // Recién abierto, sin respuesta
+  IN_PROGRESS // Soporte lo está atendiendo
+  WAITING_CUSTOMER // Soporte respondió y espera al cliente
+  RESOLVED
+  CLOSED
+
+  @@map("ticket_status")
+}
+
+enum TicketCategory {
+  QUESTION
+  PROBLEM
+  BILLING
+  ACCOUNT
+  SUGGESTION
+
+  @@map("ticket_category")
+}
+
+enum TicketPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+
+  @@map("ticket_priority")
+}
+
+model SupportTicket {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  number        Int            @unique @default(autoincrement()) // N.º visible: #1042
+  // NULL si lo abrió alguien de la plataforma (staff) para uso interno.
+  tenantId      String?        @map("tenant_id") @db.Uuid
+  createdById   String         @map("created_by_id") @db.Uuid
+  assignedToId  String?        @map("assigned_to_id") @db.Uuid
+  subject       String         @db.VarChar(160)
+  category      TicketCategory @default(QUESTION)
+  priority      TicketPriority @default(NORMAL)
+  status        TicketStatus   @default(OPEN)
+  lastMessageAt DateTime       @default(now()) @map("last_message_at") @db.Timestamptz(3)
+  closedAt      DateTime?      @map("closed_at") @db.Timestamptz(3)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant     Tenant?                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy  User                   @relation("TicketCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  assignedTo User?                  @relation("TicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  messages   SupportTicketMessage[]
+
+  @@index([status, lastMessageAt])
+  @@index([tenantId, lastMessageAt])
+  @@index([createdById])
+  @@map("support_tickets")
+}
+
+model SupportTicketMessage {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  ticketId  String   @map("ticket_id") @db.Uuid
+  authorId  String?  @map("author_id") @db.Uuid
+  body      String
+  // Nota interna del staff: el cliente nunca la ve.
+  internal  Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author User?         @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+  @@map("support_ticket_messages")
+}
+
+/// e-RUT de la empresa (PDF del SII) que cada persona muestra al comprar para que le facturen a
+/// la empresa. Uno vigente por persona: subir otro reemplaza al anterior. Lo sube el Admin
+/// (de cualquiera) o el supervisor (el suyo y el de sus conductores). Se habilita en
+/// tenant.settings.erutEnabled.
+model ErutDocument {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  attachmentId String   @map("attachment_id") @db.Uuid
+  uploadedById String   @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user       User       @relation("ErutOwner", fields: [userId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  uploadedBy User       @relation("ErutUploader", fields: [uploadedById, tenantId], references: [id, tenantId], onDelete: NoAction)
+  attachment Attachment @relation(fields: [attachmentId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@unique([userId, tenantId])
+  @@unique([attachmentId, tenantId])
+  @@index([tenantId])
+  @@map("erut_documents")
+}
+
+// Resúmenes periódicos por correo ya enviados: uno por destinatario y período, para no
+// repetirlos aunque el servidor se reinicie. El destinatario se guarda como SHA-256 del
+// correo (sin datos personales). Sin relaciones Prisma a propósito: la FK a tenants va en el SQL.
+model SummaryDelivery {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  recipientHash String   @map("recipient_hash") @db.Char(64)
+  // D:2026-11-29, W:2026-W48 o M:2026-11
+  periodKey     String   @map("period_key") @db.VarChar(20)
+  sentAt        DateTime @default(now()) @map("sent_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, recipientHash, periodKey])
+  @@map("summary_deliveries")
 }

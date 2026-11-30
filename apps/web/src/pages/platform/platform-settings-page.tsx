@@ -2,6 +2,7 @@ import { Mail, MessageCircle, Send, Wifi } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BankTransferCard } from '@/components/payments/bank-transfer-card';
+import { BrandingCard } from './branding-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
@@ -45,6 +46,7 @@ export function PlatformSettingsPage() {
     <>
       <PageHeader title={t('platformSettings.title')} subtitle={t('platformSettings.subtitle')} />
       <div className="grid gap-6">
+        <BrandingCard />
         <SmtpCard />
         <WhatsappCard />
         <BankTransferCard />

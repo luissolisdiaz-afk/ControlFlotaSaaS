@@ -324,6 +324,9 @@ export class DataRetentionService implements OnModuleInit, OnApplicationShutdown
         await tx.expenseInvoice.deleteMany({ where });
         // Los comprobantes de pago apuntan a archivos ya borrados; el pago confirmado (payments) se conserva.
         await tx.paymentProof.deleteMany({ where });
+        await tx.leaveRequest.deleteMany({ where }); // apunta a attachments (licencias)
+        await tx.vehicleDocumentRenewal.deleteMany({ where }); // sus archivos también apuntan a attachments
+        await tx.summaryDelivery.deleteMany({ where });
         await tx.attachment.deleteMany({ where });
         await tx.maintenanceAlert.deleteMany({ where });
         await tx.trip.deleteMany({ where });
@@ -334,6 +337,7 @@ export class DataRetentionService implements OnModuleInit, OnApplicationShutdown
         await tx.vehicleGroup.deleteMany({ where });
         await tx.checklistTemplate.deleteMany({ where }); // versiones en cascada
         await tx.gpsIntegration.deleteMany({ where });
+        await tx.supportTicket.deleteMany({ where }); // mensajes en cascada
         await tx.tenant.update({ where: { id: tenantId }, data: { cancelRequestedById: null } });
         // Usuarios: se borran, salvo los que aceptaron términos (esa prueba se guarda por ley);
         // a esos se les quitan todos los datos personales.

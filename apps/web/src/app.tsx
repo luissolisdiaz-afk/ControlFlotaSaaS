@@ -9,6 +9,7 @@ import { Spinner } from '@/components/ui/misc';
 import { ToastProvider } from '@/components/ui/toast';
 import { LoginPage } from '@/pages/auth/login-page';
 import { NotFoundPage } from '@/pages/not-found-page';
+import type { PlatformPermission } from '@/lib/api';
 
 // División de código por área: el conductor no descarga el código del Superadmin y viceversa.
 const named = <T extends Record<string, unknown>, K extends keyof T>(loader: () => Promise<T>, key: K) =>
@@ -31,20 +32,34 @@ const VacationsPage = named(() => import('@/pages/company/vacations-page'), 'Vac
 const SettingsPage = named(() => import('@/pages/company/settings-page'), 'SettingsPage');
 const ExpensesPage = named(() => import('@/pages/company/expenses-page'), 'ExpensesPage');
 const DriverScoringPage = named(() => import('@/pages/company/driver-scoring-page'), 'DriverScoringPage');
+const ReportingPage = named(() => import('@/pages/company/reporting-page'), 'ReportingPage');
 const KpisPage = named(() => import('@/pages/company/kpis-page'), 'KpisPage');
 const DocumentsPage = named(() => import('@/pages/company/documents-page'), 'DocumentsPage');
 const PaymentsPage = named(() => import('@/pages/company/payments-page'), 'PaymentsPage');
+const LeavesPage = named(() => import('@/pages/company/leaves-page'), 'LeavesPage');
+const DriverLeavesPage = named(() => import('@/pages/driver/driver-leaves-page'), 'DriverLeavesPage');
 const IntegrationsPage = named(() => import('@/pages/company/integrations-page'), 'IntegrationsPage');
 const DriverHomePage = named(() => import('@/pages/driver/driver-home-page'), 'DriverHomePage');
+const ErutPage = named(() => import('@/pages/company/erut-page'), 'ErutPage');
+const DriverExpensesPage = named(() => import('@/pages/driver/driver-expenses-page'), 'DriverExpensesPage');
 const DriverHistoryPage = named(() => import('@/pages/driver/driver-history-page'), 'DriverHistoryPage');
 const ChecklistRunPage = named(() => import('@/pages/driver/checklist-run-page'), 'ChecklistRunPage');
+const StaffPage = named(() => import('@/pages/platform/staff-page'), 'StaffPage');
+const SupportPage = named(() => import('@/pages/support/support-page'), 'SupportPage');
+const TicketPage = named(() => import('@/pages/support/ticket-page'), 'TicketPage');
+const SetupPage = named(() => import('@/pages/auth/setup-page'), 'SetupPage');
+const ResetPasswordPage = named(() => import('@/pages/auth/reset-password-page'), 'ResetPasswordPage');
 const PreferencesPage = named(() => import('@/pages/account/preferences-page'), 'PreferencesPage');
 const LegalPage = named(() => import('@/pages/legal/legal-page'), 'LegalPage');
 const LicensesPage = named(() => import('@/pages/legal/licenses-page'), 'LicensesPage');
 const UnsubscribePage = named(() => import('@/pages/public/unsubscribe-page'), 'UnsubscribePage');
 
 const company = ['ADMIN', 'SUBADMIN'] as const;
-const guard = (roles: readonly ('SUPERADMIN' | 'ADMIN' | 'SUBADMIN' | 'WORKER')[], el: ReactNode) => <RequireRole roles={[...roles]}>{el}</RequireRole>;
+const guard = (roles: readonly ('SUPERADMIN' | 'ADMIN' | 'SUBADMIN' | 'WORKER')[], el: ReactNode, platform?: PlatformPermission) => (
+  <RequireRole roles={[...roles]} platform={platform}>
+    {el}
+  </RequireRole>
+);
 
 export function App() {
   return (
@@ -56,6 +71,8 @@ export function App() {
               <Routes>
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/unsubscribe" element={<UnsubscribePage />} />
+                <Route path="/setup" element={<SetupPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route path="/legal/licencias" element={<LicensesPage />} />
                 <Route path="/legal/:doc" element={<LegalPage />} />
                 <Route path="/legal/:doc/:version" element={<LegalPage />} />
@@ -71,9 +88,12 @@ export function App() {
                   }
                 >
                   <Route index element={<HomeRedirect />} />
-                  <Route path="/platform" element={guard(['SUPERADMIN'], <PlatformDashboardPage />)} />
-                  <Route path="/platform/tenants" element={guard(['SUPERADMIN'], <TenantsPage />)} />
-                  <Route path="/platform/billing" element={guard(['SUPERADMIN'], <BillingPage />)} />
+                  <Route path="/platform" element={guard(['SUPERADMIN'], <PlatformDashboardPage />, 'tenants.view')} />
+                  <Route path="/platform/tenants" element={guard(['SUPERADMIN'], <TenantsPage />, 'tenants.view')} />
+                  <Route path="/platform/billing" element={guard(['SUPERADMIN'], <BillingPage />, 'billing.view')} />
+                  <Route path="/platform/team" element={guard(['SUPERADMIN'], <StaffPage />)} />
+                  <Route path="/support" element={<SupportPage />} />
+                  <Route path="/support/:id" element={<TicketPage />} />
                   <Route path="/platform/settings" element={guard(['SUPERADMIN'], <PlatformSettingsPage />)} />
                   <Route path="/platform/templates" element={guard(['SUPERADMIN'], <TemplatesPage scope="global" />)} />
                   <Route path="/platform/templates/:id" element={guard(['SUPERADMIN'], <TemplateBuilderPage scope="global" />)} />
@@ -89,12 +109,18 @@ export function App() {
                   <Route path="/company/expenses" element={guard(company, <ExpensesPage />)} />
                   <Route path="/company/driver-scoring" element={guard(company, <DriverScoringPage />)} />
                   <Route path="/company/kpis" element={guard(company, <KpisPage />)} />
+                  <Route path="/company/leaves" element={guard(company, <LeavesPage />)} />
+                  <Route path="/company/power-bi" element={guard(['SUBADMIN'], <ReportingPage />)} />
                   <Route path="/company/vacations" element={guard(['ADMIN'], <VacationsPage />)} />
                   <Route path="/company/integrations" element={guard(['ADMIN'], <IntegrationsPage />)} />
                   <Route path="/company/settings" element={guard(['ADMIN'], <SettingsPage />)} />
                   <Route path="/company/billing" element={guard(['ADMIN'], <PaymentsPage />)} />
                   <Route path="/driver" element={guard(['WORKER'], <DriverHomePage />)} />
                   <Route path="/driver/history" element={guard(['WORKER'], <DriverHistoryPage />)} />
+                  <Route path="/driver/leaves" element={guard(['WORKER'], <DriverLeavesPage />)} />
+                  <Route path="/driver/expenses" element={guard(['WORKER'], <DriverExpensesPage />)} />
+                  <Route path="/driver/erut" element={guard(['WORKER'], <ErutPage />)} />
+                  <Route path="/company/erut" element={guard(company, <ErutPage />)} />
                   <Route path="/preferences" element={<PreferencesPage />} />
                   <Route path="*" element={<NotFoundPage />} />
                 </Route>
