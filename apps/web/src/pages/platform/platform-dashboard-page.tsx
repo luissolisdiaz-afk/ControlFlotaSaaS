@@ -11,13 +11,18 @@ import { Table, Td, Th, Tr } from '@/components/ui/table';
 import { useErrorMessage } from '@/hooks/use-error-message';
 import { useResource } from '@/hooks/use-resource';
 import { api } from '@/lib/api';
+import { useAuth } from '@/auth/auth-context';
+import { Badge } from '@/components/ui/badge';
+import { formatDate } from '@/lib/format';
 import { daysUntil, formatMoney } from '@/lib/format';
 
 export function PlatformDashboardPage() {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const errorMessage = useErrorMessage();
-  const { data, error, loading } = useResource(() => Promise.all([api.getPlatformMetrics(), api.getBillingSummary()]), []);
+  const { canPlatform } = useAuth();
+  const seesBilling = canPlatform('billing.view');
+  const { data, error, loading } = useResource(() => Promise.all([api.getPlatformMetrics(), seesBilling ? api.getBillingSummary() : Promise.resolve(null)]), [seesBilling]);
   const n = (v: number) => new Intl.NumberFormat(lng).format(v);
   const metrics = data?.[0];
   const billing = data?.[1];
@@ -89,6 +94,47 @@ export function PlatformDashboardPage() {
                 )}
               </CardBody>
             </Card>
+          </div>
+        </section>
+      ) : null}
+      {metrics ? (
+        <section aria-labelledby="demos-title" className="mt-10 grid gap-6 lg:grid-cols-[2fr_1fr]">
+          <Card>
+            <CardHeader className="flex items-center justify-between gap-3">
+              <CardTitle id="demos-title">{t('ops.demos.title')}</CardTitle>
+              <Link to="/platform/tenants" className="text-sm font-semibold">
+                {t('superadmin.tenantsTitle')}
+                <ArrowRight aria-hidden="true" className="ml-1 inline size-4" />
+              </Link>
+            </CardHeader>
+            <CardBody>
+              {metrics.demos?.length ? (
+                <ul className="divide-y divide-line">
+                  {metrics.demos.map((d) => (
+                    <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                      <span className="font-semibold">{d.name}</span>
+                      <span className="flex items-center gap-2 text-sm text-ink-muted">
+                        {d.trialEndsAt ? t('ops.demos.ends', { date: formatDate(d.trialEndsAt, lng) }) : null}
+                        <Badge tone={(d.daysLeft ?? 0) <= 3 ? 'danger' : (d.daysLeft ?? 0) <= 7 ? 'warn' : 'info'}>
+                          {d.daysLeft === 0 ? t('ops.tenants.daysLeftZero') : t('ops.tenants.daysLeft', { count: d.daysLeft ?? 0 })}
+                        </Badge>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-ink-muted">{t('ops.demos.empty')}</p>
+              )}
+            </CardBody>
+          </Card>
+          <div className="grid content-start gap-2">
+            <dl className="grid">
+              <Kpi label={t('ops.demos.openTickets')} value={n(metrics.openTickets ?? 0)} tone={metrics.openTickets ? 'warn' : 'neutral'} />
+            </dl>
+            <Link to="/support" className="text-sm font-semibold">
+              {t('ops.tickets.title')}
+              <ArrowRight aria-hidden="true" className="ml-1 inline size-4" />
+            </Link>
           </div>
         </section>
       ) : null}

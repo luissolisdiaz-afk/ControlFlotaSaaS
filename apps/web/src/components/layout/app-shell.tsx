@@ -1,12 +1,13 @@
-import { AlertTriangle, Award, Building2, CalendarClock, ClipboardCheck, ClipboardList, FileBadge, FileSearch, Gauge, History, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Wallet, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Award, LifeBuoy, Users2, Building2, CalendarClock, ClipboardCheck, ClipboardList, FileBadge, FileSearch, Gauge, History, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Wallet, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavLink, Outlet, useLocation } from 'react-router';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth, useSession } from '@/auth/auth-context';
 import { LanguageSelect } from '@/components/domain/language-select';
 import { Logo } from '@/components/domain/logo';
 import { Button } from '@/components/ui/button';
-import { api, type SubadminPermission, type UserRole } from '@/lib/api';
+import { api, type PlatformPermission, type SubadminPermission, type UserRole } from '@/lib/api';
+import { daysUntil } from '@/lib/format';
 import { formatDate, fullName } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { LegalFooter } from './footer';
@@ -18,13 +19,17 @@ interface NavItem {
   icon: LucideIcon;
   roles: UserRole[];
   permission?: SubadminPermission;
+  /** Staff de la plataforma: privilegio que necesita para ver el ítem. */
+  platform?: PlatformPermission;
   end?: boolean;
 }
 
 const NAV: NavItem[] = [
-  { to: '/platform', label: 'nav.dashboard', icon: Gauge, roles: ['SUPERADMIN'], end: true },
-  { to: '/platform/tenants', label: 'nav.tenants', icon: Building2, roles: ['SUPERADMIN'] },
-  { to: '/platform/billing', label: 'nav.billing', icon: Receipt, roles: ['SUPERADMIN'] },
+  { to: '/platform', label: 'nav.dashboard', icon: Gauge, roles: ['SUPERADMIN', 'STAFF'], platform: 'tenants.view', end: true },
+  { to: '/platform/tenants', label: 'nav.tenants', icon: Building2, roles: ['SUPERADMIN', 'STAFF'], platform: 'tenants.view' },
+  { to: '/platform/billing', label: 'nav.billing', icon: Receipt, roles: ['SUPERADMIN', 'STAFF'], platform: 'billing.view' },
+  { to: '/support', label: 'ops.nav.tickets', icon: LifeBuoy, roles: ['SUPERADMIN', 'STAFF'] },
+  { to: '/platform/team', label: 'ops.nav.team', icon: Users2, roles: ['SUPERADMIN'] },
   { to: '/platform/templates', label: 'nav.globalTemplates', icon: ClipboardList, roles: ['SUPERADMIN'] },
   { to: '/platform/settings', label: 'nav.messaging', icon: Mail, roles: ['SUPERADMIN'] },
   { to: '/company', label: 'nav.dashboard', icon: Gauge, roles: ['ADMIN', 'SUBADMIN'], end: true, permission: 'dashboard.view' },
@@ -44,7 +49,8 @@ const NAV: NavItem[] = [
   { to: '/company/settings', label: 'nav.settings', icon: Settings, roles: ['ADMIN'] },
   { to: '/driver', label: 'nav.home', icon: ClipboardCheck, roles: ['WORKER'], end: true },
   { to: '/driver/history', label: 'nav.history', icon: History, roles: ['WORKER'] },
-  { to: '/preferences', label: 'nav.preferences', icon: SlidersHorizontal, roles: ['SUPERADMIN', 'ADMIN', 'SUBADMIN', 'WORKER'] },
+  { to: '/support', label: 'ops.nav.support', icon: LifeBuoy, roles: ['ADMIN', 'SUBADMIN', 'WORKER'] },
+  { to: '/preferences', label: 'nav.preferences', icon: SlidersHorizontal, roles: ['SUPERADMIN', 'STAFF', 'ADMIN', 'SUBADMIN', 'WORKER'] },
 ];
 
 /**
@@ -53,14 +59,22 @@ const NAV: NavItem[] = [
  */
 export function AppShell() {
   const { t, i18n } = useTranslation();
-  const { logout, can } = useAuth();
+  const { logout, can, canPlatform } = useAuth();
   const session = useSession();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
 
-  const items = NAV.filter((i) => i.roles.includes(session.user.role) && (!i.permission || session.user.role !== 'SUBADMIN' || can(i.permission)));
+  const items = NAV.filter(
+    (i) =>
+      i.roles.includes(session.user.role) &&
+      (!i.permission || session.user.role !== 'SUBADMIN' || can(i.permission)) &&
+      (!i.platform || session.user.role !== 'STAFF' || canPlatform(i.platform)),
+  );
+  // Demo: días que quedan (aviso permanente para la empresa cliente).
+  const demoEnds = session.tenant?.status === 'TRIAL' ? session.tenant.trialEndsAt : null;
+  const demoLeft = demoEnds ? Math.max(0, daysUntil(demoEnds)) : null;
 
   // Al navegar: cerrar el cajón y mover el foco al contenido (anuncia la nueva página)
   const firstRender = useRef(true);
@@ -97,7 +111,7 @@ export function AppShell() {
     <nav aria-label={t('nav.main')} className="flex-1 overflow-y-auto overscroll-contain px-3 py-4">
       <ul className="flex flex-col gap-1">
         {items.map(({ to, label, icon: Icon, end }) => (
-          <li key={to}>
+          <li key={`${to}-${label}`}>
             <NavLink
               to={to}
               end={end}
@@ -181,6 +195,14 @@ export function AppShell() {
         <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 outline-none sm:px-6 lg:py-10">
           {api.mode === 'mock' ? (
             <p className="-mt-2 mb-4 rounded-md bg-sunken px-3 py-1 text-center text-xs text-ink-muted lg:-mt-6">{t('common.demoMode')}</p>
+          ) : null}
+          {demoEnds && demoLeft !== null ? (
+            <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border-2 border-info bg-info-soft px-4 py-3 text-sm">
+              <p className="font-semibold">
+                {demoLeft === 0 ? t('ops.demoBannerZero') : t('ops.demoBanner', { count: demoLeft, date: formatDate(demoEnds, i18n.language) })}
+              </p>
+              <Link to="/support" className="font-semibold">{t('ops.demoBannerCta')}</Link>
+            </div>
           ) : null}
           {session.access?.coveringFor.length ? (
             <div role="status" className="mb-5 flex items-start gap-3 rounded-lg border-2 border-signal bg-signal/15 px-4 py-3 text-sm">

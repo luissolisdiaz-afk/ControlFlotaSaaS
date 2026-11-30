@@ -9,6 +9,7 @@ import { Spinner } from '@/components/ui/misc';
 import { ToastProvider } from '@/components/ui/toast';
 import { LoginPage } from '@/pages/auth/login-page';
 import { NotFoundPage } from '@/pages/not-found-page';
+import type { PlatformPermission } from '@/lib/api';
 
 // División de código por área: el conductor no descarga el código del Superadmin y viceversa.
 const named = <T extends Record<string, unknown>, K extends keyof T>(loader: () => Promise<T>, key: K) =>
@@ -37,13 +38,22 @@ const IntegrationsPage = named(() => import('@/pages/company/integrations-page')
 const DriverHomePage = named(() => import('@/pages/driver/driver-home-page'), 'DriverHomePage');
 const DriverHistoryPage = named(() => import('@/pages/driver/driver-history-page'), 'DriverHistoryPage');
 const ChecklistRunPage = named(() => import('@/pages/driver/checklist-run-page'), 'ChecklistRunPage');
+const StaffPage = named(() => import('@/pages/platform/staff-page'), 'StaffPage');
+const SupportPage = named(() => import('@/pages/support/support-page'), 'SupportPage');
+const TicketPage = named(() => import('@/pages/support/ticket-page'), 'TicketPage');
+const SetupPage = named(() => import('@/pages/auth/setup-page'), 'SetupPage');
+const ResetPasswordPage = named(() => import('@/pages/auth/reset-password-page'), 'ResetPasswordPage');
 const PreferencesPage = named(() => import('@/pages/account/preferences-page'), 'PreferencesPage');
 const LegalPage = named(() => import('@/pages/legal/legal-page'), 'LegalPage');
 const LicensesPage = named(() => import('@/pages/legal/licenses-page'), 'LicensesPage');
 const UnsubscribePage = named(() => import('@/pages/public/unsubscribe-page'), 'UnsubscribePage');
 
 const company = ['ADMIN', 'SUBADMIN'] as const;
-const guard = (roles: readonly ('SUPERADMIN' | 'ADMIN' | 'SUBADMIN' | 'WORKER')[], el: ReactNode) => <RequireRole roles={[...roles]}>{el}</RequireRole>;
+const guard = (roles: readonly ('SUPERADMIN' | 'ADMIN' | 'SUBADMIN' | 'WORKER')[], el: ReactNode, platform?: PlatformPermission) => (
+  <RequireRole roles={[...roles]} platform={platform}>
+    {el}
+  </RequireRole>
+);
 
 export function App() {
   return (
@@ -55,6 +65,8 @@ export function App() {
               <Routes>
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/unsubscribe" element={<UnsubscribePage />} />
+                <Route path="/setup" element={<SetupPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route path="/legal/licencias" element={<LicensesPage />} />
                 <Route path="/legal/:doc" element={<LegalPage />} />
                 <Route path="/legal/:doc/:version" element={<LegalPage />} />
@@ -70,9 +82,12 @@ export function App() {
                   }
                 >
                   <Route index element={<HomeRedirect />} />
-                  <Route path="/platform" element={guard(['SUPERADMIN'], <PlatformDashboardPage />)} />
-                  <Route path="/platform/tenants" element={guard(['SUPERADMIN'], <TenantsPage />)} />
-                  <Route path="/platform/billing" element={guard(['SUPERADMIN'], <BillingPage />)} />
+                  <Route path="/platform" element={guard(['SUPERADMIN'], <PlatformDashboardPage />, 'tenants.view')} />
+                  <Route path="/platform/tenants" element={guard(['SUPERADMIN'], <TenantsPage />, 'tenants.view')} />
+                  <Route path="/platform/billing" element={guard(['SUPERADMIN'], <BillingPage />, 'billing.view')} />
+                  <Route path="/platform/team" element={guard(['SUPERADMIN'], <StaffPage />)} />
+                  <Route path="/support" element={<SupportPage />} />
+                  <Route path="/support/:id" element={<TicketPage />} />
                   <Route path="/platform/settings" element={guard(['SUPERADMIN'], <PlatformSettingsPage />)} />
                   <Route path="/platform/templates" element={guard(['SUPERADMIN'], <TemplatesPage scope="global" />)} />
                   <Route path="/platform/templates/:id" element={guard(['SUPERADMIN'], <TemplateBuilderPage scope="global" />)} />

@@ -7,6 +7,7 @@ import { scoringEs } from './scoring';
 import { kpisEs } from './kpis';
 import { extraEs } from './extra';
 import { vacationsEs } from './vacations';
+import { opsEs } from './platform-ops';
 import { auditLogEs } from './audit-log';
 
 const es = {
@@ -16,6 +17,7 @@ const es = {
   ...documentsEs,
   ...vacationsEs,
   ...auditLogEs,
+  ...opsEs,
   ...reportingEs,
   ...scoringEs,
   ...kpisEs,
@@ -68,7 +70,7 @@ const es = {
     none: '',
   },
   enums: {
-    role: { SUPERADMIN: 'Superadmin', ADMIN: 'Admin empresa', SUBADMIN: 'Supervisor', WORKER: 'Conductor' },
+    role: { SUPERADMIN: 'Superadmin', STAFF: 'Equipo interno', ADMIN: 'Admin empresa', SUBADMIN: 'Supervisor', WORKER: 'Conductor' },
     tenantStatus: { TRIAL: 'Prueba', ACTIVE: 'Activa', SUSPENDED: 'Suspendida', CANCELLED: 'Cancelada' },
     vehicleType: {
       LIGHT_VEHICLE: 'Vehículo liviano',
@@ -167,6 +169,15 @@ const es = {
     },
   },
   errors: {
+    setup_done: 'La plataforma ya tiene administrador. Inicia sesión.',
+    invalid_setup_code: 'El código de instalación no coincide.',
+    demo_expired: 'La demo de tu empresa terminó. Escríbenos para activar tu plan.',
+    email_change_not_allowed: 'Solo el administrador puede cambiar el correo.',
+    last_superadmin: 'Debe quedar al menos un administrador de la plataforma.',
+    cannot_change_self: 'No puedes quitarte el rol ni desactivar tu propia cuenta.',
+    invalid_assignee: 'Elige a alguien del equipo de soporte.',
+    missing_permission: 'No tienes ese privilegio.',
+    tenant_not_active: 'Reactiva la empresa antes de darle una demo.',
     custom_dashboard_not_allowed: 'Tu gerente no te habilitó para armar tu propio dashboard.',
     widget_not_for_supervisor: 'La tabla de supervisores no va en el dashboard de un supervisor.',
     kpi_name_taken: 'Ya existe un KPI con ese nombre.',
@@ -221,7 +232,7 @@ const es = {
     settings: 'Configuración',
     home: 'Mis vehículos',
     history: 'Mi historial',
-    preferences: 'Preferencias',
+    preferences: 'Mi cuenta y preferencias',
     billing: 'Facturación',
     messaging: 'Correo y WhatsApp',
     integrations: 'Integraciones GPS',
