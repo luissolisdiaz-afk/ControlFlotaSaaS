@@ -9,9 +9,12 @@ import { AssignmentsModule } from './assignments/assignments.controller';
 import { AuthModule } from './auth/auth.module';
 import { env } from './config/env';
 import { ExpensesModule } from './expenses/expenses.controller';
+import { ErutModule } from './erut/erut.controller';
 import { DriverScoringModule } from './driver-scoring/driver-scoring.controller';
 import { DashboardModule } from './dashboard/dashboard.controller';
 import { KpisModule } from './kpis/kpis.controller';
+import { LeavesModule } from './leaves/leaves.controller';
+import { SummaryModule } from './summaries/summary.service';
 import { GeoModule } from './geo/geo.service';
 import { GpsModule } from './gps/gps.controller';
 import { HealthModule } from './health/health.module';
@@ -63,11 +66,14 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     DashboardModule,
     GpsModule,
     ExpensesModule,
+    ErutModule,
     SubstitutionsModule,
     RenewalsModule,
     ReportingModule,
     DriverScoringModule,
     KpisModule,
+    LeavesModule,
+    SummaryModule,
   ],
   // El throttler va antes del guard de autenticación (registrado en AuthModule).
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

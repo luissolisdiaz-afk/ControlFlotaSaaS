@@ -96,3 +96,18 @@ describe('configuración y puntaje', () => {
     assert.equal(complianceScore(['NO_DATA']), null);
   });
 });
+
+describe('reparto para gráficos de torta', () => {
+  it('ordena de mayor a menor, descarta ceros y junta las menores en "Otros" (máximo 6)', async () => {
+    const { topSlices, defaultKpiDashboard } = await import('./kpi-rules');
+    const s = (key: string, value: number) => ({ key, label: null, value });
+    assert.deepEqual(topSlices([s('A', 1), s('B', 0), s('C', 3), s('D', -2)]).map((x) => x.key), ['C', 'A']);
+    const many = topSlices([s('a', 10), s('b', 9), s('c', 8), s('d', 7), s('e', 6), s('f', 5), s('g', 4.5)]);
+    assert.equal(many.length, 6);
+    assert.deepEqual(many.at(-1), { key: 'OTHER', label: null, value: 9.5 });
+    assert.equal(topSlices([s('a', 1), s('b', 1)], 6).length, 2);
+    // El dashboard inicial del gerente trae tortas de gasto y alertas.
+    const types = defaultKpiDashboard('ADMIN').filter((w) => w.type === 'BREAKDOWN').map((w) => w.dimension);
+    assert.ok(types.includes('EXPENSE_BY_CATEGORY') && types.includes('ALERTS_BY_SEVERITY'));
+  });
+});

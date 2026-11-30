@@ -92,4 +92,4 @@ UPDATE "plans" SET "name" = 'Plan Pro' WHERE "code" = 'professional' AND "name" 
 
 -- Marca blanca: nombre de la plataforma que define el dueño en la primera instalación.
 ALTER TABLE "platform_settings" DROP CONSTRAINT "platform_settings_key_chk";
-ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_key_chk" CHECK ("key" IN ('smtp', 'whatsapp', 'branding'));
+ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_key_chk" CHECK ("key" IN ('smtp', 'whatsapp', 'bank_transfer', 'branding'));

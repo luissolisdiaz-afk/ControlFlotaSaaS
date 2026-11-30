@@ -1,4 +1,4 @@
-import { AlertOctagon, ArrowRight, CalendarClock, CheckCircle2, ClipboardCheck, Clock, FileBadge, Route, Truck, Wrench } from 'lucide-react';
+import { AlertOctagon, ArrowRight, CalendarClock, CalendarHeart, CheckCircle2, ClipboardCheck, Clock, FileBadge, Route, Truck, Wrench } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -52,7 +52,7 @@ export function CompanyDashboardPage() {
     // Un aviso por vehículo (basta un checklist aunque tenga varios conductores); primero los
     // que se movieron sin checklist.
     const drivers = (p: (typeof k.pendingToday)[number]) =>
-      new Intl.ListFormat(lng, { type: 'disjunction' }).format(p.drivers.map((d) => (d.shiftLabel ? `${d.driverName} (${d.shiftLabel})` : d.driverName)));
+      new Intl.ListFormat(lng, { type: 'disjunction' }).format(p.drivers.map((d) => `${d.shiftLabel ? `${d.driverName} (${d.shiftLabel})` : d.driverName}${d.onLeave ? ` (${t('leaves.driverOnLeave')})` : ''}`));
     for (const p of k.pendingToday) {
       attention.push({
         key: `p-${p.vehicleId}`,
@@ -163,6 +163,28 @@ export function CompanyDashboardPage() {
               <FileBadge aria-hidden="true" className="size-5" />
               {t('documents.dashboard.pending', { count: k.pendingRenewals })}
             </Link>
+          ) : null}
+
+          {k.pendingLeaves ? (
+            <Link to="/company/leaves" className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border-2 border-warn bg-warn-soft px-4 py-3 font-semibold text-warn no-underline hover:underline">
+              <CalendarHeart aria-hidden="true" className="size-5" />
+              {t('leaves.dashboardPending', { count: k.pendingLeaves })}
+            </Link>
+          ) : null}
+
+          {k.driversOnLeave?.length ? (
+            <section aria-labelledby="on-leave-title" className="mt-4 rounded-lg border border-line bg-surface px-4 py-3">
+              <h2 id="on-leave-title" className="flex items-center gap-2 font-semibold">
+                <CalendarHeart aria-hidden="true" className="size-5" />
+                {t('leaves.onLeaveToday')}
+                <span className="text-sm font-normal text-ink-muted">· {t('leaves.onLeaveHint')}</span>
+              </h2>
+              <ul className="mt-1 grid gap-0.5 text-sm">
+                {k.driversOnLeave.map((d) => (
+                  <li key={d.driverId}>{t('leaves.onLeaveItem', { name: d.name, kind: t(`vacations.kindLower.${d.kind}`), date: formatDate(d.endsOn, lng) })}</li>
+                ))}
+              </ul>
+            </section>
           ) : null}
 
           <SpendCard isAdmin={!isSupervisor} />

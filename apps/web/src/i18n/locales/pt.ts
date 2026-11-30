@@ -1,5 +1,6 @@
 import type { Messages } from './es';
 import { expensesPt } from './expenses';
+import { rendicionPt } from './rendicion';
 import { groupsPt } from './groups';
 import { documentsPt } from './documents';
 import { reportingPt } from './reporting';
@@ -9,13 +10,16 @@ import { extraPt } from './extra';
 import { vacationsPt } from './vacations';
 import { opsPt } from './platform-ops';
 import { auditLogPt } from './audit-log';
+import { leavesPt } from './leaves';
 
 const pt: Messages = {
   ...extraPt,
   ...expensesPt,
+  ...rendicionPt,
   ...groupsPt,
   ...documentsPt,
   ...vacationsPt,
+  ...leavesPt,
   ...auditLogPt,
   ...opsPt,
   ...reportingPt,
@@ -132,6 +136,7 @@ const pt: Messages = {
       'templates.write': 'Editar modelos',
       'documents.review': 'Revisar e aprovar documentos renovados',
       'drivers.scoring': 'Ver a avaliação de motoristas e registrar multas',
+      'reporting.connect': 'Conectar Power BI / Excel aos dados do seu escopo',
     },
     legalDoc: {
       TERMS_OF_SERVICE: 'Termos e Condições',
@@ -162,6 +167,8 @@ const pt: Messages = {
     supervisor_not_found: 'Escolha um supervisor ativo.',
     kpi_already_assigned: 'Esse supervisor já tem este KPI para esse grupo.',
     widget_needs_kpi: 'Blocos de barras e tendência precisam de um KPI.',
+    widget_needs_dimension: 'Escolha o que o gráfico de pizza distribui.',
+    reporting_not_allowed: 'Seu gerente não autorizou você a conectar o Power BI / Excel.',
     invalid_driver_scope: 'Algum dos motoristas escolhidos não existe mais.',
     substitute_same_as_absent: 'O substituto deve ser outra pessoa.',
     substitution_invalid_dates: 'A data de término deve ser igual ou posterior à de início.',
@@ -213,7 +220,7 @@ const pt: Messages = {
     billing: 'Faturamento',
     messaging: 'E-mail e WhatsApp',
     integrations: 'Integrações GPS',
-    vacations: 'Férias e licenças',
+    vacations: 'Substituições de supervisores',
   },
   auth: {
     title: 'Entrar',

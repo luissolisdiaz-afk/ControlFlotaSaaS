@@ -1,4 +1,4 @@
-import { AlertTriangle, Award, LifeBuoy, Users2, Building2, CalendarClock, ClipboardCheck, ClipboardList, FileBadge, FileSearch, Gauge, History, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Wallet, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Award, BarChart3, Building2, CalendarClock, CalendarHeart, ClipboardCheck, ClipboardList, FileBadge, FileSearch, Gauge, IdCard, History, LifeBuoy, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Users2, Wallet, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
@@ -6,9 +6,8 @@ import { useAuth, useSession } from '@/auth/auth-context';
 import { LanguageSelect } from '@/components/domain/language-select';
 import { Logo } from '@/components/domain/logo';
 import { Button } from '@/components/ui/button';
-import { api, type PlatformPermission, type SubadminPermission, type UserRole } from '@/lib/api';
-import { daysUntil } from '@/lib/format';
-import { formatDate, fullName } from '@/lib/format';
+import { api, type AuthSession, type PlatformPermission, type SubadminPermission, type UserRole } from '@/lib/api';
+import { daysUntil, formatDate, fullName } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { LegalFooter } from './footer';
 import { SyncStatusBar } from './sync-status';
@@ -22,7 +21,11 @@ interface NavItem {
   /** Staff de la plataforma: privilegio que necesita para ver el ítem. */
   platform?: PlatformPermission;
   end?: boolean;
+  /** Se muestra solo si se cumple (p. ej. pestaña habilitada por el gerente). */
+  when?: (s: AuthSession) => boolean;
 }
+
+const erutOn = (s: AuthSession) => !!s.tenant?.settings.erutEnabled;
 
 const NAV: NavItem[] = [
   { to: '/platform', label: 'nav.dashboard', icon: Gauge, roles: ['SUPERADMIN', 'STAFF'], platform: 'tenants.view', end: true },
@@ -39,16 +42,23 @@ const NAV: NavItem[] = [
   { to: '/company/fleet', label: 'nav.fleet', icon: Truck, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/assignments', label: 'nav.assignments', icon: UserCog, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/users', label: 'nav.users', icon: Users, roles: ['ADMIN', 'SUBADMIN'], permission: 'users.write' },
+  { to: '/company/leaves', label: 'leaves.nav', icon: CalendarHeart, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/vacations', label: 'nav.vacations', icon: CalendarClock, roles: ['ADMIN'] },
   { to: '/company/templates', label: 'nav.templates', icon: ClipboardList, roles: ['ADMIN', 'SUBADMIN'], permission: 'templates.write' },
   { to: '/company/documents', label: 'documents.nav', icon: FileBadge, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/expenses', label: 'expenses.nav', icon: Wallet, roles: ['ADMIN', 'SUBADMIN'] },
+  { to: '/company/erut', label: 'erut.nav', icon: IdCard, roles: ['ADMIN'] },
+  { to: '/company/erut', label: 'erut.nav', icon: IdCard, roles: ['SUBADMIN'], when: erutOn },
   { to: '/company/driver-scoring', label: 'scoring.nav', icon: Award, roles: ['ADMIN', 'SUBADMIN'], permission: 'drivers.scoring' },
+  { to: '/company/power-bi', label: 'reporting.nav', icon: BarChart3, roles: ['SUBADMIN'], permission: 'reporting.connect' },
   { to: '/company/audit', label: 'nav.audit', icon: FileSearch, roles: ['ADMIN', 'SUBADMIN'], permission: 'submissions.view' },
   { to: '/company/integrations', label: 'nav.integrations', icon: Satellite, roles: ['ADMIN'] },
   { to: '/company/settings', label: 'nav.settings', icon: Settings, roles: ['ADMIN'] },
   { to: '/driver', label: 'nav.home', icon: ClipboardCheck, roles: ['WORKER'], end: true },
   { to: '/driver/history', label: 'nav.history', icon: History, roles: ['WORKER'] },
+  { to: '/driver/leaves', label: 'leaves.nav', icon: CalendarHeart, roles: ['WORKER'] },
+  { to: '/driver/expenses', label: 'rendicion.driverNav', icon: Wallet, roles: ['WORKER'], when: (s) => !!s.user.expensesEnabled },
+  { to: '/driver/erut', label: 'erut.nav', icon: IdCard, roles: ['WORKER'], when: erutOn },
   { to: '/support', label: 'ops.nav.support', icon: LifeBuoy, roles: ['ADMIN', 'SUBADMIN', 'WORKER'] },
   { to: '/preferences', label: 'nav.preferences', icon: SlidersHorizontal, roles: ['SUPERADMIN', 'STAFF', 'ADMIN', 'SUBADMIN', 'WORKER'] },
 ];
@@ -70,7 +80,8 @@ export function AppShell() {
     (i) =>
       i.roles.includes(session.user.role) &&
       (!i.permission || session.user.role !== 'SUBADMIN' || can(i.permission)) &&
-      (!i.platform || session.user.role !== 'STAFF' || canPlatform(i.platform)),
+      (!i.platform || session.user.role !== 'STAFF' || canPlatform(i.platform)) &&
+      (!i.when || i.when(session)),
   );
   // Demo: días que quedan (aviso permanente para la empresa cliente).
   const demoEnds = session.tenant?.status === 'TRIAL' ? session.tenant.trialEndsAt : null;

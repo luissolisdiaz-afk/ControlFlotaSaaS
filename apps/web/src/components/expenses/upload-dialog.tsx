@@ -7,11 +7,11 @@ import { Dialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { Input, Select } from '@/components/ui/input';
 import { api, EXPENSE_CATEGORIES, type ExpenseCategory, type ExpenseInvoice, type Vehicle, type VehicleGroup } from '@/lib/api';
-import { useExpenseError } from './expense-ui';
+import { EXPENSE_ACCEPT, isExpenseFile, useExpenseError } from './expense-ui';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 
-/** Elige uno o varios PDF, los sube uno por uno y devuelve las facturas leídas para revisarlas. */
+/** Elige uno o varios PDF o fotos, los sube uno por uno y devuelve los borradores para revisarlos. */
 export function UploadExpensesDialog({
   open,
   onOpenChange,
@@ -95,12 +95,12 @@ export function UploadExpensesDialog({
             <Input
               {...p}
               type="file"
-              accept="application/pdf,.pdf"
+              accept={EXPENSE_ACCEPT}
               multiple
               className="py-2"
               onChange={(e) => {
                 const list = [...(e.target.files ?? [])];
-                const bad = list.some((f) => !/\.pdf$/i.test(f.name) && f.type !== 'application/pdf');
+                const bad = list.some((f) => !isExpenseFile(f));
                 const big = list.find((f) => f.size > MAX_BYTES);
                 setFileError(bad ? t('expenses.onlyPdf') : big ? t('expenses.filesHint') : null);
                 setFiles(bad || big ? [] : list);

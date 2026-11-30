@@ -9,6 +9,7 @@
 import type { ChecklistDay, ChecklistRules, PendingChecklist } from '@contract/daily-requirement';
 import type { DocumentRules, InspectionRegime } from '@documents/prt-rules';
 import type { DocumentRenewal } from './renewal-types';
+import type { LeaveRequest } from './leave-types';
 import type { ChecklistTemplateSchema, AnswerMap } from '@/lib/checklist/types';
 
 export type ISODate = string;
@@ -81,6 +82,8 @@ export const SUBADMIN_PERMISSIONS = [
   'documents.review',
   /** Ver la evaluación de conductores de su alcance, registrar multas y descartar eventos. */
   'drivers.scoring',
+  /** Conectar Power BI o Excel con los datos de su alcance (plan con Power BI). */
+  'reporting.connect',
 ] as const;
 export type SubadminPermission = (typeof SUBADMIN_PERMISSIONS)[number];
 
@@ -91,8 +94,14 @@ export interface NotificationSettings {
   recipients: string[];
   /** Avisar con esta anticipación los vencimientos de documentos y licencias. */
   documentExpiryDays: number;
-  /** Resumen diario por correo a las 07:00 hora de la empresa. */
+  /** Obsoleto: lo reemplaza summaryFrequency (se mantiene por compatibilidad). */
   dailyDigest: boolean;
+  /** Resumen por correo: nunca, diario (de ayer), semanal (lunes) o mensual (día 1). */
+  summaryFrequency?: 'OFF' | 'DAILY' | 'WEEKLY' | 'MONTHLY';
+  /** Hora local (0-23) desde la que se envía el resumen. */
+  summaryHour?: number;
+  /** Cada supervisor recibe además el resumen de su propio alcance. */
+  summaryToSupervisors?: boolean;
   /** Enviar por WhatsApp las alertas críticas (CRITICAL o que bloquean el vehículo). */
   whatsappCritical?: boolean;
   /** Números que reciben esas alertas, formato +56912345678 (máximo 10). */
@@ -142,6 +151,8 @@ export interface TenantSettings {
   documentRules?: DocumentRules;
   /** Cuándo se pide el checklist diario (días de operación, feriados, solo con actividad). */
   checklistRules?: ChecklistRules;
+  /** Pestaña e-RUT habilitada por el Admin. */
+  erutEnabled?: boolean;
 }
 
 /** Umbrales de las alertas de telemetría. 0 desactiva cada alerta. */
@@ -252,6 +263,8 @@ export interface User {
   driverScope: UUID[] | null;
   /** Solo SUBADMIN: grupos (cliente final / zona) que maneja; ve todos sus vehículos. null = sin restricción por grupo. */
   groupScope?: UUID[] | null;
+  /** Solo conductor: su supervisor lo habilitó para rendir gastos. */
+  expensesEnabled?: boolean;
 }
 
 /** Titular al que el supervisor reemplaza hoy (modo vacaciones). */
@@ -645,6 +658,10 @@ export interface CompanyKpis {
   criticalAlertsOpen: number;
   /** Renovaciones de documentos que subieron los conductores y esperan revisión. */
   pendingRenewals?: number;
+  /** Vacaciones y licencias que el usuario puede aprobar */
+  pendingLeaves?: number;
+  /** Conductores ausentes hoy (no se les pide checklist) */
+  driversOnLeave?: { driverId: UUID; name: string; kind: 'VACATION' | 'MEDICAL_LEAVE'; endsOn: ISODate }[];
   expiringDocuments: { vehicleId: UUID; identifier: string; type: VehicleDocumentType; expiresAt: ISODate }[];
   expiringLicenses: { driverId: UUID; name: string; expiresAt: ISODate }[];
   tripStartsToday: (Trip & { vehicleIdentifier: string; driverName: string })[];
@@ -657,6 +674,8 @@ export interface CompanyKpis {
 export interface WorkerHome {
   vehicles: (Vehicle & { shiftLabel: string | null; template: ChecklistTemplate | null; lastOdometerKm: number; renewals?: DocumentRenewal[] })[];
   activeTrip: (Trip & { vehicleIdentifier: string }) | null;
+  /** Vacaciones o licencia aprobadas en curso o próximas */
+  currentLeave?: LeaveRequest | null;
 }
 
 export interface Page<T> {

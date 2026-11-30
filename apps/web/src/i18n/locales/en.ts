@@ -1,5 +1,6 @@
 import type { Messages } from './es';
 import { expensesEn } from './expenses';
+import { rendicionEn } from './rendicion';
 import { groupsEn } from './groups';
 import { documentsEn } from './documents';
 import { reportingEn } from './reporting';
@@ -9,13 +10,16 @@ import { extraEn } from './extra';
 import { vacationsEn } from './vacations';
 import { opsEn } from './platform-ops';
 import { auditLogEn } from './audit-log';
+import { leavesEn } from './leaves';
 
 const en: Messages = {
   ...extraEn,
   ...expensesEn,
+  ...rendicionEn,
   ...groupsEn,
   ...documentsEn,
   ...vacationsEn,
+  ...leavesEn,
   ...auditLogEn,
   ...opsEn,
   ...reportingEn,
@@ -132,6 +136,7 @@ const en: Messages = {
       'templates.write': 'Edit templates',
       'documents.review': 'Review and approve renewed documents',
       'drivers.scoring': 'View driver scoring and record traffic fines',
+      'reporting.connect': 'Connect Power BI / Excel to the data in their scope',
     },
     legalDoc: {
       TERMS_OF_SERVICE: 'Terms and Conditions',
@@ -162,6 +167,8 @@ const en: Messages = {
     supervisor_not_found: 'Choose an active supervisor.',
     kpi_already_assigned: 'That supervisor already has this KPI for that group.',
     widget_needs_kpi: 'Bar and trend blocks need a KPI.',
+    widget_needs_dimension: 'Choose what the pie chart breaks down.',
+    reporting_not_allowed: 'Your manager has not allowed you to connect Power BI / Excel.',
     invalid_driver_scope: 'One of the selected drivers no longer exists.',
     substitute_same_as_absent: 'The substitute must be someone else.',
     substitution_invalid_dates: 'The end date must be on or after the start date.',
@@ -213,7 +220,7 @@ const en: Messages = {
     billing: 'Billing',
     messaging: 'Email & WhatsApp',
     integrations: 'GPS integrations',
-    vacations: 'Vacation & leave',
+    vacations: 'Supervisor cover',
   },
   auth: {
     title: 'Sign in',

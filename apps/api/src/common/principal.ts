@@ -21,6 +21,8 @@ export const SUBADMIN_PERMISSIONS = [
   'documents.review',
   /** Ver la evaluación de conductores de su alcance, registrar multas y descartar eventos. */
   'drivers.scoring',
+  /** Conectar Power BI o Excel (feed OData) con los datos de su alcance. Requiere el plan con Power BI. */
+  'reporting.connect',
 ] as const;
 export type Permission = (typeof SUBADMIN_PERMISSIONS)[number];
 

@@ -27,7 +27,8 @@ function keyState(k: ApiKey): 'active' | 'revoked' | 'expired' {
 
 /**
  * Configuración → Power BI: URL del feed OData, pasos para conectar Power BI / Excel,
- * claves de acceso (crear, ver uso, revocar) y catálogo de tablas. Solo el Admin.
+ * claves de acceso (crear, ver uso, revocar) y catálogo de tablas. Admin (todas las claves) o
+ * supervisor autorizado por el gerente (solo las suyas, que leen su alcance).
  */
 export function ReportingSettings({ timeZone }: { timeZone: string }) {
   const { t, i18n } = useTranslation();
@@ -128,6 +129,7 @@ export function ReportingSettings({ timeZone }: { timeZone: string }) {
 
   return (
     <div className="grid max-w-5xl grid-cols-[minmax(0,1fr)] gap-6">
+      {data.scoped ? <Callout tone="info">{t('reporting.scopedNote')}</Callout> : null}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">

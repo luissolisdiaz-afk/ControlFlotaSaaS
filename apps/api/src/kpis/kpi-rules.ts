@@ -288,14 +288,70 @@ export function complianceScore(statuses: readonly KpiStatus[]): number | null {
 /**
  * Bloques que el gerente (o el supervisor, en el suyo) arma a su gusto:
  * - SUMMARY: cuántos KPI cumplen, están en riesgo o no cumplen, y el ranking de supervisores.
+ * - STATUS_DONUT: torta/dona con el reparto de estados (cumple / en riesgo / no cumple) y el % al centro.
  * - SCORECARDS: una tarjeta por KPI con cuántos supervisores lo cumplen.
  * - SUPERVISOR_TABLE: matriz supervisores × KPI con el estado de cada uno.
  * - BAR: un KPI, una barra por supervisor contra su meta.
  * - TREND: un KPI en los últimos períodos, una línea por supervisor.
+ * - BREAKDOWN: reparto de un dato de la flota (gasto por categoría o por cliente, alertas por
+ *   gravedad, vehículos por estado…) en torta, dona o barras.
  */
-export const KPI_WIDGET_TYPES = ['SUMMARY', 'SCORECARDS', 'SUPERVISOR_TABLE', 'BAR', 'TREND'] as const;
+export const KPI_WIDGET_TYPES = ['SUMMARY', 'STATUS_DONUT', 'SCORECARDS', 'SUPERVISOR_TABLE', 'BAR', 'TREND', 'BREAKDOWN'] as const;
 export type KpiWidgetType = (typeof KPI_WIDGET_TYPES)[number];
 export const KPI_WIDGET_WIDTHS = ['FULL', 'HALF'] as const;
+
+/** Forma del gráfico de los bloques de reparto (STATUS_DONUT y BREAKDOWN). */
+export const KPI_CHART_KINDS = ['DONUT', 'PIE', 'BAR'] as const;
+export type KpiChartKind = (typeof KPI_CHART_KINDS)[number];
+
+/** Datos de la flota que se pueden repartir en un gráfico de torta, dona o barras. */
+export const BREAKDOWN_DIMENSIONS = [
+  'EXPENSE_BY_CATEGORY',
+  'EXPENSE_BY_GROUP',
+  'EXPENSE_BY_VEHICLE',
+  'ALERTS_BY_SEVERITY',
+  'ALERTS_BY_SOURCE',
+  'CHECKLISTS_BY_RESULT',
+  'VEHICLES_BY_STATUS',
+  'FINES_BY_SEVERITY',
+  'DRIVING_EVENTS_BY_TYPE',
+] as const;
+export type BreakdownDimension = (typeof BREAKDOWN_DIMENSIONS)[number];
+
+export const BREAKDOWN_INFO: Record<BreakdownDimension, { unit: 'CURRENCY' | 'COUNT'; /** Foto de hoy (no depende del período). */ snapshot: boolean; /** Las claves son nombres (grupo, móvil), no códigos traducibles. */ named: boolean }> = {
+  EXPENSE_BY_CATEGORY: { unit: 'CURRENCY', snapshot: false, named: false },
+  EXPENSE_BY_GROUP: { unit: 'CURRENCY', snapshot: false, named: true },
+  EXPENSE_BY_VEHICLE: { unit: 'CURRENCY', snapshot: false, named: true },
+  ALERTS_BY_SEVERITY: { unit: 'COUNT', snapshot: false, named: false },
+  ALERTS_BY_SOURCE: { unit: 'COUNT', snapshot: false, named: false },
+  CHECKLISTS_BY_RESULT: { unit: 'COUNT', snapshot: false, named: false },
+  VEHICLES_BY_STATUS: { unit: 'COUNT', snapshot: true, named: false },
+  FINES_BY_SEVERITY: { unit: 'COUNT', snapshot: false, named: false },
+  DRIVING_EVENTS_BY_TYPE: { unit: 'COUNT', snapshot: false, named: false },
+};
+
+export interface BreakdownSlice {
+  /** Código (categoría, gravedad…), id de grupo/móvil, 'NONE' (sin grupo / gasto general) u 'OTHER' (el resto). */
+  key: string;
+  /** Nombre del grupo o móvil (solo dimensiones con nombre). */
+  label: string | null;
+  value: number;
+}
+
+/**
+ * Máximo de porciones de una torta. Más de 6 no se distinguen: las menores se juntan en "Otros"
+ * (regla habitual de visualización de datos; para comparar muchas categorías conviene barras).
+ */
+export const BREAKDOWN_MAX_SLICES = 6;
+
+/** Ordena de mayor a menor, descarta ceros/negativos y junta las menores en 'OTHER'. */
+export function topSlices(slices: readonly BreakdownSlice[], max: number = BREAKDOWN_MAX_SLICES): BreakdownSlice[] {
+  const sorted = slices.filter((s) => s.value > 0).sort((a, b) => b.value - a.value || a.key.localeCompare(b.key));
+  if (sorted.length <= max) return sorted;
+  const head = sorted.slice(0, max - 1);
+  const rest = sorted.slice(max - 1).reduce((n, s) => n + s.value, 0);
+  return [...head, { key: 'OTHER', label: null, value: Math.round(rest * 100) / 100 }];
+}
 
 export interface KpiWidget {
   id: string;
@@ -304,18 +360,39 @@ export interface KpiWidget {
   width: (typeof KPI_WIDGET_WIDTHS)[number];
   /** KPI que muestra (vacío = todos). BAR y TREND usan el primero. */
   definitionIds: string[];
-  /** Supervisores que muestra (vacío = todos). */
+  /** Supervisores que muestra (vacío = todos). En BREAKDOWN: vacío = toda la empresa; si hay, el primero (su zona). */
   supervisorIds: string[];
   /** Solo TREND: cuántos períodos hacia atrás. */
   periods: number;
+  /** STATUS_DONUT y BREAKDOWN: torta, dona o barras. Dashboards guardados antes no lo traen (= DONUT). */
+  chart?: KpiChartKind;
+  /** Solo BREAKDOWN: qué dato se reparte. */
+  dimension?: BreakdownDimension | null;
+  /** Solo BREAKDOWN: período que suma (semana, mes o trimestre en curso). */
+  period?: KpiPeriod;
 }
 
 export const KPI_DASHBOARD_LIMITS = { widgets: 20, ids: 30, periods: { min: 2, max: 12 } } as const;
 
-/** Dashboard inicial (hasta que la persona lo cambie). */
+/**
+ * Dashboard inicial (hasta que la persona lo cambie). Sigue lo que muestran los software de
+ * flotas más usados: arriba el estado general (cumplimiento), luego en qué se va la plata y
+ * qué está fallando, y al final el detalle por supervisor.
+ */
 export function defaultKpiDashboard(role: 'ADMIN' | 'SUBADMIN'): KpiWidget[] {
-  const w = (id: string, type: KpiWidgetType, width: KpiWidget['width'] = 'FULL'): KpiWidget => ({ id, type, title: null, width, definitionIds: [], supervisorIds: [], periods: 6 });
-  return role === 'ADMIN' ? [w('summary', 'SUMMARY'), w('table', 'SUPERVISOR_TABLE'), w('cards', 'SCORECARDS')] : [w('cards', 'SCORECARDS'), w('summary', 'SUMMARY')];
+  const w = (id: string, type: KpiWidgetType, width: KpiWidget['width'] = 'FULL', extra: Partial<KpiWidget> = {}): KpiWidget => ({ id, type, title: null, width, definitionIds: [], supervisorIds: [], periods: 6, ...extra });
+  const pie = (id: string, dimension: BreakdownDimension, chart: KpiChartKind = 'DONUT') => w(id, 'BREAKDOWN', 'HALF', { chart, dimension, period: 'MONTHLY' });
+  return role === 'ADMIN'
+    ? [
+        w('summary', 'SUMMARY'),
+        w('status', 'STATUS_DONUT', 'HALF', { chart: 'DONUT' }),
+        pie('expenses', 'EXPENSE_BY_CATEGORY'),
+        pie('clients', 'EXPENSE_BY_GROUP'),
+        pie('alerts', 'ALERTS_BY_SEVERITY'),
+        w('table', 'SUPERVISOR_TABLE'),
+        w('cards', 'SCORECARDS'),
+      ]
+    : [w('status', 'STATUS_DONUT', 'HALF', { chart: 'DONUT' }), pie('expenses', 'EXPENSE_BY_CATEGORY'), w('cards', 'SCORECARDS'), pie('alerts', 'ALERTS_BY_SEVERITY'), pie('vehicles', 'VEHICLES_BY_STATUS')];
 }
 
 /** Ejemplos para crear un KPI con un clic en el constructor. */

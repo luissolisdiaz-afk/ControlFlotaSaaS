@@ -30,9 +30,24 @@ export const AUDIT_ACTIONS = [
   'traffic_fine.updated',
   /** El dueño de la plataforma o su staff activó/desactivó una cuenta o corrigió su correo. */
   'platform.user_updated',
+  'leave.registered',
+  'leave.approved',
+  'leave.rejected',
+  'leave.cancelled',
+  'leave.ended_early',
+  'expense.submitted',
+  'expense.approved',
+  'expense.rejected',
+  'user.expenses_enabled',
+  'user.expenses_disabled',
+  'erut.uploaded',
+  'erut.removed',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 /** Tipo de entidad de los reemplazos por vacaciones o licencia médica. */
 export const SUBSTITUTION_ENTITY = 'substitution';
+
+/** Tipo de entidad de las vacaciones y licencias médicas de conductores y supervisores. */
+export const LEAVE_ENTITY = 'leave';

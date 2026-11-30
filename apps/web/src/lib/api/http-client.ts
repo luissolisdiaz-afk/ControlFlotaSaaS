@@ -313,6 +313,18 @@ export class HttpApiClient implements ApiClient {
     return this.get(`/expenses/summary${q.size ? `?${q}` : ''}`);
   };
   updateExpense: ApiClient['updateExpense'] = (id, patch) => this.patch(`/expenses/${id}`, patch);
+  approveExpense: ApiClient['approveExpense'] = (id, patch = {}) => this.request('POST', `/expenses/${id}/approve`, patch);
+  rejectExpense: ApiClient['rejectExpense'] = (id, reason) => this.request('POST', `/expenses/${id}/reject`, { reason });
+  listExpenseDrivers: ApiClient['listExpenseDrivers'] = () => this.get('/expenses/drivers');
+  setExpenseDriverAccess: ApiClient['setExpenseDriverAccess'] = (id, enabled) => this.request('PUT', `/expenses/drivers/${id}`, { enabled });
+  getErut: ApiClient['getErut'] = () => this.get('/erut');
+  uploadErut: ApiClient['uploadErut'] = (file, userIds) => {
+    const form = new FormData();
+    if (userIds?.length) form.append('userIds', userIds.join(','));
+    form.append('file', file);
+    return this.request('POST', '/erut', form);
+  };
+  deleteErut: ApiClient['deleteErut'] = (userId) => this.del(`/erut/${userId}`);
   deleteExpense: ApiClient['deleteExpense'] = (id) => this.del(`/expenses/${id}`);
   downloadExpensesZip: ApiClient['downloadExpensesZip'] = (month, uploadedById, groupId) =>
     this.request<Blob>('GET', `/expenses/export.zip?month=${month}${uploadedById ? `&uploadedById=${uploadedById}` : ''}${groupId ? `&groupId=${groupId}` : ''}`, undefined, { blob: true });
@@ -328,6 +340,19 @@ export class HttpApiClient implements ApiClient {
   approveRenewal: ApiClient['approveRenewal'] = (id, input = {}) => this.post(`/document-renewals/${id}/approve`, input);
   rejectRenewal: ApiClient['rejectRenewal'] = (id, reason) => this.post(`/document-renewals/${id}/reject`, { reason });
   cancelRenewal: ApiClient['cancelRenewal'] = (id) => this.post(`/document-renewals/${id}/cancel`);
+
+  // --- Vacaciones y licencias médicas ---------------------------------------------------------
+  listLeaves: ApiClient['listLeaves'] = (filter = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(filter)) if (v !== undefined && v !== null && v !== '' && v !== false) q.set(k, String(v));
+    return this.get(`/leave-requests${q.size ? `?${q}` : ''}`);
+  };
+  getLeave: ApiClient['getLeave'] = (id) => this.get(`/leave-requests/${id}`);
+  extractLeave: ApiClient['extractLeave'] = (fileKey) => this.post('/leave-requests/extract', { fileKey });
+  createLeave: ApiClient['createLeave'] = (input) => this.post('/leave-requests', input);
+  approveLeave: ApiClient['approveLeave'] = (id, input = {}) => this.post(`/leave-requests/${id}/approve`, input);
+  rejectLeave: ApiClient['rejectLeave'] = (id, reason) => this.post(`/leave-requests/${id}/reject`, { reason });
+  cancelLeave: ApiClient['cancelLeave'] = (id) => this.post(`/leave-requests/${id}/cancel`);
   getReporting: ApiClient['getReporting'] = () => this.get('/tenant/reporting');
   createApiKey: ApiClient['createApiKey'] = (input) => this.post('/tenant/reporting/keys', input);
   revokeApiKey: ApiClient['revokeApiKey'] = (id) => this.del(`/tenant/reporting/keys/${id}`);
@@ -358,6 +383,8 @@ export class HttpApiClient implements ApiClient {
   updateKpiAssignment: ApiClient['updateKpiAssignment'] = (id, patch) => this.patch(`/kpis/assignments/${id}`, patch);
   unassignKpi: ApiClient['unassignKpi'] = (id) => this.del(`/kpis/assignments/${id}`);
   getKpiResults: ApiClient['getKpiResults'] = (filter) => this.get(`/kpis/results${this.query(filter)}`);
+  getKpiBreakdown: ApiClient['getKpiBreakdown'] = (filter) => this.get(`/kpis/breakdown${this.query(filter)}`);
+  sendSummaryTest: ApiClient['sendSummaryTest'] = (frequency) => this.post('/tenant/summary/test', { frequency });
   getKpiHistory: ApiClient['getKpiHistory'] = (id, filter) => this.get(`/kpis/assignments/${id}/history${this.query(filter)}`);
   getKpiDashboard: ApiClient['getKpiDashboard'] = () => this.get('/kpis/dashboard');
   saveKpiDashboard: ApiClient['saveKpiDashboard'] = (widgets) => this.put('/kpis/dashboard', { widgets });

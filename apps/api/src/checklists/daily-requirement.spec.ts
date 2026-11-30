@@ -76,4 +76,17 @@ describe('checklist diario', () => {
     // 0,01° de latitud ≈ 1,1 km
     assert.ok(Math.abs(boxDiagonalM(-33.45, -33.44, -70.66, -70.66) - 1113) < 5);
   });
+
+  it('conductores de vacaciones o con licencia aprobada: no se les pide', () => {
+    const day = checklistDay(DEFAULT_CHECKLIST_RULES, MONDAY);
+    // Juan de vacaciones: RKTB lo sigue pidiendo solo a Marcela; SFGH (solo Juan) sale del aviso.
+    const out = pendingChecklists(day, input({ absent: new Set(['juan']) }));
+    assert.deepEqual(out.map((p) => p.identifier), ['RKTB-21']);
+    assert.deepEqual(out[0].drivers.map((d) => d.driverId), ['marcela']);
+    // Pero si SFGH se movió igual, se avisa y se marca que Juan está ausente.
+    const moved = pendingChecklists(day, input({ absent: new Set(['juan']), activity: new Map([['sfgh', 'GPS' as VehicleActivity]]) }));
+    const sfgh = moved.find((p) => p.vehicleId === 'sfgh')!;
+    assert.equal(sfgh.reason, 'ACTIVITY');
+    assert.equal(sfgh.drivers[0].onLeave, true);
+  });
 });

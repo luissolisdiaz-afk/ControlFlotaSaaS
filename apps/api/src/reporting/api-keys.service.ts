@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import type { ApiKey } from '@prisma/client';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ApiError, notFound } from '../common/api-error';
+import { permissionsFor, scopeFor } from '../common/principal';
 import { PrismaService } from '../prisma/prisma.service';
+import { expandVehicleScope } from '../supervisors/effective-scope';
 import { DATASET_NAMES } from './datasets';
 
 /** Código de la función premium en `plans.features`. */
@@ -26,7 +28,25 @@ export interface ApiKeyPrincipal {
   tenantId: string;
   /** Conjuntos permitidos (todos si la clave no restringe). */
   datasets: readonly string[];
+  /** Clave creada por un supervisor: solo ve su alcance. NULL = toda la empresa (clave del Admin). */
+  scope: ReportScope | null;
 }
+
+/** Alcance propio del supervisor dueño de la clave (NULL en cada lista = sin restricción). */
+export interface ReportScope {
+  userId: string;
+  vehicleIds: string[] | null;
+  driverIds: string[] | null;
+  groupIds: string[] | null;
+}
+
+/** Quién gestiona claves: el Admin todas; el supervisor (con permiso "reporting.connect") solo las suyas. */
+export interface KeyOwner {
+  tenantId: string;
+  userId: string;
+  role: string;
+}
+const ownWhere = (o: KeyOwner) => (o.role === 'ADMIN' ? {} : { createdById: o.userId });
 
 export function serializeApiKey(k: ApiKey & { createdBy?: { firstName: string; lastName: string } | null }) {
   return {
@@ -52,9 +72,9 @@ export class ApiKeysService {
     return !!t?.planRef.features.includes(POWERBI_FEATURE);
   }
 
-  async list(tenantId: string) {
+  async list(owner: KeyOwner) {
     const keys = await this.prisma.apiKey.findMany({
-      where: { tenantId },
+      where: { tenantId: owner.tenantId, ...ownWhere(owner) },
       orderBy: [{ revokedAt: { sort: 'desc', nulls: 'first' } }, { createdAt: 'desc' }],
       include: { createdBy: { select: { firstName: true, lastName: true } } },
       take: 100,
@@ -85,8 +105,9 @@ export class ApiKeysService {
     return { key: serializeApiKey(key), secret, token: `${keyId}.${secret}` };
   }
 
-  async revoke(tenantId: string, userId: string, id: string) {
-    const key = await this.prisma.apiKey.findFirst({ where: { id, tenantId } });
+  async revoke(owner: KeyOwner, id: string) {
+    const { tenantId, userId } = owner;
+    const key = await this.prisma.apiKey.findFirst({ where: { id, tenantId, ...ownWhere(owner) } });
     if (!key) throw notFound();
     if (key.revokedAt) return serializeApiKey(key);
     return serializeApiKey(await this.prisma.apiKey.update({ where: { id }, data: { revokedAt: new Date(), revokedById: userId } }));
@@ -100,7 +121,10 @@ export class ApiKeysService {
     if (!/^cfk_[a-z0-9]{12,28}$/.test(keyId) || secret.length < 16 || secret.length > 128) return null;
     const key = await this.prisma.apiKey.findUnique({
       where: { keyId },
-      include: { tenant: { select: { status: true, planRef: { select: { features: true } } } } },
+      include: {
+        tenant: { select: { status: true, settings: true, planRef: { select: { features: true } } } },
+        createdBy: { select: { id: true, role: true, isActive: true, permissions: true, vehicleScope: true, driverScope: true, groupScope: true } },
+      },
     });
     const expected = Buffer.from(key?.secretHash ?? '0'.repeat(64), 'hex');
     const ok = timingSafeEqual(expected, Buffer.from(sha256(secret), 'hex'));
@@ -109,12 +133,27 @@ export class ApiKeysService {
     if (key.tenant.status === 'SUSPENDED') throw new ApiError('tenant_suspended', 403, 'La cuenta de la empresa está suspendida');
     if (!key.tenant.planRef.features.includes(POWERBI_FEATURE)) throw new ApiError('feature_not_in_plan', 403, 'El plan de la empresa no incluye la conexión con Power BI');
 
+    // Clave de un supervisor: sigue valiendo solo mientras esté activo y el gerente le mantenga el permiso.
+    let scope: ReportScope | null = null;
+    const owner = key.createdBy;
+    if (owner.role !== 'ADMIN') {
+      if (owner.role !== 'SUBADMIN' || !owner.isActive || !permissionsFor(owner.role, key.tenant.settings, owner.permissions).has('reporting.connect')) {
+        throw new ApiError('reporting_not_allowed', 403, 'El gerente quitó el permiso para conectar Power BI / Excel a quien creó esta clave');
+      }
+      const groupIds = scopeFor('SUBADMIN', owner.groupScope);
+      const map = new Map<string, string[]>();
+      if (groupIds?.length) {
+        for (const v of await this.prisma.vehicle.findMany({ where: { tenantId: key.tenantId, groupId: { in: groupIds } }, select: { id: true, groupId: true } })) map.set(v.groupId!, [...(map.get(v.groupId!) ?? []), v.id]);
+      }
+      scope = { userId: owner.id, vehicleIds: expandVehicleScope('SUBADMIN', owner.vehicleScope, owner.groupScope, map), driverIds: scopeFor('SUBADMIN', owner.driverScope), groupIds };
+    }
+
     // Último uso: como mucho una escritura por minuto y clave (Power BI pide muchas páginas seguidas).
     if (!key.lastUsedAt || Date.now() - key.lastUsedAt.getTime() > 60_000) {
       await this.prisma.apiKey
         .updateMany({ where: { id: key.id, OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: new Date(Date.now() - 60_000) } }] }, data: { lastUsedAt: new Date(), lastUsedIp: ip?.slice(0, 64) ?? null } })
         .catch(() => undefined);
     }
-    return { keyId: key.keyId, apiKeyId: key.id, tenantId: key.tenantId, datasets: key.datasets.length ? key.datasets : DATASET_NAMES };
+    return { keyId: key.keyId, apiKeyId: key.id, tenantId: key.tenantId, datasets: key.datasets.length ? key.datasets : DATASET_NAMES, scope };
   }
 }

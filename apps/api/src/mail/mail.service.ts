@@ -6,7 +6,18 @@ import { PlatformSettingsService, type SmtpConfig } from '../messaging/platform-
 export interface MailMessage {
   to: string;
   subject: string;
-  template: 'invitation' | 'password_reset' | 'critical_alert' | 'cancellation_confirmed' | 'smtp_test' | 'data_export_ready' | 'demo_notice' | 'ticket_update';
+  template:
+    | 'invitation'
+    | 'password_reset'
+    | 'critical_alert'
+    | 'cancellation_confirmed'
+    | 'smtp_test'
+    | 'data_export_ready'
+    | 'demo_notice'
+    | 'ticket_update'
+    | 'leave_requested'
+    | 'leave_decided'
+    | 'periodic_summary';
   link?: string;
   text?: string;
 }
@@ -19,6 +30,9 @@ const INTRO: Record<MailMessage['template'], string> = {
   data_export_ready: 'Tu información en ControlFlota está lista para descargar.',
   demo_notice: 'Aviso sobre la demo de ControlFlota:',
   ticket_update: 'Hay novedades en un ticket de soporte de ControlFlota:',
+  leave_requested: 'Hay una solicitud de vacaciones o licencia médica esperando tu aprobación:',
+  leave_decided: 'Se revisó tu solicitud de vacaciones o licencia médica:',
+  periodic_summary: '',
   smtp_test: 'Este es un correo de prueba de ControlFlota. Si lo recibiste, el servidor SMTP está bien configurado.',
 };
 

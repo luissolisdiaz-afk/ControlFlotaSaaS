@@ -4,9 +4,11 @@ import { Roles, TenantUser } from '../common/decorators';
 import type { TenantPrincipal } from '../common/principal';
 import { dateOnly, optionalText, parse, uuid } from '../common/zod';
 import {
+  BREAKDOWN_DIMENSIONS,
   KPI_ALERT_SEVERITIES,
   KPI_ALERT_SOURCES,
   KPI_CATALOG,
+  KPI_CHART_KINDS,
   KPI_DASHBOARD_LIMITS as DL,
   KPI_DIRECTIONS,
   KPI_DOCUMENT_TYPES,
@@ -94,8 +96,12 @@ const widgetSchema = z
     definitionIds: z.array(uuid).max(DL.ids).default([]),
     supervisorIds: z.array(uuid).max(DL.ids).default([]),
     periods: z.number().int().min(DL.periods.min).max(DL.periods.max).default(6),
+    chart: z.enum(KPI_CHART_KINDS).default('DONUT'),
+    dimension: z.enum(BREAKDOWN_DIMENSIONS).nullish().transform((v) => v ?? null),
+    period: z.enum(KPI_PERIODS).default('MONTHLY'),
   })
   .strict();
+const breakdownSchema = z.object({ dimension: z.enum(BREAKDOWN_DIMENSIONS), period: z.enum(KPI_PERIODS).default('MONTHLY'), date: dateOnly.optional(), supervisorId: uuid.optional() });
 const dashboardSchema = z.object({ widgets: z.array(widgetSchema).max(DL.widgets) }).strict();
 const supervisorDashboardSchema = z
   .object({ widgets: z.array(widgetSchema).max(DL.widgets).nullable().optional(), allowCustom: z.boolean().optional() })
@@ -167,6 +173,16 @@ export class KpisController {
     return this.kpis.results(user, parse(resultsSchema, q));
   }
 
+  /**
+   * Reparto de un dato de la flota para los gráficos de torta / dona: gasto por categoría o
+   * por cliente, alertas por gravedad, vehículos por estado… Admin: toda la empresa o la zona
+   * de un supervisor; supervisor: solo su alcance.
+   */
+  @Get('breakdown')
+  breakdown(@TenantUser() user: TenantPrincipal, @Query() q: unknown) {
+    return this.kpis.breakdown(user, parse(breakdownSchema, q));
+  }
+
   @Get('assignments/:id/history')
   history(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string, @Query() q: unknown) {
     const { periods, date } = parse(historySchema, q);
@@ -203,5 +219,5 @@ export class KpisController {
   }
 }
 
-@Module({ controllers: [KpisController], providers: [KpisService] })
+@Module({ controllers: [KpisController], providers: [KpisService], exports: [KpisService] })
 export class KpisModule {}

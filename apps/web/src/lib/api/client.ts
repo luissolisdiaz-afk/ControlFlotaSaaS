@@ -11,10 +11,11 @@
  */
 import type { PaymentMethod } from './types';
 import type { AnswerMap } from '@/lib/checklist/types';
-import type { ExpenseFilter, ExpenseInvoice, ExpensePatch, ExpenseSummary, ExpenseUploadInput } from './expense-types';
+import type { ErutOverview, ExpenseApprovePatch, ExpenseDriverAccess, ExpenseFilter, ExpenseInvoice, ExpensePatch, ExpenseSummary, ExpenseUploadInput } from './expense-types';
 import type { ChecklistRules } from '@contract/daily-requirement';
 import type { DocumentRules } from '@documents/prt-rules';
 import type { ApproveRenewalInput, CreateRenewalInput, DocumentRenewal, DocumentRenewalDetail, RenewalFilter } from './renewal-types';
+import type { ApproveLeaveInput, CreateLeaveInput, LeaveExtraction, LeaveFilter, LeaveRequest } from './leave-types';
 import type { ApiKey, ApiKeyInput, CreatedApiKey, ReportingOverview } from './reporting-types';
 import type {
   DriverScoreDetail,
@@ -32,7 +33,7 @@ import type {
   TrafficFine,
 } from './scoring-types';
 import type { AccountPatch, Branding, SetupInput, SetupStatus, StaffInput, StaffMember, StaffPatch, SupportAgent, TicketDetail, TicketFilter, TicketInput, TicketList, TicketPatch } from './support-types';
-import type { KpiAssignmentInput, KpiCatalog, KpiDashboardLayout, KpiDefinition, KpiDefinitionInput, KpiHistory, KpiResults, KpiSupervisorDashboard, KpiWidget } from './kpi-types';
+import type { BreakdownDimension, KpiAssignmentInput, KpiBreakdown, KpiPeriod, KpiCatalog, KpiDashboardLayout, KpiDefinition, KpiDefinitionInput, KpiHistory, KpiResults, KpiSupervisorDashboard, KpiWidget } from './kpi-types';
 import type {
   AlertSeverity,
   AlertStatus,
@@ -131,7 +132,7 @@ export type TenantSettingsInput = Partial<
     Tenant,
     'name' | 'legalName' | 'taxId' | 'defaultLocale' | 'timezone' | 'distanceUnit' | 'volumeUnit' | 'vehicleIdentifierLabel'
   >
-> & { subadminPermissions?: SubadminPermission[]; notifications?: NotificationSettings; gpsRules?: Partial<GpsRules>; documentRules?: Partial<DocumentRules>; checklistRules?: Partial<ChecklistRules> };
+> & { subadminPermissions?: SubadminPermission[]; notifications?: NotificationSettings; gpsRules?: Partial<GpsRules>; documentRules?: Partial<DocumentRules>; checklistRules?: Partial<ChecklistRules>; erutEnabled?: boolean };
 
 export interface UserInput {
   role: Extract<UserRole, 'SUBADMIN' | 'WORKER'>;
@@ -483,14 +484,28 @@ export interface ApiClient {
   listSubmissions(filter?: SubmissionFilter): Promise<Page<ChecklistSubmission>>;
 
   // Facturas de gastos (Admin y Supervisor; el supervisor solo ve las suyas) -------------------
-  /** POST /expenses (multipart: file PDF + category + vehicleId?) → factura leída, por revisar */
+  /** POST /expenses (multipart: file PDF o foto + category + vehicleId?) → borrador (del PDF se leen los montos) */
   uploadExpense(file: File, input: ExpenseUploadInput): Promise<ExpenseInvoice>;
   /** GET /expenses?month=&vehicleId=&uploadedById=&status= */
   listExpenses(filter?: ExpenseFilter): Promise<ExpenseInvoice[]>;
   /** GET /expenses/summary?month=&months=&uploadedById=&groupId=&supervisorId=&vehicleId= */
   getExpenseSummary(opts?: { month?: string; months?: number; uploadedById?: string; groupId?: string; supervisorId?: string; vehicleId?: string }): Promise<ExpenseSummary>;
-  /** PATCH /expenses/:id — corrige y/o confirma (`confirm: true`) */
+  /** PATCH /expenses/:id — corrige y/o envía a aprobación (`confirm: true`) */
   updateExpense(id: UUID, patch: ExpensePatch): Promise<ExpenseInvoice>;
+  /** POST /expenses/:id/approve — aprueba (con correcciones opcionales) */
+  approveExpense(id: UUID, patch?: ExpenseApprovePatch): Promise<ExpenseInvoice>;
+  /** POST /expenses/:id/reject — rechaza con motivo */
+  rejectExpense(id: UUID, reason: string): Promise<ExpenseInvoice>;
+  /** GET /expenses/drivers — conductores del alcance y si pueden rendir gastos */
+  listExpenseDrivers(): Promise<ExpenseDriverAccess[]>;
+  /** PUT /expenses/drivers/:id — habilita o quita la rendición a un conductor */
+  setExpenseDriverAccess(driverId: UUID, enabled: boolean): Promise<ExpenseDriverAccess>;
+  /** GET /erut — el propio e-RUT y el de las personas que maneja */
+  getErut(): Promise<ErutOverview>;
+  /** POST /erut (multipart: file PDF + userIds?) — vacío = el propio */
+  uploadErut(file: File, userIds?: UUID[]): Promise<ErutOverview>;
+  /** DELETE /erut/:userId */
+  deleteErut(userId: UUID): Promise<void>;
   /** DELETE /expenses/:id */
   deleteExpense(id: UUID): Promise<void>;
   /** GET /expenses/export.zip?month= — PDFs del mes + resumen.csv */
@@ -509,6 +524,22 @@ export interface ApiClient {
   rejectRenewal(id: UUID, reason: string): Promise<DocumentRenewalDetail>;
   /** POST /document-renewals/:id/cancel (conductor, solo pendientes propias) */
   cancelRenewal(id: UUID): Promise<DocumentRenewalDetail>;
+
+  // Vacaciones y licencias médicas ------------------------------------------------------------
+  /** GET /leave-requests?status=&userId=&mine=&toReview=&from=&to= (conductor: las suyas; supervisor: las suyas y las de sus conductores) */
+  listLeaves(filter?: LeaveFilter): Promise<LeaveRequest[]>;
+  /** GET /leave-requests/:id */
+  getLeave(id: UUID): Promise<LeaveRequest>;
+  /** POST /leave-requests/extract — lee la licencia en PDF para autorrellenar (foto = MANUAL) */
+  extractLeave(fileKey: string): Promise<LeaveExtraction>;
+  /** POST /leave-requests — solicitar (propia) o registrar en nombre de otro (queda aprobada) */
+  createLeave(input: CreateLeaveInput): Promise<LeaveRequest>;
+  /** POST /leave-requests/:id/approve (supervisor: sus conductores; gerente: todos) */
+  approveLeave(id: UUID, input?: ApproveLeaveInput): Promise<LeaveRequest>;
+  /** POST /leave-requests/:id/reject — el motivo es obligatorio y lo ve quien la pidió */
+  rejectLeave(id: UUID, reason: string): Promise<LeaveRequest>;
+  /** POST /leave-requests/:id/cancel — retirar, anular o terminar hoy (vuelve antes) */
+  cancelLeave(id: UUID): Promise<LeaveRequest>;
   // --- Power BI / API de reportes (solo ADMIN) --------------------------------------------
   /** GET /tenant/reporting — función en el plan, URL OData, catálogo de tablas y claves */
   getReporting(): Promise<ReportingOverview>;
@@ -558,6 +589,10 @@ export interface ApiClient {
   unassignKpi(id: UUID): Promise<void>;
   /** GET /kpis/results?date=&supervisorId= — cumplimiento del período que contiene la fecha */
   getKpiResults(filter?: { date?: string; supervisorId?: UUID }): Promise<KpiResults>;
+  /** GET /kpis/breakdown?dimension=&period=&date=&supervisorId= — reparto para tortas (supervisor: su alcance) */
+  getKpiBreakdown(filter: { dimension: BreakdownDimension; period?: KpiPeriod; date?: string; supervisorId?: UUID }): Promise<KpiBreakdown>;
+  /** POST /tenant/summary/test — el Admin se envía un resumen de prueba */
+  sendSummaryTest(frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY'): Promise<{ sentTo: string; subject: string; text: string }>;
   /** GET /kpis/assignments/:id/history?periods=&date= */
   getKpiHistory(assignmentId: UUID, filter?: { periods?: number; date?: string }): Promise<KpiHistory>;
   /** GET /kpis/dashboard — el dashboard que armó la persona (o el inicial) */
