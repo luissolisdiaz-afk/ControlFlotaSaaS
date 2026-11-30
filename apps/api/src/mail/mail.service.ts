@@ -13,6 +13,9 @@ export interface MailMessage {
     | 'cancellation_confirmed'
     | 'smtp_test'
     | 'data_export_ready'
+    | 'payment_proof_submitted'
+    | 'payment_proof_confirmed'
+    | 'payment_proof_rejected'
     | 'demo_notice'
     | 'ticket_update'
     | 'leave_requested'
@@ -28,6 +31,9 @@ const INTRO: Record<MailMessage['template'], string> = {
   critical_alert: 'Se registró una alerta crítica en tu flota:',
   cancellation_confirmed: 'Confirmamos la cancelación de tu suscripción a ControlFlota.',
   data_export_ready: 'Tu información en ControlFlota está lista para descargar.',
+  payment_proof_submitted: 'Una empresa subió un comprobante de pago. Revísalo y confírmalo en Facturación:',
+  payment_proof_confirmed: 'Confirmamos tu pago. ¡Gracias!',
+  payment_proof_rejected: 'No pudimos confirmar el comprobante de pago que subiste.',
   demo_notice: 'Aviso sobre la demo de ControlFlota:',
   ticket_update: 'Hay novedades en un ticket de soporte de ControlFlota:',
   leave_requested: 'Hay una solicitud de vacaciones o licencia médica esperando tu aprobación:',

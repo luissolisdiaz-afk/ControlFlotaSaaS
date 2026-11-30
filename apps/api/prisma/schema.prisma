@@ -274,10 +274,42 @@ enum PaymentMethod {
   @@map("payment_method")
 }
 
+// Quién procesó el pago. MANUAL = registrado o confirmado por el dueño en su panel.
+// FLOW / MERCADO_PAGO / WEBPAY: pasarelas chilenas para el cobro automático (aún sin integrar).
+enum PaymentProvider {
+  MANUAL
+  FLOW
+  MERCADO_PAGO
+  WEBPAY
+
+  @@map("payment_provider")
+}
+
+// Comprobante de pago subido por la empresa: queda "por confirmar" hasta que el dueño lo revisa.
+enum PaymentProofStatus {
+  PENDING // Por confirmar
+  CONFIRMED // El dueño lo confirmó: se registró el pago
+  REJECTED // El dueño lo rechazó (motivo en review_note)
+  CANCELLED // La empresa lo retiró antes de la revisión
+
+  @@map("payment_proof_status")
+}
+
+// Suscripción con cobro automático (base para Flow / Mercado Pago / Webpay Oneclick).
+enum SubscriptionStatus {
+  PENDING // Inscripción iniciada en la pasarela, sin medio de pago confirmado
+  ACTIVE // Cobro automático activo
+  PAST_DUE // El último cobro falló; se reintenta
+  CANCELLED
+
+  @@map("subscription_status")
+}
+
 enum AttachmentKind {
   PHOTO
   SIGNATURE
   DOCUMENT
+  RECEIPT // Comprobante de pago (transferencia) que sube la empresa cliente
 
   @@map("attachment_kind")
 }
@@ -452,6 +484,8 @@ model Tenant {
   gpsIntegrations      GpsIntegration[]
   invoices             Invoice[]
   payments             Payment[]
+  paymentProofs        PaymentProof[]
+  subscription         BillingSubscription?
   expenseInvoices      ExpenseInvoice[]
   erutDocuments        ErutDocument[]
   documentRenewals     VehicleDocumentRenewal[]
@@ -538,6 +572,8 @@ model User {
   templateVersionsPublished    ChecklistTemplateVersion[]
   invoicesCreated              Invoice[]
   paymentsRecorded             Payment[]
+  paymentProofsSubmitted       PaymentProof[]             @relation("PaymentProofSubmitter")
+  paymentProofsReviewed        PaymentProof[]             @relation("PaymentProofReviewer")
   expenseInvoicesUploaded      ExpenseInvoice[]           @relation("ExpenseUploader")
   expenseInvoicesReviewed      ExpenseInvoice[]           @relation("ExpenseReviewer")
   renewalsSubmitted            VehicleDocumentRenewal[]   @relation("RenewalSubmitter")
@@ -982,6 +1018,7 @@ model Attachment {
   uploadedBy     User?                       @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
   expenseInvoice ExpenseInvoice?
   renewalFile    VehicleDocumentRenewalFile?
+  paymentProof   PaymentProof?
   leaveRequest   LeaveRequest?
   erut           ErutDocument?
 
@@ -1198,9 +1235,10 @@ model Invoice {
   createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  createdBy User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  createdBy User?          @relation(fields: [createdById], references: [id], onDelete: SetNull)
   payments  Payment[]
+  proofs    PaymentProof[]
 
   // "Un período no se factura dos veces" (salvo anuladas): índice único parcial en la migración.
   @@unique([id, tenantId])
@@ -1211,25 +1249,92 @@ model Invoice {
 
 // Pago recibido. Solo inserción en la práctica: un error se corrige anulando la factura.
 model Payment {
-  id           String        @id @default(uuid(7)) @db.Uuid
-  tenantId     String        @map("tenant_id") @db.Uuid
-  invoiceId    String        @map("invoice_id") @db.Uuid
-  amount       Decimal       @db.Decimal(14, 2)
-  currency     String        @db.Char(3)
-  method       PaymentMethod
-  reference    String?       @db.VarChar(120) // N.º de transferencia, voucher…
-  paidAt       DateTime      @map("paid_at") @db.Timestamptz(3)
-  notes        String?
-  recordedById String?       @map("recorded_by_id") @db.Uuid
-  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  id                String          @id @default(uuid(7)) @db.Uuid
+  tenantId          String          @map("tenant_id") @db.Uuid
+  invoiceId         String          @map("invoice_id") @db.Uuid
+  amount            Decimal         @db.Decimal(14, 2)
+  currency          String          @db.Char(3)
+  method            PaymentMethod
+  reference         String?         @db.VarChar(120) // N.º de transferencia, voucher…
+  paidAt            DateTime        @map("paid_at") @db.Timestamptz(3)
+  notes             String?
+  recordedById      String?         @map("recorded_by_id") @db.Uuid
+  // Pasarela que procesó el pago y su id (idempotencia de webhooks: un cobro nunca se registra dos veces).
+  provider          PaymentProvider @default(MANUAL)
+  providerPaymentId String?         @map("provider_payment_id") @db.VarChar(120)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  tenant     Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  invoice    Invoice @relation(fields: [invoiceId, tenantId], references: [id, tenantId], onDelete: Restrict)
-  recordedBy User?   @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  invoice    Invoice       @relation(fields: [invoiceId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  recordedBy User?         @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+  proof      PaymentProof?
 
+  @@unique([provider, providerPaymentId])
   @@index([invoiceId])
   @@index([paidAt(sort: Desc)]) // Ingresos por mes
   @@map("payments")
+}
+
+// Comprobante de transferencia que sube el Admin de la empresa desde su portal de pago.
+// Queda PENDING ("por confirmar") hasta que el dueño lo confirma (crea el Payment) o lo rechaza.
+// Una factura tiene a lo sumo un comprobante pendiente (índice único parcial en la migración).
+model PaymentProof {
+  id            String             @id @default(uuid(7)) @db.Uuid
+  tenantId      String             @map("tenant_id") @db.Uuid
+  invoiceId     String             @map("invoice_id") @db.Uuid
+  status        PaymentProofStatus @default(PENDING)
+  amount        Decimal            @db.Decimal(14, 2) // Monto que la empresa declara haber transferido
+  currency      String             @db.Char(3)
+  method        PaymentMethod      @default(BANK_TRANSFER)
+  reference     String?            @db.VarChar(120) // N.º de operación de la transferencia
+  paidOn        DateTime           @map("paid_on") @db.Date // Fecha de la transferencia
+  notes         String?            @db.VarChar(500)
+  attachmentId  String             @map("attachment_id") @db.Uuid
+  submittedById String?            @map("submitted_by_id") @db.Uuid
+  reviewedById  String?            @map("reviewed_by_id") @db.Uuid
+  reviewedAt    DateTime?          @map("reviewed_at") @db.Timestamptz(3)
+  reviewNote    String?            @map("review_note") @db.VarChar(500)
+  paymentId     String?            @unique @map("payment_id") @db.Uuid
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  invoice     Invoice    @relation(fields: [invoiceId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  attachment  Attachment @relation(fields: [attachmentId, tenantId], references: [id, tenantId], onDelete: Restrict)
+  submittedBy User?      @relation("PaymentProofSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+  reviewedBy  User?      @relation("PaymentProofReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  payment     Payment?   @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@unique([attachmentId, tenantId])
+  @@index([status, createdAt]) // Bandeja "por confirmar" del dueño
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@index([invoiceId])
+  @@map("payment_proofs")
+}
+
+// Suscripción con cobro automático de una empresa (una por empresa). Estructura lista para
+// Flow, Mercado Pago o Webpay Oneclick: aún no hay pasarela integrada, así que no se crean filas.
+// Nunca se guardan datos de tarjeta: solo el id del cliente/suscripción en la pasarela y una
+// etiqueta para mostrar ("Visa •••• 4242").
+model BillingSubscription {
+  id                     String             @id @default(uuid(7)) @db.Uuid
+  tenantId               String             @unique @map("tenant_id") @db.Uuid
+  provider               PaymentProvider
+  status                 SubscriptionStatus @default(PENDING)
+  providerCustomerId     String?            @map("provider_customer_id") @db.VarChar(120)
+  providerSubscriptionId String?            @map("provider_subscription_id") @db.VarChar(120)
+  paymentMethodLabel     String?            @map("payment_method_label") @db.VarChar(60)
+  nextChargeAt           DateTime?          @map("next_charge_at") @db.Date
+  lastChargeAt           DateTime?          @map("last_charge_at") @db.Timestamptz(3)
+  failedAttempts         Int                @default(0) @map("failed_attempts")
+  cancelledAt            DateTime?          @map("cancelled_at") @db.Timestamptz(3)
+  createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, providerSubscriptionId])
+  @@map("billing_subscriptions")
 }
 
 // -----------------------------------------------------------------------------

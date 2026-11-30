@@ -35,7 +35,11 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { email: email.trim().toLowerCase() }, include: { tenant: true } });
     const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
     if (!user || !ok || !user.isActive) throw new ApiError('invalid_credentials', 401);
-    if (user.tenant?.status === 'SUSPENDED') throw new ApiError(user.tenant.suspendedReason === 'Demo vencida' ? 'demo_expired' : 'tenant_suspended', 403);
+    if (user.tenant?.status === 'SUSPENDED') {
+      if (user.tenant.suspendedReason === 'Demo vencida') throw new ApiError('demo_expired', 403);
+      // Empresa suspendida: solo su Admin entra, y solo al portal de pago (ver AllowSuspendedTenant).
+      if (user.role !== 'ADMIN') throw new ApiError('tenant_suspended', 403);
+    }
     if (user.tenant?.status === 'TRIAL' && user.tenant.trialEndsAt && user.tenant.trialEndsAt <= new Date()) throw new ApiError('demo_expired', 403);
     if (user.tenant?.status === 'CANCELLED' && user.role !== 'ADMIN') throw new ApiError('tenant_cancelled', 403);
 

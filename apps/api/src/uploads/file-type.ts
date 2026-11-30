@@ -9,10 +9,12 @@ export function sniffMime(buf: Buffer): { mime: string; ext: string } | null {
   return null;
 }
 
-export const ALLOWED_BY_KIND: Record<'PHOTO' | 'SIGNATURE' | 'DOCUMENT', string[]> = {
+export const ALLOWED_BY_KIND: Record<'PHOTO' | 'SIGNATURE' | 'DOCUMENT' | 'RECEIPT', string[]> = {
   PHOTO: ['image/jpeg', 'image/png', 'image/webp', 'image/heic'],
   SIGNATURE: ['image/png', 'image/jpeg', 'image/webp'],
   DOCUMENT: ['application/pdf', 'image/jpeg', 'image/png'],
+  // Comprobante de transferencia: captura del banco (PNG/JPG/WEBP) o el PDF que envía el banco.
+  RECEIPT: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
 };
 
 /**

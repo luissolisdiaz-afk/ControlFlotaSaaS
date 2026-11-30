@@ -10,6 +10,7 @@ import { extraEs } from './extra';
 import { vacationsEs } from './vacations';
 import { opsEs } from './platform-ops';
 import { auditLogEs } from './audit-log';
+import { paymentsEs } from './payments';
 import { leavesEs } from './leaves';
 
 const es = {
@@ -25,6 +26,7 @@ const es = {
   ...reportingEs,
   ...scoringEs,
   ...kpisEs,
+  ...paymentsEs,
   common: {
     appName: 'ControlFlota',
     save: 'Guardar',

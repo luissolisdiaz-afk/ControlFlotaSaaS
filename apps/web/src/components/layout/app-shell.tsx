@@ -1,7 +1,7 @@
-import { AlertTriangle, Award, BarChart3, Building2, CalendarClock, CalendarHeart, ClipboardCheck, ClipboardList, FileBadge, FileSearch, Gauge, IdCard, History, LifeBuoy, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Users2, Wallet, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Award, BarChart3, Building2, CalendarClock, CalendarHeart, ClipboardCheck, ClipboardList, CreditCard, FileBadge, FileSearch, Gauge, IdCard, History, LifeBuoy, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Users2, Wallet, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth, useSession } from '@/auth/auth-context';
 import { LanguageSelect } from '@/components/domain/language-select';
 import { Logo } from '@/components/domain/logo';
@@ -25,6 +25,8 @@ interface NavItem {
   when?: (s: AuthSession) => boolean;
 }
 
+/** Portal de pago: con la empresa suspendida es lo único que ve su Admin. */
+const BILLING_PATH = '/company/billing';
 const erutOn = (s: AuthSession) => !!s.tenant?.settings.erutEnabled;
 
 const NAV: NavItem[] = [
@@ -54,6 +56,7 @@ const NAV: NavItem[] = [
   { to: '/company/audit', label: 'nav.audit', icon: FileSearch, roles: ['ADMIN', 'SUBADMIN'], permission: 'submissions.view' },
   { to: '/company/integrations', label: 'nav.integrations', icon: Satellite, roles: ['ADMIN'] },
   { to: '/company/settings', label: 'nav.settings', icon: Settings, roles: ['ADMIN'] },
+  { to: BILLING_PATH, label: 'payments.nav', icon: CreditCard, roles: ['ADMIN'] },
   { to: '/driver', label: 'nav.home', icon: ClipboardCheck, roles: ['WORKER'], end: true },
   { to: '/driver/history', label: 'nav.history', icon: History, roles: ['WORKER'] },
   { to: '/driver/leaves', label: 'leaves.nav', icon: CalendarHeart, roles: ['WORKER'] },
@@ -76,7 +79,10 @@ export function AppShell() {
   const menuButton = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
 
+  const suspended = session.tenant?.status === 'SUSPENDED';
   const items = NAV.filter(
+    (i) => (suspended ? i.to === BILLING_PATH : true),
+  ).filter(
     (i) =>
       i.roles.includes(session.user.role) &&
       (!i.permission || session.user.role !== 'SUBADMIN' || can(i.permission)) &&
@@ -227,7 +233,7 @@ export function AppShell() {
               </p>
             </div>
           ) : null}
-          <Outlet />
+          {suspended && location.pathname !== BILLING_PATH ? <Navigate to={BILLING_PATH} replace /> : <Outlet />}
         </main>
         <div className="mx-auto w-full max-w-6xl border-t border-line px-4 py-5 pb-28 sm:px-6 lg:pb-6">
           <LegalFooter />

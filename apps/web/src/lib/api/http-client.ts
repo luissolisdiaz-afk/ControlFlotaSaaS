@@ -224,6 +224,35 @@ export class HttpApiClient implements ApiClient {
     return this.get(`/platform/invoices${q.size ? `?${q}` : ''}`);
   };
   markInvoicePaid: ApiClient['markInvoicePaid'] = (id, input) => this.post(`/platform/invoices/${id}/mark-paid`, input ?? {});
+
+  // --- Portal de pago y comprobantes por confirmar ----------------------------------------
+  getPaymentPortal: ApiClient['getPaymentPortal'] = () => this.get('/billing');
+  submitPaymentProof: ApiClient['submitPaymentProof'] = (invoiceId, file, input) => {
+    const form = new FormData();
+    form.append('amount', String(input.amount));
+    form.append('paidOn', input.paidOn);
+    if (input.reference) form.append('reference', input.reference);
+    if (input.notes) form.append('notes', input.notes);
+    form.append('file', file, file.name || 'comprobante');
+    return this.request('POST', `/billing/invoices/${invoiceId}/proofs`, form);
+  };
+  cancelPaymentProof: ApiClient['cancelPaymentProof'] = (id) => this.post(`/billing/proofs/${id}/cancel`);
+  paymentProofFileUrl: ApiClient['paymentProofFileUrl'] = async (id, scope = 'tenant') => {
+    const { url } = await this.get<{ url: string }>(scope === 'platform' ? `/platform/payment-proofs/${id}/file` : `/billing/proofs/${id}/file`);
+    return url;
+  };
+  listPaymentProofs: ApiClient['listPaymentProofs'] = (filter = {}) => {
+    const q = new URLSearchParams();
+    if (filter.status) q.set('status', filter.status);
+    if (filter.tenantId) q.set('tenantId', filter.tenantId);
+    if (filter.limit) q.set('limit', String(filter.limit));
+    if (filter.offset) q.set('offset', String(filter.offset));
+    return this.get(`/platform/payment-proofs?${q}`);
+  };
+  confirmPaymentProof: ApiClient['confirmPaymentProof'] = (id, input) => this.post(`/platform/payment-proofs/${id}/confirm`, input ?? {});
+  rejectPaymentProof: ApiClient['rejectPaymentProof'] = (id, reason) => this.post(`/platform/payment-proofs/${id}/reject`, { reason });
+  getBankTransferSettings: ApiClient['getBankTransferSettings'] = () => this.get('/platform/settings/bank-transfer');
+  saveBankTransferSettings: ApiClient['saveBankTransferSettings'] = (input) => this.put('/platform/settings/bank-transfer', input);
   linkVehicleGps: ApiClient['linkVehicleGps'] = (vehicleId, link) => this.put(`/vehicles/${vehicleId}/gps-link`, link);
   listGpsIntegrations: ApiClient['listGpsIntegrations'] = () => this.get('/integrations/gps');
   connectGpsIntegration: ApiClient['connectGpsIntegration'] = (input) => this.post('/integrations/gps', input);

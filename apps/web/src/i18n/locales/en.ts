@@ -10,6 +10,7 @@ import { extraEn } from './extra';
 import { vacationsEn } from './vacations';
 import { opsEn } from './platform-ops';
 import { auditLogEn } from './audit-log';
+import { paymentsEn } from './payments';
 import { leavesEn } from './leaves';
 
 const en: Messages = {
@@ -25,6 +26,7 @@ const en: Messages = {
   ...reportingEn,
   ...scoringEn,
   ...kpisEn,
+  ...paymentsEn,
   common: {
     appName: 'ControlFlota',
     save: 'Save',

@@ -81,7 +81,7 @@ export class TokenService {
     if (stored.expiresAt <= now) throw new ApiError('invalid_refresh_token', 401);
     const { user } = stored;
     if (!user.isActive) throw new ApiError('invalid_refresh_token', 401);
-    if (user.tenant?.status === 'SUSPENDED') throw new ApiError('tenant_suspended', 403);
+    if (user.tenant?.status === 'SUSPENDED' && user.role !== 'ADMIN') throw new ApiError('tenant_suspended', 403);
 
     // Revocación condicional: si dos peticiones usan el mismo token a la vez, solo una gana.
     const { count } = await this.prisma.refreshToken.updateMany({

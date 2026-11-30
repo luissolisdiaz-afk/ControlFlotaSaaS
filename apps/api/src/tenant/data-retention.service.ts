@@ -191,6 +191,7 @@ export class DataRetentionService implements OnModuleInit, OnApplicationShutdown
       ['integraciones_gps', (c) => this.prisma.gpsIntegration.findMany({ where, ...page(c), omit: { credentialsEnc: true } })],
       ['facturas_servicio', (c) => this.prisma.invoice.findMany({ where, ...page(c) })],
       ['pagos_servicio', (c) => this.prisma.payment.findMany({ where, ...page(c) })],
+      ['comprobantes_pago', (c) => this.prisma.paymentProof.findMany({ where, ...page(c) })],
     ];
     for (const [name, fetch] of tables) {
       let cursor: string | undefined;
@@ -321,6 +322,8 @@ export class DataRetentionService implements OnModuleInit, OnApplicationShutdown
     await p.$transaction(
       async (tx) => {
         await tx.expenseInvoice.deleteMany({ where });
+        // Los comprobantes de pago apuntan a archivos ya borrados; el pago confirmado (payments) se conserva.
+        await tx.paymentProof.deleteMany({ where });
         await tx.leaveRequest.deleteMany({ where }); // apunta a attachments (licencias)
         await tx.vehicleDocumentRenewal.deleteMany({ where }); // sus archivos también apuntan a attachments
         await tx.summaryDelivery.deleteMany({ where });

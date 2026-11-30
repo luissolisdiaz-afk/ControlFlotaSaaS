@@ -17,6 +17,7 @@ import type { DocumentRules } from '@documents/prt-rules';
 import type { ApproveRenewalInput, CreateRenewalInput, DocumentRenewal, DocumentRenewalDetail, RenewalFilter } from './renewal-types';
 import type { ApproveLeaveInput, CreateLeaveInput, LeaveExtraction, LeaveFilter, LeaveRequest } from './leave-types';
 import type { ApiKey, ApiKeyInput, CreatedApiKey, ReportingOverview } from './reporting-types';
+import type { PaymentsApi } from './payment-types';
 import type {
   DriverScoreDetail,
   DriverScoringOverview,
@@ -279,7 +280,8 @@ export interface UnsubscribeInfo {
 }
 
 // --- Interfaz ----------------------------------------------------------------------------
-export interface ApiClient {
+/** Incluye el portal de pago y los comprobantes por confirmar (payment-types.ts). */
+export interface ApiClient extends PaymentsApi {
   readonly mode: 'mock' | 'http';
 
   // Auth ------------------------------------------------------------------------------

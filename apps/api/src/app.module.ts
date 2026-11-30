@@ -7,6 +7,7 @@ import { AuditModule } from './audit/audit.service';
 import { RenewalsModule } from './documents/renewals.controller';
 import { AssignmentsModule } from './assignments/assignments.controller';
 import { AuthModule } from './auth/auth.module';
+import { BillingPortalModule } from './billing-portal/billing-portal.controller';
 import { env } from './config/env';
 import { ExpensesModule } from './expenses/expenses.controller';
 import { ErutModule } from './erut/erut.controller';
@@ -72,6 +73,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     ReportingModule,
     DriverScoringModule,
     KpisModule,
+    BillingPortalModule,
     LeavesModule,
     SummaryModule,
   ],

@@ -28,6 +28,7 @@ import type {
 } from '../types';
 import { MockExpenses } from './expenses-mock';
 import { MockRenewals } from './renewals-mock';
+import { MockPayments } from './payments-mock';
 import { MockLeaves } from './leaves-mock';
 import { CURRENT_TERMS_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockSubstitution, type MockUser } from './seed-data';
 import { MockSupport, platformPermissionsOf } from './support-mock';
@@ -98,6 +99,13 @@ export class MockApiClient implements ApiClient {
     audit: (db, user, entry) => this.audit(db, user, entry),
   });
 
+  /** Portal de pago: comprobantes por confirmar y datos bancarios. */
+  private readonly payments = new MockPayments({
+    me: (...roles) => this.me(...roles),
+    meBilling: () => this.me({ allowSuspended: true }, 'ADMIN'),
+    persist: () => this.persist(),
+    today: (db, tenantId) => this.todayOf(db, tenantId),
+  });
   /** Panel del dueño: staff, tickets, usuarios de empresas y cuenta. */
   private readonly support = new MockSupport({ me: (...roles) => this.me(...roles), persist: () => this.persist(), publicUser });
   /** Vacaciones y licencias médicas de conductores y supervisores. */
@@ -131,7 +139,9 @@ export class MockApiClient implements ApiClient {
     }
     return this.load();
   }
-  private async me(...roles: UserRole[]): Promise<{ db: MockDb; user: MockUser }> {
+  private async me(...args: (UserRole | { allowSuspended: true })[]): Promise<{ db: MockDb; user: MockUser }> {
+    const allowSuspended = args.some((a) => typeof a === 'object');
+    const roles = args.filter((a): a is UserRole => typeof a === 'string');
     const db = await this.tick();
     if (!this.sessionUserId) this.sessionUserId = await kv.get<string>(SESSION_KEY);
     const user = db.users.find((u) => u.id === this.sessionUserId && u.isActive);
@@ -139,7 +149,9 @@ export class MockApiClient implements ApiClient {
     if (roles.length && !roles.includes(user.role)) throw new ApiError('forbidden', 403);
     if (user.tenantId) {
       const tenant = db.tenants.find((t) => t.id === user.tenantId);
-      if (!tenant || tenant.status === 'SUSPENDED' || tenant.status === 'CANCELLED') throw new ApiError('tenant_suspended', 403);
+      // Como la API: con la empresa suspendida, su Admin solo usa el portal de pago.
+      const billingOnly = allowSuspended && tenant?.status === 'SUSPENDED' && user.role === 'ADMIN';
+      if (!tenant || (tenant.status === 'SUSPENDED' && !billingOnly) || tenant.status === 'CANCELLED') throw new ApiError('tenant_suspended', 403);
     }
     return { db, user };
   }
@@ -292,7 +304,7 @@ export class MockApiClient implements ApiClient {
     if (!user || user.password !== password || !user.isActive) throw new ApiError('invalid_credentials', 401);
     if (user.tenantId) {
       const t = this.tenantOf(db, user);
-      if (t.status === 'SUSPENDED') throw new ApiError('tenant_suspended', 403);
+      if (t.status === 'SUSPENDED' && user.role !== 'ADMIN') throw new ApiError('tenant_suspended', 403);
       if (t.status === 'CANCELLED') throw new ApiError('tenant_cancelled', 403);
     }
     user.lastLoginAt = now();
@@ -307,7 +319,7 @@ export class MockApiClient implements ApiClient {
   };
   restoreSession: ApiClient['restoreSession'] = async () => {
     try {
-      const { db, user } = await this.me();
+      const { db, user } = await this.me({ allowSuspended: true });
       return this.session(db, user);
     } catch {
       return null;
@@ -581,7 +593,7 @@ export class MockApiClient implements ApiClient {
     }
     const invoicesByStatus = { DRAFT: 0, ISSUED: 0, PAID: 0, VOID: 0 };
     for (const i of db.invoices) invoicesByStatus[i.status]++;
-    return { byCurrency, topDebtors: [...debt.values()].sort((a, b) => b.balance - a.balance), invoicesByStatus };
+    return { byCurrency, topDebtors: [...debt.values()].sort((a, b) => b.balance - a.balance), invoicesByStatus, pendingPaymentProofs: this.payments.pendingCount(db) };
   };
   listInvoices: ApiClient['listInvoices'] = async (filter = {}) => {
     const { db } = await this.me('SUPERADMIN');
@@ -1571,6 +1583,15 @@ export class MockApiClient implements ApiClient {
   };
 
   // --- Renovación de documentos ----------------------------------------------------------------------
+  getPaymentPortal: ApiClient['getPaymentPortal'] = () => this.payments.getPaymentPortal();
+  submitPaymentProof: ApiClient['submitPaymentProof'] = (invoiceId, file, input) => this.payments.submitPaymentProof(invoiceId, file, input);
+  cancelPaymentProof: ApiClient['cancelPaymentProof'] = (id) => this.payments.cancelPaymentProof(id);
+  paymentProofFileUrl: ApiClient['paymentProofFileUrl'] = (id, scope) => this.payments.paymentProofFileUrl(id, scope);
+  listPaymentProofs: ApiClient['listPaymentProofs'] = (filter) => this.payments.listPaymentProofs(filter);
+  confirmPaymentProof: ApiClient['confirmPaymentProof'] = (id, input) => this.payments.confirmPaymentProof(id, input);
+  rejectPaymentProof: ApiClient['rejectPaymentProof'] = (id, reason) => this.payments.rejectPaymentProof(id, reason);
+  getBankTransferSettings: ApiClient['getBankTransferSettings'] = () => this.payments.getBankTransferSettings();
+  saveBankTransferSettings: ApiClient['saveBankTransferSettings'] = (input) => this.payments.saveBankTransferSettings(input);
   listRenewals: ApiClient['listRenewals'] = (filter) => this.renewals.list(filter);
   getRenewal: ApiClient['getRenewal'] = (id) => this.renewals.get(id);
   createRenewal: ApiClient['createRenewal'] = (input) => this.renewals.create(input);

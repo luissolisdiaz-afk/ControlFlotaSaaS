@@ -1,6 +1,7 @@
 import { CheckCircle2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PendingProofs } from '@/components/payments/pending-proofs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
@@ -64,6 +65,7 @@ export function BillingPage() {
   return (
     <>
       <PageHeader title={t('billing.title')} subtitle={t('billing.subtitle')} />
+      <PendingProofs onChanged={() => void invoices.reload()} />
       <div className="mb-4 flex flex-wrap items-end gap-4">
         <Field label={t('billing.show')} className="w-full max-w-xs">
           {(p) => (

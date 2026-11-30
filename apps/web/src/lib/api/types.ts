@@ -586,6 +586,8 @@ export interface BillingSummary {
   }[];
   topDebtors: { tenantId: UUID; tenantName: string; currency: string; balance: number; oldestDueAt: ISODate }[];
   invoicesByStatus: Record<InvoiceStatus, number>;
+  /** Comprobantes de transferencia que esperan confirmación del dueño. */
+  pendingPaymentProofs?: number;
 }
 
 // --- Integraciones GPS -------------------------------------------------------------------

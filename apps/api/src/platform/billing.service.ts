@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { InvoiceStatus, PaymentMethod, Prisma, type Invoice, type Payment, type Plan } from '@prisma/client';
+import { InvoiceStatus, PaymentMethod, Prisma, type Invoice, type Payment, type PaymentProvider, type Plan } from '@prisma/client';
 import { ApiError, conflict, notFound, unprocessable } from '../common/api-error';
 import { money, roundMoney, toNumber } from '../common/money';
 import { PrismaService } from '../prisma/prisma.service';
@@ -56,6 +56,7 @@ export function serializePayment(p: Payment) {
     amount: Number(p.amount),
     currency: p.currency,
     method: p.method,
+    provider: p.provider,
     reference: p.reference,
     paidAt: p.paidAt.toISOString(),
     notes: p.notes,
@@ -287,36 +288,92 @@ export class BillingService {
     input: { amount: number; method: PaymentMethod; reference?: string | null; paidAt?: string; notes?: string | null },
     recordedById: string,
   ) {
-    await this.prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM invoices WHERE id = ${invoiceId}::uuid FOR UPDATE`;
-      if (rows.length === 0) throw notFound();
-      const inv = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
-      if (inv.status !== 'ISSUED') throw conflict('invoice_not_payable');
-      const amount = roundMoney(money(input.amount), inv.currency);
-      const balance = inv.total.sub(inv.amountPaid);
-      if (amount.lte(0) || amount.gt(balance)) throw unprocessable('invalid_amount', { balance: Number(balance) });
-      const paidAt = input.paidAt ? new Date(input.paidAt) : new Date();
-      await tx.payment.create({
-        data: {
-          tenantId: inv.tenantId,
-          invoiceId,
-          amount,
-          currency: inv.currency,
-          method: input.method,
-          reference: input.reference ?? null,
-          paidAt,
-          notes: input.notes ?? null,
-          recordedById,
-        },
-      });
-      const amountPaid = inv.amountPaid.add(amount);
-      const paid = amountPaid.eq(inv.total);
-      await tx.invoice.update({
-        where: { id: invoiceId },
-        data: { amountPaid, ...(paid ? { status: 'PAID', paidAt } : {}) },
-      });
-    });
+    await this.prisma.$transaction((tx) => this.applyPayment(tx, invoiceId, { ...input, paidAt: input.paidAt ? new Date(input.paidAt) : new Date() }, recordedById));
     return this.getInvoice(invoiceId);
+  }
+
+  /**
+   * Aplica un pago dentro de una transacción: bloquea la factura (FOR UPDATE), valida que esté
+   * emitida y que el monto no supere el saldo, crea el Payment y marca PAID al completar.
+   * Lo usan el registro manual, la confirmación de comprobantes y (pronto) las pasarelas.
+   */
+  async applyPayment(
+    tx: Prisma.TransactionClient,
+    invoiceId: string,
+    input: {
+      amount: number | Prisma.Decimal;
+      method: PaymentMethod;
+      reference?: string | null;
+      paidAt: Date;
+      notes?: string | null;
+      provider?: PaymentProvider;
+      providerPaymentId?: string | null;
+    },
+    recordedById: string | null,
+  ): Promise<Payment> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM invoices WHERE id = ${invoiceId}::uuid FOR UPDATE`;
+    if (rows.length === 0) throw notFound();
+    const inv = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
+    if (inv.status !== 'ISSUED') throw conflict('invoice_not_payable');
+    const amount = roundMoney(money(input.amount), inv.currency);
+    const balance = inv.total.sub(inv.amountPaid);
+    if (amount.lte(0) || amount.gt(balance)) throw unprocessable('invalid_amount', { balance: Number(balance) });
+    const payment = await tx.payment.create({
+      data: {
+        tenantId: inv.tenantId,
+        invoiceId,
+        amount,
+        currency: inv.currency,
+        method: input.method,
+        reference: input.reference ?? null,
+        paidAt: input.paidAt,
+        notes: input.notes ?? null,
+        recordedById,
+        provider: input.provider ?? 'MANUAL',
+        providerPaymentId: input.providerPaymentId ?? null,
+      },
+    });
+    const amountPaid = inv.amountPaid.add(amount);
+    const paid = amountPaid.eq(inv.total);
+    await tx.invoice.update({
+      where: { id: invoiceId },
+      data: { amountPaid, ...(paid ? { status: 'PAID', paidAt: input.paidAt } : {}) },
+    });
+    return payment;
+  }
+
+  /**
+   * Base del cobro automático: registra un cobro aprobado por una pasarela (Flow, Mercado Pago,
+   * Webpay). Idempotente por (provider, providerPaymentId): un webhook repetido no duplica el pago.
+   * Aún no hay pasarela conectada; ver src/billing-portal/payment-gateways.ts.
+   */
+  async recordGatewayPayment(input: {
+    provider: Exclude<PaymentProvider, 'MANUAL'>;
+    providerPaymentId: string;
+    invoiceId: string;
+    amount: number;
+    method: PaymentMethod;
+    paidAt: Date;
+  }) {
+    const existing = await this.prisma.payment.findUnique({
+      where: { provider_providerPaymentId: { provider: input.provider, providerPaymentId: input.providerPaymentId } },
+    });
+    if (existing) return { payment: serializePayment(existing), duplicate: true };
+    try {
+      const payment = await this.prisma.$transaction((tx) =>
+        this.applyPayment(tx, input.invoiceId, { ...input, reference: input.providerPaymentId }, null),
+      );
+      return { payment: serializePayment(payment), duplicate: false };
+    } catch (e) {
+      // Dos webhooks simultáneos: el segundo choca con el índice único y se trata como repetido.
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        const p = await this.prisma.payment.findUniqueOrThrow({
+          where: { provider_providerPaymentId: { provider: input.provider, providerPaymentId: input.providerPaymentId } },
+        });
+        return { payment: serializePayment(p), duplicate: true };
+      }
+      throw e;
+    }
   }
 
   /** Registra un pago por el saldo completo (atajo del panel). */
@@ -413,6 +470,8 @@ export class BillingService {
       })),
       activeTenants: activeTenants.length,
       trialsEndingIn7Days: trialEnding,
+      /** Comprobantes de transferencia que las empresas subieron y esperan confirmación del dueño. */
+      pendingPaymentProofs: await this.prisma.paymentProof.count({ where: { status: 'PENDING' } }),
     };
   }
 }

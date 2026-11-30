@@ -3,7 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import { EmailPreferenceSource, LegalAcceptanceMethod, LegalDocumentType } from '@prisma/client';
 import type { Request } from 'express';
 import { z } from 'zod';
-import { CurrentUser, Public, SkipLegalCheck, type RequestWithPrincipal } from '../common/decorators';
+import { AllowSuspendedTenant, CurrentUser, Public, SkipLegalCheck, type RequestWithPrincipal } from '../common/decorators';
 import type { Principal } from '../common/principal';
 import { requestMeta } from '../common/request-meta';
 import { isoDateTime, parse, uuid } from '../common/zod';
@@ -40,6 +40,7 @@ export class LegalController {
   }
 
   @SkipLegalCheck()
+  @AllowSuspendedTenant()
   @Post('legal/acceptances')
   async accept(@CurrentUser() user: Principal, @Body() body: unknown, @Req() req: Request) {
     const input = parse(acceptSchema, body);
@@ -47,6 +48,7 @@ export class LegalController {
   }
 
   @SkipLegalCheck()
+  @AllowSuspendedTenant()
   @Get('legal/acceptances/me')
   mine(@CurrentUser() user: Principal) {
     return this.legal.acceptancesOf(user.userId);
