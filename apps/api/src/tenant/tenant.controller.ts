@@ -69,6 +69,8 @@ const settingsSchema = z
       })
       .partial()
       .strict(),
+    /** Pestaña e-RUT: el Admin, los supervisores y los conductores muestran el e-RUT de la empresa al comprar. */
+    erutEnabled: z.boolean(),
     /** Webhook de alertas (n8n, Zapier, endpoint propio) para Push / WhatsApp / correo. */
     alertWebhookUrl: z.string().url().startsWith('https://').max(500).nullable(),
   })

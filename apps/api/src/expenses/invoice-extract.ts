@@ -12,7 +12,8 @@
  */
 
 export type ExpenseDocumentType = 'FACTURA' | 'FACTURA_EXENTA' | 'BOLETA' | 'NOTA_CREDITO' | 'OTHER';
-export type ExtractionStatus = 'EXTRACTED' | 'PARTIAL' | 'FAILED';
+/** MANUAL = foto de la boleta o factura: no se lee, los datos se ingresan a mano. */
+export type ExtractionStatus = 'EXTRACTED' | 'PARTIAL' | 'FAILED' | 'MANUAL';
 export type AmountField = 'netAmount' | 'exemptAmount' | 'taxAmount' | 'otherTaxesAmount' | 'totalAmount';
 export type AmountSource = 'PDF' | 'CALCULATED';
 

@@ -1,4 +1,4 @@
-import { AlertTriangle, Award, Building2, CalendarClock, ClipboardCheck, ClipboardList, FileBadge, FileSearch, Gauge, History, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Wallet, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Award, Building2, CalendarClock, ClipboardCheck, ClipboardList, FileBadge, FileSearch, Gauge, IdCard, History, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Wallet, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useLocation } from 'react-router';
@@ -6,7 +6,7 @@ import { useAuth, useSession } from '@/auth/auth-context';
 import { LanguageSelect } from '@/components/domain/language-select';
 import { Logo } from '@/components/domain/logo';
 import { Button } from '@/components/ui/button';
-import { api, type SubadminPermission, type UserRole } from '@/lib/api';
+import { api, type AuthSession, type SubadminPermission, type UserRole } from '@/lib/api';
 import { formatDate, fullName } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { LegalFooter } from './footer';
@@ -19,7 +19,11 @@ interface NavItem {
   roles: UserRole[];
   permission?: SubadminPermission;
   end?: boolean;
+  /** Se muestra solo si se cumple (p. ej. pestaña habilitada por el gerente). */
+  when?: (s: AuthSession) => boolean;
 }
+
+const erutOn = (s: AuthSession) => !!s.tenant?.settings.erutEnabled;
 
 const NAV: NavItem[] = [
   { to: '/platform', label: 'nav.dashboard', icon: Gauge, roles: ['SUPERADMIN'], end: true },
@@ -38,12 +42,16 @@ const NAV: NavItem[] = [
   { to: '/company/templates', label: 'nav.templates', icon: ClipboardList, roles: ['ADMIN', 'SUBADMIN'], permission: 'templates.write' },
   { to: '/company/documents', label: 'documents.nav', icon: FileBadge, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/expenses', label: 'expenses.nav', icon: Wallet, roles: ['ADMIN', 'SUBADMIN'] },
+  { to: '/company/erut', label: 'erut.nav', icon: IdCard, roles: ['ADMIN'] },
+  { to: '/company/erut', label: 'erut.nav', icon: IdCard, roles: ['SUBADMIN'], when: erutOn },
   { to: '/company/driver-scoring', label: 'scoring.nav', icon: Award, roles: ['ADMIN', 'SUBADMIN'], permission: 'drivers.scoring' },
   { to: '/company/audit', label: 'nav.audit', icon: FileSearch, roles: ['ADMIN', 'SUBADMIN'], permission: 'submissions.view' },
   { to: '/company/integrations', label: 'nav.integrations', icon: Satellite, roles: ['ADMIN'] },
   { to: '/company/settings', label: 'nav.settings', icon: Settings, roles: ['ADMIN'] },
   { to: '/driver', label: 'nav.home', icon: ClipboardCheck, roles: ['WORKER'], end: true },
   { to: '/driver/history', label: 'nav.history', icon: History, roles: ['WORKER'] },
+  { to: '/driver/expenses', label: 'rendicion.driverNav', icon: Wallet, roles: ['WORKER'], when: (s) => !!s.user.expensesEnabled },
+  { to: '/driver/erut', label: 'erut.nav', icon: IdCard, roles: ['WORKER'], when: erutOn },
   { to: '/preferences', label: 'nav.preferences', icon: SlidersHorizontal, roles: ['SUPERADMIN', 'ADMIN', 'SUBADMIN', 'WORKER'] },
 ];
 
@@ -60,7 +68,7 @@ export function AppShell() {
   const menuButton = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
 
-  const items = NAV.filter((i) => i.roles.includes(session.user.role) && (!i.permission || session.user.role !== 'SUBADMIN' || can(i.permission)));
+  const items = NAV.filter((i) => i.roles.includes(session.user.role) && (!i.permission || session.user.role !== 'SUBADMIN' || can(i.permission)) && (!i.when || i.when(session)));
 
   // Al navegar: cerrar el cajón y mover el foco al contenido (anuncia la nueva página)
   const firstRender = useRef(true);
