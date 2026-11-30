@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import type { UserRole } from '@prisma/client';
 import { ApiError } from '../common/api-error';
 import {
+  ALLOW_SUSPENDED,
   IS_PUBLIC,
   PERMISSION,
   ROLES,
@@ -22,7 +23,8 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  * 1. Verifica el access token (JWT HS256) del header `Authorization: Bearer`.
  * 2. Carga el usuario y su empresa desde la BD: desactivar un usuario o suspender una
  *    empresa tiene efecto inmediato, sin esperar a que caduque el token.
- * 3. Aplica el estado de la empresa (SUSPENDED bloquea; CANCELLED deja al Admin solo lectura).
+ * 3. Aplica el estado de la empresa (SUSPENDED bloquea salvo al Admin en las rutas
+ *    @AllowSuspendedTenant: sesión y portal de pago; CANCELLED deja al Admin solo lectura).
  * 4. Exige haber aceptado los documentos legales vigentes (salvo rutas @SkipLegalCheck).
  * 5. Comprueba @Roles y @RequirePermission.
  *
@@ -58,7 +60,10 @@ export class AuthGuard implements CanActivate {
     const principal = await this.loadPrincipal(bearer);
     req.principal = principal;
 
-    if (principal.tenantStatus === 'SUSPENDED') throw new ApiError('tenant_suspended', 403);
+    if (principal.tenantStatus === 'SUSPENDED') {
+      const allow = this.reflector.getAllAndOverride<boolean>(ALLOW_SUSPENDED, targets);
+      if (!allow || principal.role !== 'ADMIN') throw new ApiError('tenant_suspended', 403);
+    }
     if (principal.tenantStatus === 'CANCELLED') {
       if (principal.role !== 'ADMIN') throw new ApiError('tenant_cancelled', 403);
       if (!READ_METHODS.has(req.method) && !req.path.endsWith('/auth/logout')) throw new ApiError('tenant_read_only', 403);

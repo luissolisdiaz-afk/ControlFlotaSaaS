@@ -9,6 +9,7 @@ export const ROLES = 'cf:roles';
 export const PERMISSION = 'cf:permission';
 export const SKIP_LEGAL = 'cf:skipLegal';
 export const ALLOW_READ_ONLY_TENANT = 'cf:allowReadOnly';
+export const ALLOW_SUSPENDED = 'cf:allowSuspended';
 
 /** Ruta sin autenticación (login, textos legales, baja de correos…). */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
@@ -28,6 +29,12 @@ export const RequirePermission = (permission: Permission) => SetMetadata(PERMISS
  * (checklists offline).
  */
 export const SkipLegalCheck = () => SetMetadata(SKIP_LEGAL, true);
+
+/**
+ * La ruta funciona aunque la empresa esté SUSPENDIDA (normalmente por no pago), pero solo
+ * para su ADMIN: sesión, términos y portal de pago, para que pueda ver lo que debe y pagar.
+ */
+export const AllowSuspendedTenant = () => SetMetadata(ALLOW_SUSPENDED, true);
 
 export type RequestWithPrincipal = Request & { principal?: Principal };
 

@@ -593,6 +593,167 @@ describe('panel del dueño: facturación', () => {
   });
 });
 
+describe('portal de pago: la empresa sube el comprobante y el dueño lo confirma', () => {
+  let sa: string;
+  let admin: string;
+  let tenantId: string;
+  let adminEmail: string;
+  let invoiceId: string;
+
+  const receipt = (fields: Record<string, string>, file: Blob = new Blob([PNG], { type: 'image/png' })) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
+    form.append('file', file, 'comprobante.png');
+    return form;
+  };
+  const today = () => new Date().toISOString().slice(0, 10);
+
+  before(async () => {
+    sa = (await login('superadmin@controlflota.example')).accessToken;
+    adminEmail = `admin-${randomUUID().slice(0, 8)}@portal-pago.example`;
+    const created = await api('POST', '/platform/tenants', {
+      token: sa,
+      body: {
+        name: 'Transportes Paga Bien', countryCode: 'cl', plan: 'standard', defaultLocale: 'es', timezone: 'America/Santiago',
+        distanceUnit: 'KM', volumeUnit: 'LITERS', vehicleIdentifierLabel: 'Patente', adminEmail, adminFirstName: 'Paula', adminLastName: 'Pagos',
+      },
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    tenantId = created.body.id;
+    await prisma.user.update({ where: { email: adminEmail }, data: { passwordHash: await bcrypt.hash('ClaveNueva123', 4) } });
+    admin = (await login(adminEmail, 'ClaveNueva123')).accessToken;
+    const docs = await api('GET', '/legal/documents/current');
+    assert.equal((await api('POST', '/legal/acceptances', { token: admin, body: { documents: docs.body, method: 'ADMIN_ON_BEHALF_OF_TENANT' } })).status, 201);
+    const inv = await api('POST', '/platform/invoices', {
+      token: sa,
+      body: { tenantId, periodStart: '2026-10-01', periodEnd: '2026-10-31', lines: [{ description: 'Plan mensual', quantity: 1, unitPrice: 100_000 }], dueDays: 0 },
+    });
+    assert.equal(inv.status, 201, JSON.stringify(inv.body));
+    invoiceId = inv.body.id;
+    assert.equal(inv.body.total, 119_000);
+  });
+
+  it('la empresa ve lo que debe y los datos para transferir que configura el dueño', async () => {
+    let portal = await api('GET', '/billing', { token: admin });
+    assert.equal(portal.status, 200, JSON.stringify(portal.body));
+    assert.deepEqual(portal.body.balances, [{ currency: 'CLP', balance: 119_000, overdue: 0, awaitingConfirmation: 0 }]);
+    assert.equal(portal.body.bankTransfer, null);
+    assert.equal(portal.body.onlinePayment.available, false, 'aún no hay pasarela integrada');
+    assert.equal(portal.body.invoices[0].notes, undefined, 'las notas internas del dueño no se muestran');
+
+    const bank = { enabled: true, bankName: 'Banco de Chile', accountType: 'Cuenta corriente', accountNumber: '00-123-45678-9', holderName: 'Control Flota SpA', holderTaxId: '77.123.456-7', email: 'pagos@controlflota.example', instructions: 'Indica el número de factura.' };
+    assert.equal((await api('PUT', '/platform/settings/bank-transfer', { token: admin, body: bank })).status, 403, 'solo el dueño');
+    assert.equal((await api('PUT', '/platform/settings/bank-transfer', { token: sa, body: bank })).status, 200);
+    portal = await api('GET', '/billing', { token: admin });
+    assert.equal(portal.body.bankTransfer.accountNumber, '00-123-45678-9');
+
+    // Solo el Admin de la empresa entra al portal.
+    assert.equal((await api('GET', '/billing', { token: sa })).status, 403);
+  });
+
+  it('valida el comprobante y deja uno solo por confirmar por factura', async () => {
+    const bad = await api('POST', `/billing/invoices/${invoiceId}/proofs`, { token: admin, form: receipt({ amount: '119000', paidOn: today() }, new Blob(['hola'], { type: 'text/plain' })) });
+    assert.equal(bad.status, 415);
+    const over = await api('POST', `/billing/invoices/${invoiceId}/proofs`, { token: admin, form: receipt({ amount: '119001', paidOn: today() }) });
+    assert.equal(over.status, 422);
+    assert.equal(over.body.code, 'invalid_amount');
+    const future = await api('POST', `/billing/invoices/${invoiceId}/proofs`, { token: admin, form: receipt({ amount: '119000', paidOn: '2099-01-01' }) });
+    assert.equal(future.body.code, 'paid_on_in_future');
+
+    const ok = await api('POST', `/billing/invoices/${invoiceId}/proofs`, { token: admin, form: receipt({ amount: '119000', paidOn: today(), reference: 'OP-778899' }) });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    assert.equal(ok.body.status, 'PENDING');
+    assert.equal(ok.body.reference, 'OP-778899');
+    const dup = await api('POST', `/billing/invoices/${invoiceId}/proofs`, { token: admin, form: receipt({ amount: '119000', paidOn: today() }) });
+    assert.equal(dup.status, 409);
+    assert.equal(dup.body.code, 'proof_already_pending');
+
+    const portal = await api('GET', '/billing', { token: admin });
+    assert.equal(portal.body.invoices[0].pendingProof.id, ok.body.id);
+    assert.equal(portal.body.balances[0].awaitingConfirmation, 119_000);
+
+    // La empresa y el dueño ven el archivo; otra empresa no.
+    const url = await api('GET', `/billing/proofs/${ok.body.id}/file`, { token: admin });
+    assert.equal(url.status, 200);
+    assert.equal((await fetch(url.body.url)).status, 200);
+    assert.equal((await api('GET', `/platform/payment-proofs/${ok.body.id}/file`, { token: sa })).status, 200);
+    const other = (await login('admin@transportes-andinos.example')).accessToken;
+    assert.equal((await api('GET', `/billing/proofs/${ok.body.id}/file`, { token: other })).status, 404);
+    assert.equal((await api('POST', `/billing/proofs/${ok.body.id}/cancel`, { token: other })).status, 404);
+
+    // Retirarlo libera la factura para subir otro.
+    const cancelled = await api('POST', `/billing/proofs/${ok.body.id}/cancel`, { token: admin });
+    assert.equal(cancelled.body.status, 'CANCELLED');
+  });
+
+  it('el dueño rechaza con motivo o confirma: el pago queda registrado en la factura', async () => {
+    const first = await api('POST', `/billing/invoices/${invoiceId}/proofs`, { token: admin, form: receipt({ amount: '119000', paidOn: today() }) });
+    assert.equal(first.status, 201);
+    const summary = await api('GET', '/platform/billing/summary', { token: sa });
+    assert.ok(summary.body.pendingPaymentProofs >= 1);
+    const pending = await api('GET', '/platform/payment-proofs?status=PENDING', { token: sa });
+    assert.ok(pending.body.items.some((p: any) => p.id === first.body.id && p.tenantName === 'Transportes Paga Bien'));
+
+    assert.equal((await api('POST', `/platform/payment-proofs/${first.body.id}/reject`, { token: sa, body: {} })).status, 422, 'el rechazo exige motivo');
+    const rejected = await api('POST', `/platform/payment-proofs/${first.body.id}/reject`, { token: sa, body: { reason: 'No llegó la transferencia' } });
+    assert.equal(rejected.body.status, 'REJECTED');
+    assert.equal(rejected.body.reviewNote, 'No llegó la transferencia');
+
+    // Transfirió solo una parte: el dueño confirma lo que llegó y la factura sigue con saldo.
+    const second = await api('POST', `/billing/invoices/${invoiceId}/proofs`, { token: admin, form: receipt({ amount: '119000', paidOn: today(), reference: 'OP-1' }) });
+    const partial = await api('POST', `/platform/payment-proofs/${second.body.id}/confirm`, { token: sa, body: { amount: 100_000, note: 'Llegaron 100.000' } });
+    assert.equal(partial.status, 200, JSON.stringify(partial.body));
+    assert.equal(partial.body.proof.status, 'CONFIRMED');
+    assert.equal(partial.body.invoice.status, 'ISSUED');
+    assert.equal(partial.body.invoice.balance, 19_000);
+    assert.equal((await api('POST', `/platform/payment-proofs/${second.body.id}/confirm`, { token: sa, body: {} })).status, 409);
+
+    const third = await api('POST', `/billing/invoices/${invoiceId}/proofs`, { token: admin, form: receipt({ amount: '19000', paidOn: today() }) });
+    const done = await api('POST', `/platform/payment-proofs/${third.body.id}/confirm`, { token: sa, body: {} });
+    assert.equal(done.body.invoice.status, 'PAID');
+    assert.equal(done.body.invoice.payments.length, 2);
+    assert.equal((await api('POST', `/billing/invoices/${invoiceId}/proofs`, { token: admin, form: receipt({ amount: '1', paidOn: today() }) })).status, 409, 'una factura pagada no recibe comprobantes');
+    assert.deepEqual((await api('GET', '/billing', { token: admin })).body.balances, []);
+  });
+
+  it('con la empresa suspendida su Admin solo entra al portal de pago', async () => {
+    const inv = await api('POST', '/platform/invoices', {
+      token: sa,
+      body: { tenantId, periodStart: '2026-11-01', periodEnd: '2026-11-30', lines: [{ description: 'Plan mensual', quantity: 1, unitPrice: 50_000 }], dueDays: 0 },
+    });
+    assert.equal((await api('POST', `/platform/tenants/${tenantId}/status`, { token: sa, body: { status: 'SUSPENDED', reason: 'No pagó' } })).status, 200);
+    try {
+      const s = await login(adminEmail, 'ClaveNueva123');
+      assert.equal((await api('GET', '/auth/me', { token: s.accessToken })).body.tenant.status, 'SUSPENDED');
+      const blocked = await api('GET', '/vehicles', { token: s.accessToken });
+      assert.equal(blocked.status, 403);
+      assert.equal(blocked.body.code, 'tenant_suspended');
+      assert.equal((await api('GET', '/billing', { token: s.accessToken })).status, 200);
+      const proof = await api('POST', `/billing/invoices/${inv.body.id}/proofs`, { token: s.accessToken, form: receipt({ amount: '59500', paidOn: today() }) });
+      assert.equal(proof.status, 201, JSON.stringify(proof.body));
+      assert.equal((await api('POST', '/auth/refresh', { body: { refreshToken: s.refreshToken } })).status, 200);
+    } finally {
+      await api('POST', `/platform/tenants/${tenantId}/status`, { token: sa, body: { status: 'ACTIVE' } });
+    }
+  });
+
+  it('pasarela (base del cobro automático): el mismo aviso no registra el pago dos veces', async () => {
+    const { BillingService } = await import('../src/platform/billing.service');
+    const billing = new BillingService(prisma as unknown as PrismaService);
+    const inv = await api('POST', '/platform/invoices', {
+      token: sa,
+      body: { tenantId, periodStart: '2026-12-01', periodEnd: '2026-12-31', lines: [{ description: 'Plan mensual', quantity: 1, unitPrice: 10_000 }], dueDays: 5 },
+    });
+    const event = { provider: 'FLOW' as const, providerPaymentId: `flow-${randomUUID()}`, invoiceId: inv.body.id, amount: 11_900, method: 'CARD' as const, paidAt: new Date() };
+    const a = await billing.recordGatewayPayment(event);
+    const b = await billing.recordGatewayPayment(event);
+    assert.equal(a.duplicate, false);
+    assert.equal(b.duplicate, true);
+    assert.equal(a.payment.id, b.payment.id);
+    assert.equal((await prisma.invoice.findUniqueOrThrow({ where: { id: inv.body.id } })).status, 'PAID');
+  });
+});
+
 describe('integraciones GPS', () => {
   let admin: string;
   let traccar: Server;

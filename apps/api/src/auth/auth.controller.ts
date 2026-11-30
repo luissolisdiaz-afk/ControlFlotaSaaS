@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { z } from 'zod';
-import { CurrentUser, Public, SkipLegalCheck } from '../common/decorators';
+import { AllowSuspendedTenant, CurrentUser, Public, SkipLegalCheck } from '../common/decorators';
 import type { Principal } from '../common/principal';
 import { requestMeta } from '../common/request-meta';
 import { parse } from '../common/zod';
@@ -54,12 +54,14 @@ export class AuthController {
   }
 
   @SkipLegalCheck()
+  @AllowSuspendedTenant()
   @Get('me')
   me(@CurrentUser() user: Principal) {
     return this.auth.sessionOf(user.userId);
   }
 
   @SkipLegalCheck()
+  @AllowSuspendedTenant()
   @Post('password/change')
   @HttpCode(204)
   async change(@CurrentUser() user: Principal, @Body() body: unknown) {

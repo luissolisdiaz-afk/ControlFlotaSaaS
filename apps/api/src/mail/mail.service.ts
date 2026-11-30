@@ -6,7 +6,16 @@ import { PlatformSettingsService, type SmtpConfig } from '../messaging/platform-
 export interface MailMessage {
   to: string;
   subject: string;
-  template: 'invitation' | 'password_reset' | 'critical_alert' | 'cancellation_confirmed' | 'smtp_test' | 'data_export_ready';
+  template:
+    | 'invitation'
+    | 'password_reset'
+    | 'critical_alert'
+    | 'cancellation_confirmed'
+    | 'smtp_test'
+    | 'data_export_ready'
+    | 'payment_proof_submitted'
+    | 'payment_proof_confirmed'
+    | 'payment_proof_rejected';
   link?: string;
   text?: string;
 }
@@ -17,6 +26,9 @@ const INTRO: Record<MailMessage['template'], string> = {
   critical_alert: 'Se registró una alerta crítica en tu flota:',
   cancellation_confirmed: 'Confirmamos la cancelación de tu suscripción a ControlFlota.',
   data_export_ready: 'Tu información en ControlFlota está lista para descargar.',
+  payment_proof_submitted: 'Una empresa subió un comprobante de pago. Revísalo y confírmalo en Facturación:',
+  payment_proof_confirmed: 'Confirmamos tu pago. ¡Gracias!',
+  payment_proof_rejected: 'No pudimos confirmar el comprobante de pago que subiste.',
   smtp_test: 'Este es un correo de prueba de ControlFlota. Si lo recibiste, el servidor SMTP está bien configurado.',
 };
 
