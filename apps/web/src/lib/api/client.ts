@@ -31,6 +31,7 @@ import type {
   ScoringPeriodFilter,
   TrafficFine,
 } from './scoring-types';
+import type { AccountPatch, Branding, SetupInput, SetupStatus, StaffInput, StaffMember, StaffPatch, SupportAgent, TicketDetail, TicketFilter, TicketInput, TicketList, TicketPatch } from './support-types';
 import type { KpiAssignmentInput, KpiCatalog, KpiDashboardLayout, KpiDefinition, KpiDefinitionInput, KpiHistory, KpiResults, KpiSupervisorDashboard, KpiWidget } from './kpi-types';
 import type {
   AlertSeverity,
@@ -116,7 +117,14 @@ export interface TenantInput {
   adminLastName: string;
   /** Código del plan (GET /platform/plans); la tarifa la calcula la API. */
   planCode?: string;
+  /** Demo por N días (con las funciones del plan elegido) o plan pagado desde hoy. */
+  kind?: 'DEMO' | 'PLAN';
+  demoDays?: number;
+  adminPhone?: string | null;
 }
+
+/** PATCH /platform/tenants/:id: los mismos campos que al crear (sin el Admin). */
+export type TenantPatch = Partial<Omit<TenantInput, 'adminEmail' | 'adminFirstName' | 'adminLastName' | 'adminPhone' | 'planCode'> & { currentPeriodEndsAt: string | null }>;
 
 export type TenantSettingsInput = Partial<
   Pick<
@@ -307,7 +315,53 @@ export interface ApiClient {
   /** POST /platform/tenants */
   createTenant(input: TenantInput): Promise<TenantWithUsage>;
   /** PATCH /platform/tenants/:id */
-  updateTenant(id: UUID, patch: Partial<Pick<Tenant, 'plan' | 'maxVehicles' | 'maxUsers' | 'name'>>): Promise<TenantWithUsage>;
+  updateTenant(id: UUID, patch: TenantPatch): Promise<TenantWithUsage>;
+  /** GET /platform/tenants/:id/users (soporte) */
+  listTenantUsers(tenantId: UUID): Promise<User[]>;
+  /** PATCH /platform/tenants/:id/users/:userId — activar/desactivar o corregir el correo */
+  updateTenantUser(tenantId: UUID, userId: UUID, patch: { isActive?: boolean; email?: string }): Promise<User>;
+  /** POST /platform/tenants/:id/users/:userId/invitation */
+  resendTenantInvitation(tenantId: UUID, userId: UUID): Promise<void>;
+
+  // Primera instalación, marca y equipo interno ------------------------------------------
+  /** GET /setup/status (público) */
+  getSetupStatus(): Promise<SetupStatus>;
+  /** POST /setup (público, solo sin administradores): crea al dueño y abre su sesión */
+  runSetup(input: SetupInput): Promise<AuthSession>;
+  /** PUT /platform/settings/branding */
+  saveBranding(input: Branding): Promise<Branding>;
+  /** GET /platform/staff */
+  listStaff(): Promise<StaffMember[]>;
+  /** POST /platform/staff (recibe invitación por correo) */
+  createStaff(input: StaffInput): Promise<StaffMember>;
+  /** PATCH /platform/staff/:id — privilegios, activar, ascender a administrador */
+  updateStaff(id: UUID, patch: StaffPatch): Promise<StaffMember>;
+  /** POST /platform/staff/:id/invitation */
+  resendStaffInvitation(id: UUID): Promise<void>;
+
+  // Soporte ----------------------------------------------------------------------------------
+  /** GET /support/tickets */
+  listTickets(filter?: TicketFilter): Promise<TicketList>;
+  /** GET /support/tickets/:id */
+  getTicket(id: UUID): Promise<TicketDetail>;
+  /** POST /support/tickets */
+  createTicket(input: TicketInput): Promise<TicketDetail>;
+  /** POST /support/tickets/:id/messages */
+  replyTicket(id: UUID, body: string, internal?: boolean): Promise<TicketDetail>;
+  /** PATCH /support/tickets/:id */
+  updateTicket(id: UUID, patch: TicketPatch): Promise<TicketDetail>;
+  /** GET /support/agents (solo soporte) */
+  listSupportAgents(): Promise<SupportAgent[]>;
+
+  // Mi cuenta ---------------------------------------------------------------------------------
+  /** PATCH /auth/me */
+  updateAccount(patch: AccountPatch): Promise<AuthSession>;
+  /** POST /auth/password/change */
+  changePassword(currentPassword: string, newPassword: string): Promise<void>;
+  /** POST /auth/password/forgot (responde igual exista o no el correo) */
+  requestPasswordReset(email: string): Promise<void>;
+  /** POST /auth/password/reset — invitación o recuperación */
+  resetPassword(token: string, password: string): Promise<void>;
   /** GET /platform/plans */
   listPlans(): Promise<Plan[]>;
   /** GET /platform/settings/smtp (null si nunca se configuró) */
