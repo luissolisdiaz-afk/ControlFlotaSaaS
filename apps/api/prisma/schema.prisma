@@ -445,6 +445,7 @@ model Tenant {
   expenseInvoices      ExpenseInvoice[]
   documentRenewals     VehicleDocumentRenewal[]
   substitutions        SupervisorSubstitution[]
+  leaveRequests        LeaveRequest[]
   auditLogs            AuditLog[]
   drivingEvents        DrivingEvent[]
   trafficFines         TrafficFine[]
@@ -539,6 +540,10 @@ model User {
   kpiAssignments               KpiAssignment[]            @relation("KpiAssignmentSupervisor")
   kpiAssignmentsCreated        KpiAssignment[]            @relation("KpiAssignmentCreatedBy")
   kpiDashboard                 KpiDashboard?
+  leaveRequests                LeaveRequest[]             @relation("LeaveRequester")
+  leaveRequestsSubmitted       LeaveRequest[]             @relation("LeaveSubmitter")
+  leaveRequestsReviewed        LeaveRequest[]             @relation("LeaveReviewer")
+  leaveRequestsCancelled       LeaveRequest[]             @relation("LeaveCanceller")
 
   // Destino de las FK compuestas (id, tenant_id) desde tablas del tenant.
   @@unique([id, tenantId])
@@ -955,6 +960,7 @@ model Attachment {
   uploadedBy     User?                       @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
   expenseInvoice ExpenseInvoice?
   renewalFile    VehicleDocumentRenewalFile?
+  leaveRequest   LeaveRequest?
 
   @@unique([id, tenantId])
   @@index([tenantId, submissionId])
@@ -1316,9 +1322,75 @@ model SupervisorSubstitution {
   createdBy   User?  @relation("SubstitutionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   cancelledBy User?  @relation("SubstitutionCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
 
+  leaveRequest LeaveRequest?
+
   @@index([tenantId, substituteId, endsOn]) // Alcance efectivo del reemplazante (cada petición)
   @@index([tenantId, absentId, endsOn])
   @@map("supervisor_substitutions")
+}
+
+// -----------------------------------------------------------------------------
+// Vacaciones y licencias médicas de conductores y supervisores
+// -----------------------------------------------------------------------------
+
+// El conductor (o el supervisor) solicita vacaciones o sube su licencia médica. La del
+// conductor la aprueba su supervisor (alcance de conductores) o el Admin; la del supervisor,
+// solo el Admin, que puede designar un reemplazante (supervisor_substitutions). Registrada
+// por un supervisor o el Admin en nombre de otro, nace aprobada. Las aprobadas sacan al
+// conductor del aviso de checklist pendiente. Reglas puras en apps/api/src/leaves/leave-rules.ts.
+// Privacidad: nunca se guarda el diagnóstico; de la licencia solo fechas, días y folio.
+enum LeaveKind {
+  VACATION // Vacaciones (feriado legal)
+  MEDICAL_LEAVE // Licencia médica
+
+  @@map("leave_kind")
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("leave_status")
+}
+
+model LeaveRequest {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  tenantId       String      @map("tenant_id") @db.Uuid
+  userId         String      @map("user_id") @db.Uuid // Quién se ausenta (conductor o supervisor)
+  kind           LeaveKind
+  status         LeaveStatus @default(PENDING)
+  startsOn       DateTime    @map("starts_on") @db.Date
+  endsOn         DateTime    @map("ends_on") @db.Date // Inclusive
+  folio          String?     @db.VarChar(40) // N.º de licencia médica
+  note           String?     @db.VarChar(500) // Comentario de quien solicita
+  attachmentId   String?     @unique @map("attachment_id") @db.Uuid // PDF o foto de la licencia
+  // Lo que se leyó del PDF ({status, values, warnings}); NULL si es foto o vacaciones.
+  extraction     Json?       @db.JsonB
+  // Las fechas enviadas difieren de las leídas del PDF (el revisor lo ve).
+  manuallyEdited Boolean     @default(false) @map("manually_edited")
+  submittedById  String?     @map("submitted_by_id") @db.Uuid // Distinto de user_id = registrada en su nombre
+  reviewedById   String?     @map("reviewed_by_id") @db.Uuid
+  reviewedAt     DateTime?   @map("reviewed_at") @db.Timestamptz(3)
+  reviewNote     String?     @map("review_note") @db.VarChar(500)
+  substitutionId String?     @unique @map("substitution_id") @db.Uuid // Reemplazo creado al aprobar la de un supervisor
+  cancelledById  String?     @map("cancelled_by_id") @db.Uuid
+  cancelledAt    DateTime?   @map("cancelled_at") @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant       Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  user         User                    @relation("LeaveRequester", fields: [userId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  attachment   Attachment?             @relation(fields: [attachmentId], references: [id], onDelete: Restrict)
+  submittedBy  User?                   @relation("LeaveSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+  reviewedBy   User?                   @relation("LeaveReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  cancelledBy  User?                   @relation("LeaveCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+  substitution SupervisorSubstitution? @relation(fields: [substitutionId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status, endsOn]) // Ausentes de hoy (checklist diario) y bandeja de pendientes
+  @@index([tenantId, userId, startsOn])
+  @@map("leave_requests")
 }
 
 // Quién hizo qué sobre la configuración de la empresa (alcances, reemplazos, altas).

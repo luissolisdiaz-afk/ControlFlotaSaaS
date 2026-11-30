@@ -288,6 +288,19 @@ export class HttpApiClient implements ApiClient {
   approveRenewal: ApiClient['approveRenewal'] = (id, input = {}) => this.post(`/document-renewals/${id}/approve`, input);
   rejectRenewal: ApiClient['rejectRenewal'] = (id, reason) => this.post(`/document-renewals/${id}/reject`, { reason });
   cancelRenewal: ApiClient['cancelRenewal'] = (id) => this.post(`/document-renewals/${id}/cancel`);
+
+  // --- Vacaciones y licencias médicas ---------------------------------------------------------
+  listLeaves: ApiClient['listLeaves'] = (filter = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(filter)) if (v !== undefined && v !== null && v !== '' && v !== false) q.set(k, String(v));
+    return this.get(`/leave-requests${q.size ? `?${q}` : ''}`);
+  };
+  getLeave: ApiClient['getLeave'] = (id) => this.get(`/leave-requests/${id}`);
+  extractLeave: ApiClient['extractLeave'] = (fileKey) => this.post('/leave-requests/extract', { fileKey });
+  createLeave: ApiClient['createLeave'] = (input) => this.post('/leave-requests', input);
+  approveLeave: ApiClient['approveLeave'] = (id, input = {}) => this.post(`/leave-requests/${id}/approve`, input);
+  rejectLeave: ApiClient['rejectLeave'] = (id, reason) => this.post(`/leave-requests/${id}/reject`, { reason });
+  cancelLeave: ApiClient['cancelLeave'] = (id) => this.post(`/leave-requests/${id}/cancel`);
   getReporting: ApiClient['getReporting'] = () => this.get('/tenant/reporting');
   createApiKey: ApiClient['createApiKey'] = (input) => this.post('/tenant/reporting/keys', input);
   revokeApiKey: ApiClient['revokeApiKey'] = (id) => this.del(`/tenant/reporting/keys/${id}`);

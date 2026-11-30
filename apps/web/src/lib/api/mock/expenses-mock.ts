@@ -26,7 +26,7 @@ const AMOUNTS: AmountField[] = ['netAmount', 'exemptAmount', 'taxAmount', 'other
 const clone = <T>(v: T): T => structuredClone(v);
 
 let pdfjsPromise: Promise<PdfJsLike> | null = null;
-function loadPdfJs(): Promise<PdfJsLike> {
+export function loadPdfJs(): Promise<PdfJsLike> {
   pdfjsPromise ??= (async () => {
     const [pdfjs, worker] = await Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]);
     pdfjs.GlobalWorkerOptions.workerSrc = worker.default;

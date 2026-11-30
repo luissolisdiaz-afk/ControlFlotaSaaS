@@ -8,6 +8,7 @@ import { kpisEs } from './kpis';
 import { extraEs } from './extra';
 import { vacationsEs } from './vacations';
 import { auditLogEs } from './audit-log';
+import { leavesEs } from './leaves';
 
 const es = {
   ...extraEs,
@@ -15,6 +16,7 @@ const es = {
   ...groupsEs,
   ...documentsEs,
   ...vacationsEs,
+  ...leavesEs,
   ...auditLogEs,
   ...reportingEs,
   ...scoringEs,
@@ -225,7 +227,7 @@ const es = {
     billing: 'Facturación',
     messaging: 'Correo y WhatsApp',
     integrations: 'Integraciones GPS',
-    vacations: 'Vacaciones y licencias',
+    vacations: 'Reemplazos de supervisores',
   },
   auth: {
     title: 'Iniciar sesión',

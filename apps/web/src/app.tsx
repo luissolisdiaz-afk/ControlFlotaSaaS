@@ -33,6 +33,8 @@ const ExpensesPage = named(() => import('@/pages/company/expenses-page'), 'Expen
 const DriverScoringPage = named(() => import('@/pages/company/driver-scoring-page'), 'DriverScoringPage');
 const KpisPage = named(() => import('@/pages/company/kpis-page'), 'KpisPage');
 const DocumentsPage = named(() => import('@/pages/company/documents-page'), 'DocumentsPage');
+const LeavesPage = named(() => import('@/pages/company/leaves-page'), 'LeavesPage');
+const DriverLeavesPage = named(() => import('@/pages/driver/driver-leaves-page'), 'DriverLeavesPage');
 const IntegrationsPage = named(() => import('@/pages/company/integrations-page'), 'IntegrationsPage');
 const DriverHomePage = named(() => import('@/pages/driver/driver-home-page'), 'DriverHomePage');
 const DriverHistoryPage = named(() => import('@/pages/driver/driver-history-page'), 'DriverHistoryPage');
@@ -88,11 +90,13 @@ export function App() {
                   <Route path="/company/expenses" element={guard(company, <ExpensesPage />)} />
                   <Route path="/company/driver-scoring" element={guard(company, <DriverScoringPage />)} />
                   <Route path="/company/kpis" element={guard(company, <KpisPage />)} />
+                  <Route path="/company/leaves" element={guard(company, <LeavesPage />)} />
                   <Route path="/company/vacations" element={guard(['ADMIN'], <VacationsPage />)} />
                   <Route path="/company/integrations" element={guard(['ADMIN'], <IntegrationsPage />)} />
                   <Route path="/company/settings" element={guard(['ADMIN'], <SettingsPage />)} />
                   <Route path="/driver" element={guard(['WORKER'], <DriverHomePage />)} />
                   <Route path="/driver/history" element={guard(['WORKER'], <DriverHistoryPage />)} />
+                  <Route path="/driver/leaves" element={guard(['WORKER'], <DriverLeavesPage />)} />
                   <Route path="/preferences" element={<PreferencesPage />} />
                   <Route path="*" element={<NotFoundPage />} />
                 </Route>

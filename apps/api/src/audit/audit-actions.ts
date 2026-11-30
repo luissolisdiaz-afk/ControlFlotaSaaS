@@ -28,9 +28,17 @@ export const AUDIT_ACTIONS = [
   'driving_event.driver_changed',
   'traffic_fine.created',
   'traffic_fine.updated',
+  'leave.registered',
+  'leave.approved',
+  'leave.rejected',
+  'leave.cancelled',
+  'leave.ended_early',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 /** Tipo de entidad de los reemplazos por vacaciones o licencia médica. */
 export const SUBSTITUTION_ENTITY = 'substitution';
+
+/** Tipo de entidad de las vacaciones y licencias médicas de conductores y supervisores. */
+export const LEAVE_ENTITY = 'leave';

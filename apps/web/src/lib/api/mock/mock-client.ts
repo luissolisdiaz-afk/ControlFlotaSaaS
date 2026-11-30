@@ -28,6 +28,7 @@ import type {
 } from '../types';
 import { MockExpenses } from './expenses-mock';
 import { MockRenewals } from './renewals-mock';
+import { MockLeaves } from './leaves-mock';
 import { CURRENT_TERMS_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockSubstitution, type MockUser } from './seed-data';
 import { MockReporting } from './reporting-mock';
 import { MockScoring } from './scoring-mock';
@@ -91,6 +92,15 @@ export class MockApiClient implements ApiClient {
     persist: () => this.persist(),
     visibleVehicleIds: (db, user) => this.visibleVehicleIds(db, user),
     permissions: (db, user) => this.permissionsOf(db, user),
+    today: (db, tenantId) => this.todayOf(db, tenantId),
+    audit: (db, user, entry) => this.audit(db, user, entry),
+  });
+
+  /** Vacaciones y licencias médicas de conductores y supervisores. */
+  private readonly leaves = new MockLeaves({
+    me: (...roles) => this.me(...roles),
+    persist: () => this.persist(),
+    access: (db, user) => this.accessOf(db, user),
     today: (db, tenantId) => this.todayOf(db, tenantId),
     audit: (db, user, entry) => this.audit(db, user, entry),
   });
@@ -1269,7 +1279,9 @@ export class MockApiClient implements ApiClient {
       const u = db.users.find((x) => x.id === id);
       return u ? `${u.firstName} ${u.lastName}` : '—';
     };
+    const onLeave = this.leaves.onLeave(db, tenant.id, todayKey).filter((l) => db.users.find((u) => u.id === l.userId)?.role === 'WORKER' && this.canSeeDriver(db, user, l.userId));
     const pendingToday = pendingChecklists(day, {
+      absent: new Set(onLeave.map((l) => l.userId)),
       vehicles,
       assignments: db.assignments
         .filter((a) => ids.has(a.vehicleId) && !a.unassignedAt && db.users.find((u) => u.id === a.driverId)?.isActive !== false)
@@ -1289,6 +1301,8 @@ export class MockApiClient implements ApiClient {
         (a) => ids.has(a.vehicleId) && (a.severity === 'CRITICAL' || a.blocksVehicle) && a.status !== 'RESOLVED' && a.status !== 'DISMISSED',
       ).length,
       pendingRenewals: await this.renewals.pendingCount(db, user),
+      pendingLeaves: this.leaves.pendingCount(db, user),
+      driversOnLeave: onLeave.map((l) => ({ driverId: l.userId, name: nameOf(l.userId), kind: l.kind, endsOn: l.endsOn })),
       expiringDocuments: vehicles
         .flatMap((v) => v.documents.map((d) => ({ vehicleId: v.id, identifier: v.identifier, type: d.type, expiresAt: d.expiresAt })))
         .filter((d) => Date.parse(d.expiresAt) <= in30)
@@ -1360,6 +1374,7 @@ export class MockApiClient implements ApiClient {
     const trip = db.trips.find((t) => t.driverId === user.id && t.status === 'IN_PROGRESS');
     return {
       vehicles,
+      currentLeave: this.leaves.current(db, user),
       activeTrip: trip ? { ...clone(trip), vehicleIdentifier: db.vehicles.find((v) => v.id === trip.vehicleId)?.identifier ?? '—' } : null,
     };
   };
@@ -1543,6 +1558,13 @@ export class MockApiClient implements ApiClient {
   approveRenewal: ApiClient['approveRenewal'] = (id, input) => this.renewals.approve(id, input);
   rejectRenewal: ApiClient['rejectRenewal'] = (id, reason) => this.renewals.reject(id, reason);
   cancelRenewal: ApiClient['cancelRenewal'] = (id) => this.renewals.cancel(id);
+  listLeaves: ApiClient['listLeaves'] = (filter) => this.leaves.list(filter);
+  getLeave: ApiClient['getLeave'] = (id) => this.leaves.get(id);
+  extractLeave: ApiClient['extractLeave'] = (fileKey) => this.leaves.extract(fileKey);
+  createLeave: ApiClient['createLeave'] = (input) => this.leaves.create(input);
+  approveLeave: ApiClient['approveLeave'] = (id, input) => this.leaves.approve(id, input);
+  rejectLeave: ApiClient['rejectLeave'] = (id, reason) => this.leaves.reject(id, reason);
+  cancelLeave: ApiClient['cancelLeave'] = (id) => this.leaves.cancel(id);
 
   // --- Facturas de gastos ---------------------------------------------------------------------------
   uploadExpense: ApiClient['uploadExpense'] = (file, input) => this.expenses.upload(file, input);

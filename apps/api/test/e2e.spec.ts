@@ -1906,3 +1906,163 @@ describe('KPI de supervisores: el gerente los define, asigna metas y arma su das
     assert.ok(logs.body.some((l: any) => l.action === 'kpi.archived' && l.entityId === budgetId));
   });
 });
+
+describe('vacaciones y licencias médicas de conductores y supervisores', () => {
+  const todayCl = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+  const plus = (d: number) => new Date(Date.parse(`${todayCl()}T00:00:00Z`) + d * 86_400_000).toISOString().slice(0, 10);
+  const fmt = (d: string) => d.split('-').reverse().join('/');
+  const uploadDoc = async (token: string, file: Uint8Array | Buffer, type: string, name: string) => {
+    const form = new FormData();
+    form.append('kind', 'DOCUMENT');
+    form.append('file', new Blob([new Uint8Array(file)], { type }), name);
+    const res = await api('POST', '/uploads', { token, form });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    return res.body.key as string;
+  };
+  let admin: string;
+  let sup: string;
+  let w1: string;
+  let w2: string;
+
+  before(async () => {
+    await prisma.leaveRequest.deleteMany({ where: { tenantId: SEED_IDS.tenant } });
+    admin = (await login('admin@transportes-andinos.example')).accessToken;
+    sup = (await login('supervisor@transportes-andinos.example')).accessToken;
+    w1 = (await login('conductor1@transportes-andinos.example')).accessToken;
+    w2 = (await login('conductor2@transportes-andinos.example')).accessToken;
+    // El supervisor tiene a cargo solo al conductor 1.
+    const scoped = await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, { token: admin, body: { vehicleScope: null, groupScope: null, driverScope: [SEED_IDS.users.worker1] } });
+    assert.equal(scoped.status, 200, JSON.stringify(scoped.body));
+  });
+
+  after(async () => {
+    await api('PATCH', `/users/${SEED_IDS.users.subadmin}`, { token: admin, body: { driverScope: null } });
+  });
+
+  it('el conductor pide vacaciones; las aprueba su supervisor y queda fuera del aviso de checklist', async () => {
+    assert.equal((await api('POST', '/leave-requests', { token: w1, body: { kind: 'VACATION', startsOn: plus(-3), endsOn: plus(5) } })).body.code, 'leave_in_past');
+    const req = await api('POST', '/leave-requests', { token: w1, body: { kind: 'VACATION', startsOn: todayCl(), endsOn: plus(9), note: 'Viaje familiar' } });
+    assert.equal(req.status, 201, JSON.stringify(req.body));
+    assert.deepEqual([req.body.status, req.body.days, req.body.onBehalf, req.body.canCancel], ['PENDING', 10, false, true]);
+    // No se puede pedir otra que se cruce.
+    assert.equal((await api('POST', '/leave-requests', { token: w1, body: { kind: 'VACATION', startsOn: plus(2), endsOn: plus(4) } })).status, 409);
+    // El conductor no aprueba; el supervisor la ve en su bandeja y en el panel.
+    assert.equal((await api('POST', `/leave-requests/${req.body.id}/approve`, { token: w1, body: {} })).status, 403);
+    const inbox = await api('GET', '/leave-requests?toReview=true', { token: sup });
+    assert.deepEqual(inbox.body.map((l: any) => l.id), [req.body.id]);
+    assert.equal(inbox.body[0].canReview, true);
+    assert.equal((await api('GET', '/dashboard/company', { token: sup })).body.pendingLeaves, 1);
+
+    const ok = await api('POST', `/leave-requests/${req.body.id}/approve`, { token: sup, body: { note: 'Buen viaje' } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.deepEqual([ok.body.status, ok.body.phase, ok.body.reviewNote], ['APPROVED', 'ONGOING', 'Buen viaje']);
+    assert.equal((await api('POST', `/leave-requests/${req.body.id}/approve`, { token: admin, body: {} })).body.code, 'leave_not_pending');
+    assert.ok(/\[leave_decided\]/.test(logs), 'avisa al conductor por correo');
+
+    // Hoy está de vacaciones: no se le pide checklist y aparece entre los ausentes.
+    const dash = (await api('GET', '/dashboard/company', { token: admin })).body;
+    assert.ok(dash.driversOnLeave.some((d: any) => d.driverId === SEED_IDS.users.worker1 && d.kind === 'VACATION'));
+    for (const p of dash.pendingToday) {
+      if (p.reason === 'SCHEDULED') assert.ok(!p.drivers.some((d: any) => d.driverId === SEED_IDS.users.worker1), 'no se le pide checklist al que está de vacaciones');
+    }
+    const home = (await api('GET', '/dashboard/worker', { token: w1 })).body;
+    assert.equal(home.currentLeave.id, req.body.id);
+
+    // Vuelve antes: el supervisor la termina hoy (queda hasta ayer o se anula si empezó hoy).
+    const ended = await api('POST', `/leave-requests/${req.body.id}/cancel`, { token: sup });
+    assert.equal(ended.status, 200, JSON.stringify(ended.body));
+    assert.equal(ended.body.status, 'CANCELLED');
+    const audit = await api('GET', '/audit-logs?entityType=leave', { token: admin });
+    assert.deepEqual(audit.body.slice(0, 2).map((l: any) => l.action), ['leave.cancelled', 'leave.approved']);
+  });
+
+  it('licencia médica en PDF: se autorrellena, el diagnóstico no se lee y el supervisor fuera de alcance no la aprueba', async () => {
+    const start = plus(-2);
+    const pdf = buildSimplePdf([
+      { text: 'COMPROBANTE LICENCIA MEDICA ELECTRONICA', x: 60, y: 780, size: 14, bold: true },
+      { text: 'Folio: 3-45678912', x: 60, y: 740, size: 11 },
+      { text: `Fecha de emision: ${fmt(start)}`, x: 60, y: 720, size: 11 },
+      { text: 'Diagnostico: J11 Influenza', x: 60, y: 700, size: 11 },
+      { text: `Fecha inicio reposo: ${fmt(start)}`, x: 60, y: 680, size: 11 },
+      { text: 'N de dias: 5', x: 60, y: 660, size: 11 },
+    ]);
+    const key = await uploadDoc(w2, pdf, 'application/pdf', 'licencia.pdf');
+    // Otro usuario no puede leer el archivo ajeno.
+    assert.equal((await api('POST', '/leave-requests/extract', { token: w1, body: { fileKey: key } })).body.code, 'leave_invalid_file');
+    const ex = await api('POST', '/leave-requests/extract', { token: w2, body: { fileKey: key } });
+    assert.equal(ex.status, 200, JSON.stringify(ex.body));
+    assert.deepEqual([ex.body.status, ex.body.startsOn, ex.body.days, ex.body.endsOn, ex.body.folio], ['EXTRACTED', start, 5, plus(2), '3-45678912']);
+    assert.ok(!JSON.stringify(ex.body).includes('J11'));
+
+    // Sin archivo no hay licencia.
+    assert.equal((await api('POST', '/leave-requests', { token: w2, body: { kind: 'MEDICAL_LEAVE', startsOn: start, endsOn: plus(2) } })).body.code, 'leave_file_required');
+    const created = await api('POST', '/leave-requests', { token: w2, body: { kind: 'MEDICAL_LEAVE', startsOn: start, endsOn: plus(2), fileKey: key } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.deepEqual([created.body.folio, created.body.manuallyEdited, created.body.extraction.status], ['3-45678912', false, 'EXTRACTED']);
+    // El mismo archivo no sirve dos veces.
+    assert.equal((await api('POST', '/leave-requests', { token: w2, body: { kind: 'MEDICAL_LEAVE', startsOn: plus(10), endsOn: plus(12), fileKey: key } })).status, 409);
+
+    // El conductor 2 no es del supervisor: no la ve ni la aprueba. El gerente sí.
+    assert.equal((await api('GET', `/leave-requests/${created.body.id}`, { token: sup })).status, 404);
+    assert.equal((await api('POST', `/leave-requests/${created.body.id}/approve`, { token: sup, body: {} })).status, 404);
+    assert.equal((await api('POST', `/leave-requests/${created.body.id}/reject`, { token: admin, body: { reason: 'no' } })).status, 422, 'el motivo es obligatorio');
+    const ok = await api('POST', `/leave-requests/${created.body.id}/approve`, { token: admin, body: {} });
+    assert.equal(ok.body.status, 'APPROVED');
+    // El supervisor puede abrir el archivo de sus conductores; el conductor 1 no ve el de otro.
+    assert.equal((await api('GET', `/uploads/${encodeURIComponent(key)}/url`, { token: w1 })).status, 404);
+  });
+
+  it('licencia en foto: se rellena a mano y se marca si se cambian las fechas leídas', async () => {
+    // Foto del papel: se acepta (≥ 1600×1000) y no se autorrellena.
+    const big = await (await import('sharp')).default({ create: { width: 1700, height: 1100, channels: 3, background: '#ffffff' } }).jpeg().toBuffer();
+    const key = await uploadDoc(w1, big, 'image/jpeg', 'licencia.jpg');
+    const ex = await api('POST', '/leave-requests/extract', { token: w1, body: { fileKey: key } });
+    assert.deepEqual([ex.body.status, ex.body.warnings], ['MANUAL', ['image']]);
+    const created = await api('POST', '/leave-requests', { token: w1, body: { kind: 'MEDICAL_LEAVE', startsOn: plus(-1), endsOn: plus(3), fileKey: key, folio: '99887766' } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.deepEqual([created.body.fileMimeType, created.body.extraction, created.body.folio], ['image/jpeg', { status: 'MANUAL', warnings: ['image'] }, '99887766']);
+    // El supervisor la rechaza con motivo; el conductor lo ve.
+    const no = await api('POST', `/leave-requests/${created.body.id}/reject`, { token: sup, body: { reason: 'La foto no se lee, súbela de nuevo' } });
+    assert.equal(no.body.status, 'REJECTED');
+    const mine = (await api('GET', '/leave-requests', { token: w1 })).body.find((l: any) => l.id === created.body.id);
+    assert.equal(mine.reviewNote, 'La foto no se lee, súbela de nuevo');
+  });
+
+  it('el supervisor pide sus vacaciones y solo el gerente las aprueba, designando un reemplazante', async () => {
+    const req = await api('POST', '/leave-requests', { token: sup, body: { kind: 'VACATION', startsOn: plus(20), endsOn: plus(34) } });
+    assert.equal(req.status, 201, JSON.stringify(req.body));
+    // No se la aprueba él mismo, ni aparece en su bandeja.
+    assert.equal((await api('POST', `/leave-requests/${req.body.id}/approve`, { token: sup, body: {} })).status, 403);
+    assert.ok(!(await api('GET', '/leave-requests?toReview=true', { token: sup })).body.some((l: any) => l.id === req.body.id));
+    assert.ok((await api('GET', '/leave-requests?mine=true', { token: sup })).body.some((l: any) => l.id === req.body.id));
+
+    // Reemplazante: otro supervisor activo.
+    const email = `reemplazo-lic-${randomUUID().slice(0, 8)}@transportes-andinos.example`;
+    const other = await api('POST', '/users', { token: admin, body: { role: 'SUBADMIN', email, firstName: 'Rosa', lastName: 'Reemplazo', vehicleScope: [], driverScope: [] } });
+    assert.equal(other.status, 201, JSON.stringify(other.body));
+    // El reemplazante solo se puede designar para la ausencia de un supervisor y lo hace el gerente.
+    const ok = await api('POST', `/leave-requests/${req.body.id}/approve`, { token: admin, body: { substituteId: other.body.id } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.substitution.substituteName, 'Rosa Reemplazo');
+    const subs = (await api('GET', '/substitutions', { token: admin })).body;
+    const s = subs.find((x: any) => x.id === ok.body.substitution.id);
+    assert.deepEqual([s.absentId, s.startsOn, s.endsOn, s.status], [SEED_IDS.users.subadmin, plus(20), plus(34), 'SCHEDULED']);
+
+    // Si el supervisor retira sus vacaciones antes de empezar, el reemplazo también se cancela.
+    const withdrawn = await api('POST', `/leave-requests/${req.body.id}/cancel`, { token: sup });
+    assert.equal(withdrawn.body.status, 'CANCELLED');
+    const after = (await api('GET', '/substitutions', { token: admin })).body.find((x: any) => x.id === s.id);
+    assert.equal(after.status, 'CANCELLED');
+  });
+
+  it('el supervisor registra la licencia de su conductor en su nombre y queda aprobada; el gerente no pide para sí', async () => {
+    const img = await (await import('sharp')).default({ create: { width: 1600, height: 1000, channels: 3, background: '#eeeeee' } }).png().toBuffer();
+    const key = await uploadDoc(sup, img, 'image/png', 'papel.png');
+    const forOther = await api('POST', '/leave-requests', { token: sup, body: { kind: 'MEDICAL_LEAVE', userId: SEED_IDS.users.worker2, startsOn: plus(-5), endsOn: plus(1), fileKey: key } });
+    assert.equal(forOther.status, 403, 'el conductor 2 no es de su alcance');
+    const reg = await api('POST', '/leave-requests', { token: sup, body: { kind: 'MEDICAL_LEAVE', userId: SEED_IDS.users.worker1, startsOn: plus(-5), endsOn: plus(1), fileKey: key } });
+    assert.equal(reg.status, 201, JSON.stringify(reg.body));
+    assert.deepEqual([reg.body.status, reg.body.onBehalf, !!reg.body.reviewedByName], ['APPROVED', true, true]);
+    assert.equal((await api('POST', '/leave-requests', { token: admin, body: { kind: 'VACATION', startsOn: plus(5), endsOn: plus(6) } })).body.code, 'leave_not_allowed');
+  });
+});

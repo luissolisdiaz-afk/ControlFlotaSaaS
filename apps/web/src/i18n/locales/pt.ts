@@ -8,6 +8,7 @@ import { kpisPt } from './kpis';
 import { extraPt } from './extra';
 import { vacationsPt } from './vacations';
 import { auditLogPt } from './audit-log';
+import { leavesPt } from './leaves';
 
 const pt: Messages = {
   ...extraPt,
@@ -15,6 +16,7 @@ const pt: Messages = {
   ...groupsPt,
   ...documentsPt,
   ...vacationsPt,
+  ...leavesPt,
   ...auditLogPt,
   ...reportingPt,
   ...scoringPt,
@@ -202,7 +204,7 @@ const pt: Messages = {
     billing: 'Faturamento',
     messaging: 'E-mail e WhatsApp',
     integrations: 'Integrações GPS',
-    vacations: 'Férias e licenças',
+    vacations: 'Substituições de supervisores',
   },
   auth: {
     title: 'Entrar',

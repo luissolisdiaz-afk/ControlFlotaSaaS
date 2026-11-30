@@ -15,6 +15,8 @@ import { driverFilter, vehicleFilter, type TenantPrincipal } from '../common/pri
 import { DEFAULT_NOTIFICATIONS, gpsRulesOf, serializeTrip, serializeVehicle } from '../common/serialize';
 import { RenewalsModule } from '../documents/renewals.controller';
 import { RenewalsService } from '../documents/renewals.service';
+import { LeavesModule } from '../leaves/leaves.controller';
+import { LeavesService } from '../leaves/leaves.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { TemplatesModule } from '../templates/templates.controller';
 import { TemplatesService } from '../templates/templates.service';
@@ -27,6 +29,7 @@ export class DashboardService {
     private readonly prisma: PrismaService,
     private readonly templates: TemplatesService,
     private readonly renewals: RenewalsService,
+    private readonly leaves: LeavesService,
   ) {}
 
   /** KPIs del panel de la empresa ("hoy" según la zona horaria de la empresa). */
@@ -39,7 +42,9 @@ export class DashboardService {
     const scope = vehicleFilter(user);
     const vehicleWhere = { tenantId: user.tenantId, archivedAt: null, id: scope };
 
-    const [vehicles, preTripsToday, assignments, criticalAlertsOpen, documents, licenses, tripsToday, pendingRenewals] = await Promise.all([
+    const todayKey = localDateIn(tenant.timezone, now);
+    const todayDate = new Date(`${todayKey}T00:00:00Z`);
+    const [vehicles, preTripsToday, assignments, criticalAlertsOpen, documents, licenses, tripsToday, pendingRenewals, pendingLeaves, onLeave] = await Promise.all([
       this.prisma.vehicle.findMany({ where: vehicleWhere, select: { id: true, identifier: true, status: true } }),
       this.prisma.checklistSubmission.findMany({
         where: { tenantId: user.tenantId, vehicleId: scope, kind: 'PRE_TRIP', startedAt: { gte: todayStart } },
@@ -71,11 +76,19 @@ export class DashboardService {
         take: 500,
       }),
       this.renewals.pendingCount(user),
+      this.leaves.pendingCount(user),
+      // Conductores de su alcance con vacaciones o licencia aprobadas que cubren hoy.
+      this.prisma.leaveRequest.findMany({
+        where: { tenantId: user.tenantId, status: 'APPROVED', startsOn: { lte: todayDate }, endsOn: { gte: todayDate }, userId: driverFilter(user), user: { role: 'WORKER', isActive: true } },
+        select: { userId: true, kind: true, endsOn: true, user: { select: { firstName: true, lastName: true } } },
+        orderBy: { endsOn: 'asc' },
+        take: 200,
+      }),
     ]);
 
     const visible = new Set(vehicles.map((v) => v.id));
     const checked = new Set(preTripsToday.map((s) => s.vehicleId));
-    const day = checklistDay(checklistRulesOf(tenant.settings), localDateIn(tenant.timezone, now));
+    const day = checklistDay(checklistRulesOf(tenant.settings), todayKey);
     // Actividad de hoy, solo de los vehículos asignados que aún no tienen checklist.
     const candidates = [...new Set(assignments.map((a) => a.vehicleId))].filter((id) => !checked.has(id) && visible.has(id));
     const activity = new Map<string, VehicleActivity>();
@@ -86,6 +99,7 @@ export class DashboardService {
       assignments: assignments.map((a) => ({ vehicleId: a.vehicleId, driverId: a.driverId, driverName: `${a.driver.firstName} ${a.driver.lastName}`, shiftLabel: a.shiftLabel })),
       checked,
       activity,
+      absent: new Set(onLeave.map((l) => l.userId)),
     });
 
     return {
@@ -101,6 +115,10 @@ export class DashboardService {
       criticalAlertsOpen,
       /** Renovaciones de documentos que subieron los conductores y esperan revisión. */
       pendingRenewals,
+      /** Vacaciones y licencias médicas que este usuario puede aprobar. */
+      pendingLeaves,
+      /** Conductores ausentes hoy (no se les pide checklist). */
+      driversOnLeave: onLeave.map((l) => ({ driverId: l.userId, name: `${l.user.firstName} ${l.user.lastName}`, kind: l.kind, endsOn: l.endsOn.toISOString().slice(0, 10) })),
       expiringDocuments: documents.map((d) => ({ vehicleId: d.vehicleId, identifier: d.vehicle.identifier, type: d.type, expiresAt: d.expiresAt.toISOString().slice(0, 10) })),
       expiringLicenses: licenses.map((u) => ({ driverId: u.id, name: `${u.firstName} ${u.lastName}`, expiresAt: u.driverLicenseExpiresAt!.toISOString().slice(0, 10) })),
       tripStartsToday: tripsToday.map((t) => ({ ...serializeTrip(t), vehicleIdentifier: t.vehicle.identifier, driverName: `${t.driver.firstName} ${t.driver.lastName}` })),
@@ -144,8 +162,10 @@ export class DashboardService {
     ]);
     const templateIds = [...new Set(assignments.map((a) => a.vehicle.defaultTemplateId).filter((id): id is string => !!id))];
     const templates = new Map(await Promise.all(templateIds.map(async (id) => [id, await this.templates.latestPublished(id)] as const)));
-    const renewals = await this.renewals.recentForVehicles(user.tenantId, assignments.map((a) => a.vehicleId));
+    const [renewals, currentLeave] = await Promise.all([this.renewals.recentForVehicles(user.tenantId, assignments.map((a) => a.vehicleId)), this.leaves.currentFor(user)]);
     return {
+      /** Vacaciones o licencia aprobadas en curso o próximas. */
+      currentLeave,
       vehicles: assignments.map((a) => ({
         ...serializeVehicle(a.vehicle),
         shiftLabel: a.shiftLabel,
@@ -177,5 +197,5 @@ export class DashboardController {
   }
 }
 
-@Module({ imports: [TemplatesModule, RenewalsModule], controllers: [DashboardController], providers: [DashboardService] })
+@Module({ imports: [TemplatesModule, RenewalsModule, LeavesModule], controllers: [DashboardController], providers: [DashboardService] })
 export class DashboardModule {}

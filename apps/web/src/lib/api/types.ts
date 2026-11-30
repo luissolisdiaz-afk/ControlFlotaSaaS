@@ -9,6 +9,7 @@
 import type { ChecklistDay, ChecklistRules, PendingChecklist } from '@contract/daily-requirement';
 import type { DocumentRules, InspectionRegime } from '@documents/prt-rules';
 import type { DocumentRenewal } from './renewal-types';
+import type { LeaveRequest } from './leave-types';
 import type { ChecklistTemplateSchema, AnswerMap } from '@/lib/checklist/types';
 
 export type ISODate = string;
@@ -635,6 +636,10 @@ export interface CompanyKpis {
   criticalAlertsOpen: number;
   /** Renovaciones de documentos que subieron los conductores y esperan revisión. */
   pendingRenewals?: number;
+  /** Vacaciones y licencias que el usuario puede aprobar */
+  pendingLeaves?: number;
+  /** Conductores ausentes hoy (no se les pide checklist) */
+  driversOnLeave?: { driverId: UUID; name: string; kind: 'VACATION' | 'MEDICAL_LEAVE'; endsOn: ISODate }[];
   expiringDocuments: { vehicleId: UUID; identifier: string; type: VehicleDocumentType; expiresAt: ISODate }[];
   expiringLicenses: { driverId: UUID; name: string; expiresAt: ISODate }[];
   tripStartsToday: (Trip & { vehicleIdentifier: string; driverName: string })[];
@@ -647,6 +652,8 @@ export interface CompanyKpis {
 export interface WorkerHome {
   vehicles: (Vehicle & { shiftLabel: string | null; template: ChecklistTemplate | null; lastOdometerKm: number; renewals?: DocumentRenewal[] })[];
   activeTrip: (Trip & { vehicleIdentifier: string }) | null;
+  /** Vacaciones o licencia aprobadas en curso o próximas */
+  currentLeave?: LeaveRequest | null;
 }
 
 export interface Page<T> {
