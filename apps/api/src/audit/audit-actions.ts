@@ -28,6 +28,13 @@ export const AUDIT_ACTIONS = [
   'driving_event.driver_changed',
   'traffic_fine.created',
   'traffic_fine.updated',
+  'expense.submitted',
+  'expense.approved',
+  'expense.rejected',
+  'user.expenses_enabled',
+  'user.expenses_disabled',
+  'erut.uploaded',
+  'erut.removed',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

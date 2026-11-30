@@ -26,6 +26,7 @@ export interface TenantSettingsInput {
   gpsRules?: Partial<GpsRules>;
   documentRules?: { renewalWindowDays?: number; technicalByType?: Partial<DocumentRules['technicalByType']>; emissionsByType?: Partial<DocumentRules['emissionsByType']> };
   checklistRules?: Partial<ChecklistRules>;
+  erutEnabled?: boolean;
   alertWebhookUrl?: string | null;
 }
 
@@ -60,13 +61,14 @@ export class TenantService implements OnModuleInit, OnApplicationShutdown {
     return serializeTenant(tenant, { monthlyFee: Number(subtotal), currency });
   }
 
-  async update(tenantId: string, { subadminPermissions, notifications, gpsRules, documentRules, checklistRules, ...input }: TenantSettingsInput) {
+  async update(tenantId: string, { subadminPermissions, notifications, gpsRules, documentRules, checklistRules, erutEnabled, ...input }: TenantSettingsInput) {
     const current = await this.prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { settings: true } });
     const data: Prisma.TenantUpdateInput = { ...input };
     if (input.alertWebhookUrl) await assertPublicUrl(input.alertWebhookUrl);
-    if (subadminPermissions || notifications || gpsRules || documentRules || checklistRules) {
+    if (subadminPermissions || notifications || gpsRules || documentRules || checklistRules || erutEnabled !== undefined) {
       data.settings = {
         ...((current.settings as object) ?? {}),
+        ...(erutEnabled !== undefined ? { erutEnabled } : {}),
         ...(subadminPermissions ? { subadminPermissions: [...new Set(subadminPermissions)] } : {}),
         ...(notifications ? { notifications } : {}),
         ...(gpsRules ? { gpsRules: { ...gpsRulesOf(current.settings), ...gpsRules } } : {}),

@@ -590,10 +590,11 @@ export class MockApiClient implements ApiClient {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN', 'WORKER');
     return clone(this.tenantOf(db, user));
   };
-  updateTenantSettings: ApiClient['updateTenantSettings'] = async ({ subadminPermissions, notifications, gpsRules, checklistRules, ...input }) => {
+  updateTenantSettings: ApiClient['updateTenantSettings'] = async ({ subadminPermissions, notifications, gpsRules, checklistRules, erutEnabled, ...input }) => {
     const { db, user } = await this.me('ADMIN');
     const t = this.tenantOf(db, user);
     Object.assign(t, input);
+    if (erutEnabled !== undefined) t.settings = { ...t.settings, erutEnabled };
     if (subadminPermissions) t.settings = { ...t.settings, subadminPermissions };
     if (notifications) {
       const nums = notifications.whatsappNumbers ?? [];

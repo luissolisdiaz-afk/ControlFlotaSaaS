@@ -1,6 +1,6 @@
 /**
- * Facturas de gastos (mantención, reparaciones…) que suben el supervisor y el admin en PDF.
- * Mismo contrato que `GET/POST/PATCH /expenses` de la API (apps/api/src/expenses).
+ * Rendición de gastos: boletas y facturas (PDF o foto) que suben el Admin, el supervisor y los
+ * conductores autorizados. Mismo contrato que `/expenses` de la API (apps/api/src/expenses).
  */
 import type { AmountField, AmountSource, ExpenseDocumentType, ExtractionStatus, ExtractionWarning } from '@expenses/invoice-extract';
 import type { UUID } from './types';
@@ -10,7 +10,9 @@ export type { AmountField, AmountSource, ExpenseDocumentType, ExtractionStatus, 
 export const EXPENSE_CATEGORIES = ['MAINTENANCE', 'REPAIR', 'TIRES', 'PARTS', 'FUEL', 'WASHING', 'TOLLS', 'OTHER'] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 export const EXPENSE_DOC_TYPES: ExpenseDocumentType[] = ['FACTURA', 'FACTURA_EXENTA', 'BOLETA', 'NOTA_CREDITO', 'OTHER'];
-export type ExpenseReviewStatus = 'PENDING_REVIEW' | 'CONFIRMED';
+/** Borrador → enviada (por aprobar) → aprobada, o rechazada (vuelve a quien la subió). */
+export type ExpenseReviewStatus = 'PENDING_REVIEW' | 'SUBMITTED' | 'CONFIRMED' | 'REJECTED';
+export type { ExpenseViewer } from '@expenses/expense-rules';
 
 export interface ExpenseInvoice {
   id: UUID;
@@ -21,6 +23,7 @@ export interface ExpenseInvoice {
   groupName?: string | null;
   uploadedById: UUID;
   uploadedByName: string;
+  uploadedByRole?: 'ADMIN' | 'SUBADMIN' | 'WORKER';
   category: ExpenseCategory;
   documentType: ExpenseDocumentType;
   documentNumber: string | null;
@@ -40,9 +43,17 @@ export interface ExpenseInvoice {
   manuallyEdited: boolean;
   reviewStatus: ExpenseReviewStatus;
   reviewedAt: string | null;
-  /** Clave del PDF (verlo con `fileUrl`). */
+  reviewedByName?: string | null;
+  submittedAt?: string | null;
+  /** Motivo del rechazo (lo ve quien la subió para corregirla). */
+  rejectionReason?: string | null;
+  /** Clave del archivo (verlo con `fileUrl`). */
   fileKey: string;
   fileSizeBytes: number;
+  /** application/pdf o image/jpeg|png|webp */
+  fileMimeType?: string;
+  /** Qué puede hacer quien la ve (lo calcula la API). */
+  can: { edit: boolean; submit: boolean; approve: boolean; delete: boolean };
   notes: string | null;
   createdAt: string;
 }
@@ -72,7 +83,33 @@ export interface ExpenseSummary {
   byGroup?: (ExpenseTotals & { groupId: UUID | null; name: string | null; kind: string | null })[];
   /** Solo para el Admin: gasto de cada persona que sube facturas */
   byUploader: (ExpenseTotals & { userId: UUID; name: string })[];
+  /** Mis borradores y las que me rechazaron. */
   pendingReview: { count: number; total: number };
+  /** Las mías enviadas, esperando aprobación. */
+  awaitingApproval?: { count: number; total: number };
+  /** Las que yo debo aprobar. */
+  toApprove?: { count: number; total: number };
+}
+
+export interface ExpenseDriverAccess {
+  id: UUID;
+  name: string;
+  expensesEnabled: boolean;
+}
+
+export interface ErutFile {
+  fileKey: string;
+  fileSizeBytes: number;
+  uploadedByName: string;
+  uploadedAt: string;
+}
+
+export interface ErutOverview {
+  /** El Admin habilitó la pestaña e-RUT. */
+  enabled: boolean;
+  mine: ErutFile | null;
+  /** Personas cuyo e-RUT carga quien consulta (Admin: todos; supervisor: sus conductores). */
+  people: { userId: UUID; name: string; role: 'ADMIN' | 'SUBADMIN' | 'WORKER'; erut: ErutFile | null }[];
 }
 
 export interface ExpenseUploadInput {
@@ -103,6 +140,8 @@ export type ExpensePatch = Partial<
   >
 > & { confirm?: boolean };
 
+export type ExpenseApprovePatch = Omit<ExpensePatch, 'confirm'>;
+
 export interface ExpenseFilter {
   month?: string;
   vehicleId?: UUID;
@@ -112,4 +151,6 @@ export interface ExpenseFilter {
   supervisorId?: UUID;
   uploadedById?: UUID;
   status?: ExpenseReviewStatus;
+  /** Solo las que puedo aprobar. */
+  approvable?: boolean;
 }

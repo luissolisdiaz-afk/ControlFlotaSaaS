@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { memoryStorage } from 'multer';
@@ -54,7 +54,9 @@ const listSchema = z.object({
   /** Solo Admin: gastos de los vehículos de ese supervisor (su zona). */
   supervisorId: uuid.optional(),
   uploadedById: uuid.optional(),
-  status: z.enum(['PENDING_REVIEW', 'CONFIRMED']).optional(),
+  status: z.enum(['PENDING_REVIEW', 'SUBMITTED', 'CONFIRMED', 'REJECTED']).optional(),
+  /** true = solo las que quien consulta puede aprobar ahora. */
+  approvable: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 
@@ -68,16 +70,21 @@ const summarySchema = z.object({
   vehicleId: uuid.optional(),
 });
 
+const approveSchema = updateSchema.omit({ confirm: true });
+const rejectSchema = z.object({ reason: z.string().trim().min(3).max(500) }).strict();
+const accessSchema = z.object({ enabled: z.boolean() }).strict();
+
 /**
- * Facturas de gastos (mantención, reparaciones, neumáticos…) que suben el supervisor y el
- * admin en PDF. El supervisor ve solo las suyas; el admin, las de toda la empresa.
+ * Rendición de gastos: boletas y facturas (PDF o foto) que suben el Admin, el supervisor y los
+ * conductores autorizados. El gasto del supervisor lo aprueba el Admin; el del conductor, su
+ * supervisor. Reglas en `expense-rules.ts`.
  */
 @Controller('expenses')
-@Roles('ADMIN', 'SUBADMIN')
+@Roles('ADMIN', 'SUBADMIN', 'WORKER')
 export class ExpensesController {
   constructor(private readonly expenses: ExpensesService) {}
 
-  /** multipart: `file` (PDF) + `category` + `vehicleId?` + `notes?` → factura leída, por revisar. */
+  /** multipart: `file` (PDF o foto) + `category` + `vehicleId?` + `notes?` → borrador (del PDF se leen los montos). */
   @Post()
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: env().UPLOAD_MAX_BYTES, files: 1, fields: 10 } }))
   upload(@TenantUser() user: TenantPrincipal, @UploadedFile() file: Express.Multer.File | undefined, @Body() body: unknown) {
@@ -104,15 +111,45 @@ export class ExpensesController {
     await this.expenses.streamMonthZip(user, m, res, uploadedById, groupId);
   }
 
+  /** Conductores del alcance y si pueden rendir gastos desde su app. */
+  @Get('drivers')
+  @Roles('ADMIN', 'SUBADMIN')
+  drivers(@TenantUser() user: TenantPrincipal) {
+    return this.expenses.listDrivers(user);
+  }
+
+  /** El supervisor (o el Admin) habilita o quita la rendición de gastos a un conductor. */
+  @Put('drivers/:id')
+  @Roles('ADMIN', 'SUBADMIN')
+  setDriverAccess(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.expenses.setDriverAccess(user, id, parse(accessSchema, body).enabled);
+  }
+
   @Get(':id')
   get(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string) {
     return this.expenses.get(user, id);
   }
 
-  /** Corrige los datos leídos y/o confirma (`confirm: true`). */
+  /** Corrige los datos y/o la envía a aprobación (`confirm: true`). */
   @Patch(':id')
   update(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.expenses.update(user, id, parse(updateSchema, body));
+  }
+
+  /** Aprueba (con correcciones opcionales en el cuerpo): desde aquí suma al gasto. */
+  @Post(':id/approve')
+  @HttpCode(200)
+  @Roles('ADMIN', 'SUBADMIN')
+  approve(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.expenses.approve(user, id, parse(approveSchema, body ?? {}));
+  }
+
+  /** Rechaza con motivo: vuelve a quien la subió para corregirla. */
+  @Post(':id/reject')
+  @HttpCode(200)
+  @Roles('ADMIN', 'SUBADMIN')
+  reject(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.expenses.reject(user, id, parse(rejectSchema, body).reason);
   }
 
   @Delete(':id')

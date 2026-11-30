@@ -1,8 +1,9 @@
-import { Download, ExternalLink, FileUp, Pencil, Receipt, Trash2 } from 'lucide-react';
+import { CheckCircle2, Download, ExternalLink, Eye, FileUp, Pencil, Receipt, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '@/auth/auth-context';
-import { BreakdownList, ExpenseBars, ReviewBadge, saveBlob, useExpenseError, useMoney } from '@/components/expenses/expense-ui';
+import { DriversAccessCard } from '@/components/expenses/drivers-access-card';
+import { BreakdownList, ExpenseBars, openStoredFile, ReviewBadge, saveBlob, useExpenseError, useMoney } from '@/components/expenses/expense-ui';
 import { ReviewExpenseDialog } from '@/components/expenses/review-dialog';
 import { UploadExpensesDialog } from '@/components/expenses/upload-dialog';
 import { Kpi } from '@/components/domain/kpi';
@@ -17,14 +18,15 @@ import { EmptyState, PageHeader, Spinner } from '@/components/ui/misc';
 import { Table, Td, Th, Tr } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { useResource } from '@/hooks/use-resource';
-import { api, type ExpenseInvoice } from '@/lib/api';
+import { api, type ExpenseInvoice, type ExpenseReviewStatus } from '@/lib/api';
 import { formatDate, formatMonth } from '@/lib/format';
 
 const thisMonth = (tz?: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date()).slice(0, 7);
 
 /**
- * Gastos con factura: el supervisor sube los PDF de sus servicios (mantención, reparación…),
- * el sistema lee neto, IVA y total, y aquí ve cuánto gastó cada mes. El admin ve los de todos.
+ * Gastos y rendiciones: el supervisor y el gerente suben boletas y facturas (PDF se lee solo;
+ * foto se completa a mano). El gasto del supervisor lo aprueba el gerente; el de los
+ * conductores, su supervisor. Solo lo aprobado suma al gasto del mes.
  */
 export function ExpensesPage() {
   const { t, i18n } = useTranslation();
@@ -41,6 +43,8 @@ export function ExpensesPage() {
   const [supervisor, setSupervisor] = useState('');
   /** Un móvil elegido en "Gasto por móvil": baja al detalle de sus facturas e historial. */
   const [unit, setUnit] = useState('');
+  /** '' = todos; un estado; 'approvable' = las que me toca aprobar. */
+  const [status, setStatus] = useState<'' | ExpenseReviewStatus | 'approvable'>('');
   const [uploadOpen, setUploadOpen] = useState(false);
   const [queue, setQueue] = useState<ExpenseInvoice[]>([]);
   const [queueTotal, setQueueTotal] = useState(0);
@@ -50,7 +54,10 @@ export function ExpensesPage() {
 
   const filters = { uploadedById: person || undefined, groupId: group || undefined, supervisorId: supervisor || undefined, vehicleId: unit || undefined };
   const summary = useResource(() => api.getExpenseSummary({ month, ...filters }), [month, person, group, supervisor, unit]);
-  const list = useResource(() => api.listExpenses({ month, ...filters }), [month, person, group, supervisor, unit]);
+  const list = useResource(
+    () => api.listExpenses({ month, ...filters, ...(status === 'approvable' ? { approvable: true } : status ? { status } : {}) }),
+    [month, person, group, supervisor, unit, status],
+  );
   const vehicles = useResource(() => api.listVehicles(), []);
   const groups = useResource(() => api.listVehicleGroups(), []);
   const groupList = groups.data?.groups ?? [];
@@ -83,11 +90,9 @@ export function ExpensesPage() {
     }
   };
 
-  const openPdf = async (e: ExpenseInvoice) => {
-    const url = await api.fileUrl(e.fileKey);
-    if (!url) return;
-    const href = url.startsWith('data:') ? URL.createObjectURL(await (await fetch(url)).blob()) : url;
-    window.open(href, '_blank', 'noopener');
+  const startQueue = (items: ExpenseInvoice[]) => {
+    setQueue(items);
+    setQueueTotal(items.length);
   };
 
   const remove = async () => {
@@ -163,13 +168,24 @@ export function ExpensesPage() {
             )}
           </Field>
         ) : null}
+        <Field label={t('rendicion.statusFilter')} className="w-56">
+          {(p) => (
+            <Select {...p} value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+              <option value="">{t('rendicion.allStatuses')}</option>
+              <option value="approvable">{t('rendicion.approvableOnly')}</option>
+              {(['PENDING_REVIEW', 'SUBMITTED', 'CONFIRMED', 'REJECTED'] as const).map((st) => (
+                <option key={st} value={st}>{t(`expenses.statusLabel.${st}`)}</option>
+              ))}
+            </Select>
+          )}
+        </Field>
         {isAdmin ? (
           <Field label={t('expenses.person')} className="w-64">
             {(p) => (
               <Select {...p} value={person} onChange={(e) => setPerson(e.target.value)}>
                 <option value="">{t('expenses.everyone')}</option>
                 {(users.data ?? [])
-                  .filter((u) => u.role === 'ADMIN' || u.role === 'SUBADMIN')
+                  .filter((u) => u.role === 'ADMIN' || u.role === 'SUBADMIN' || u.role === 'WORKER')
                   .map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.firstName} {u.lastName}
@@ -187,6 +203,18 @@ export function ExpensesPage() {
         </Callout>
       ) : null}
 
+      {s?.toApprove && s.toApprove.count > 0 ? (
+        <Callout tone="info" className="mb-6" title={t('rendicion.toApproveTitle', { count: s.toApprove.count })}>
+          <span className="flex flex-wrap items-center gap-3">
+            {isAdmin ? t('rendicion.toApproveBodyAdmin') : t('rendicion.toApproveBodySupervisor')}
+            <Button size="sm" onClick={async () => startQueue(await api.listExpenses({ approvable: true }))}>
+              <CheckCircle2 aria-hidden="true" />
+              {t('rendicion.approveNow')}
+            </Button>
+          </span>
+        </Callout>
+      ) : null}
+
       {s && s.pendingReview.count > 0 ? (
         <Callout tone="warn" className="mb-6" title={t('expenses.pendingTitle', { count: s.pendingReview.count })}>
           <span className="flex flex-wrap items-center gap-3">
@@ -195,9 +223,8 @@ export function ExpensesPage() {
               size="sm"
               variant="outline"
               onClick={async () => {
-                const pending = await api.listExpenses({ status: 'PENDING_REVIEW', uploadedById: person || undefined });
-                setQueue(pending);
-                setQueueTotal(pending.length);
+                const [drafts, rejected] = await Promise.all([api.listExpenses({ status: 'PENDING_REVIEW' }), api.listExpenses({ status: 'REJECTED' })]);
+                startQueue([...rejected, ...drafts].filter((e) => e.uploadedById === session.user.id));
               }}
             >
               {t('expenses.reviewNow')}
@@ -366,7 +393,7 @@ export function ExpensesPage() {
                       <span className="block text-xs text-ink-muted">
                         {t(`expenses.docType.${e.documentType}`)} {e.documentNumber ? `N° ${e.documentNumber}` : ''}
                         {e.supplierTaxId ? ` · ${e.supplierTaxId}` : ''}
-                        {isAdmin ? ` · ${t('expenses.uploadedBy', { name: e.uploadedByName })}` : ''}
+                        {e.uploadedById !== session.user.id ? ` · ${t('expenses.uploadedBy', { name: e.uploadedByName })}` : ''}
                       </span>
                     </Td>
                     <Td>
@@ -384,20 +411,15 @@ export function ExpensesPage() {
                     </Td>
                     <Td>
                       <span className="flex justify-end gap-1">
-                        <Button size="icon" variant="ghost" aria-label={`${t('expenses.viewPdf')}: ${e.supplierName ?? ''}`} onClick={() => void openPdf(e)}>
+                        <Button size="icon" variant="ghost" aria-label={`${t('expenses.viewPdf')}: ${e.supplierName ?? ''}`} onClick={() => void openStoredFile(e.fileKey)}>
                           <ExternalLink aria-hidden="true" />
                         </Button>
-                        <Button
-                          size="sm"
-                          variant={e.reviewStatus === 'PENDING_REVIEW' ? 'primary' : 'outline'}
-                          onClick={() => setEditing(e)}
-                        >
-                          <Pencil aria-hidden="true" />
-                          {e.reviewStatus === 'PENDING_REVIEW' ? t('expenses.review') : t('expenses.edit')}
-                        </Button>
-                        <Button size="icon" variant="ghost" aria-label={`${t('expenses.delete')}: ${e.supplierName ?? ''}`} onClick={() => setDeleting(e)}>
-                          <Trash2 aria-hidden="true" />
-                        </Button>
+                        <ExpenseActionButton expense={e} onOpen={() => setEditing(e)} />
+                        {e.can?.delete ?? true ? (
+                          <Button size="icon" variant="ghost" aria-label={`${t('expenses.delete')}: ${e.supplierName ?? ''}`} onClick={() => setDeleting(e)}>
+                            <Trash2 aria-hidden="true" />
+                          </Button>
+                        ) : null}
                       </span>
                     </Td>
                   </Tr>
@@ -408,14 +430,15 @@ export function ExpensesPage() {
         </CardBody>
       </Card>
 
+      {session.user.role !== 'WORKER' ? <DriversAccessCard className="mt-6" /> : null}
+
       <UploadExpensesDialog
         open={uploadOpen}
         onOpenChange={setUploadOpen}
         vehicles={fleet}
         groups={groupList}
         onUploaded={(items) => {
-          setQueue(items);
-          setQueueTotal(items.length);
+          startQueue(items);
           reload();
         }}
       />
@@ -437,5 +460,33 @@ export function ExpensesPage() {
         onConfirm={() => void remove()}
       />
     </>
+  );
+}
+
+/** Botón principal de cada fila según lo que puede hacer quien mira (lo calcula la API). */
+export function ExpenseActionButton({ expense: e, onOpen }: { expense: ExpenseInvoice; onOpen: () => void }) {
+  const { t } = useTranslation();
+  const can = e.can ?? { edit: true, submit: e.reviewStatus !== 'CONFIRMED', approve: false, delete: true };
+  if (can.approve) {
+    return (
+      <Button size="sm" onClick={onOpen}>
+        <CheckCircle2 aria-hidden="true" />
+        {t('rendicion.approve')}
+      </Button>
+    );
+  }
+  if (can.submit) {
+    return (
+      <Button size="sm" variant="primary" onClick={onOpen}>
+        <Pencil aria-hidden="true" />
+        {t('expenses.review')}
+      </Button>
+    );
+  }
+  return (
+    <Button size="sm" variant="outline" onClick={onOpen}>
+      {can.edit ? <Pencil aria-hidden="true" /> : <Eye aria-hidden="true" />}
+      {can.edit ? t('expenses.edit') : t('rendicion.viewTitle')}
+    </Button>
   );
 }
