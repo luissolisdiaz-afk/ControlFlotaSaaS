@@ -66,6 +66,7 @@ export class MockApiClient implements ApiClient {
     me: (...roles) => this.me(...roles),
     persist: () => this.persist(),
     visibleVehicleIds: (db, user) => this.visibleVehicleIds(db, user),
+    driverScope: (db, user) => this.accessOf(db, user).driverScope,
   });
   /** Claves de la API de reportes (Power BI). */
   private readonly reporting = new MockReporting({ me: (...roles) => this.me(...roles), persist: () => this.persist() });
@@ -1551,6 +1552,13 @@ export class MockApiClient implements ApiClient {
   getExpenseSummary: ApiClient['getExpenseSummary'] = (opts) => this.expenses.summary(opts);
   updateExpense: ApiClient['updateExpense'] = (id, patch) => this.expenses.update(id, patch);
   deleteExpense: ApiClient['deleteExpense'] = (id) => this.expenses.remove(id);
+  approveExpense: ApiClient['approveExpense'] = (id, patch) => this.expenses.approve(id, patch);
+  rejectExpense: ApiClient['rejectExpense'] = (id, reason) => this.expenses.reject(id, reason);
+  listExpenseDrivers: ApiClient['listExpenseDrivers'] = () => this.expenses.listDrivers();
+  setExpenseDriverAccess: ApiClient['setExpenseDriverAccess'] = (id, enabled) => this.expenses.setDriverAccess(id, enabled);
+  getErut: ApiClient['getErut'] = () => this.expenses.erut();
+  uploadErut: ApiClient['uploadErut'] = (file, userIds) => this.expenses.uploadErut(file, userIds);
+  deleteErut: ApiClient['deleteErut'] = (userId) => this.expenses.deleteErut(userId);
   downloadExpensesZip: ApiClient['downloadExpensesZip'] = (month, uploadedById, groupId) => this.expenses.zip(month, uploadedById, groupId);
 
   // --- Power BI / API de reportes ---------------------------------------------------------------
