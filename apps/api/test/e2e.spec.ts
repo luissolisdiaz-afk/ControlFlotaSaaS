@@ -1501,6 +1501,45 @@ describe('API de reportes para Power BI (OData)', () => {
     assert.equal((await api('GET', '/tenant/reporting', { token: supervisor })).status, 403);
   });
 
+  it('con permiso del gerente, el supervisor conecta Power BI / Excel solo con su alcance', async () => {
+    const admin = (await login('admin@transportes-andinos.example')).accessToken;
+    const sid = SEED_IDS.users.subadmin;
+    assert.equal((await api('PATCH', `/users/${sid}`, { token: admin, body: { permissions: ['dashboard.view', 'reporting.connect'] } })).status, 200);
+    try {
+      const sup = (await login('supervisor@transportes-andinos.example')).accessToken;
+      const overview = await api('GET', '/tenant/reporting', { token: sup });
+      assert.equal(overview.status, 200, JSON.stringify(overview.body));
+      assert.equal(overview.body.scoped, true);
+      const created = await api('POST', '/tenant/reporting/keys', { token: sup, body: { name: 'Mi Excel' } });
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      const auth = basic(created.body.key.keyId, created.body.secret);
+
+      const mineVehicles = (await api('GET', '/vehicles', { token: sup })).body.map((v: any) => v.id).sort();
+      const rows = (await odata('/Vehiculos?$select=Id', auth)).body.value.map((v: any) => v.Id).sort();
+      assert.deepEqual(rows, mineVehicles, 'solo los vehículos de su alcance');
+      const people = (await odata('/Personas?$select=Id,RolCodigo', auth)).body.value;
+      assert.ok(!people.some((p: any) => p.RolCodigo === 'ADMIN'), 'no ve a los administradores');
+      const alerts = (await odata('/Alertas?$select=VehiculoId', auth)).body.value;
+      assert.ok(alerts.every((a: any) => mineVehicles.includes(a.VehiculoId)));
+      assert.equal(Number((await odata('/Alertas/$count', auth)).body), alerts.length);
+
+      // El gerente ve todas las claves; el supervisor solo las suyas.
+      const adminKey = await api('POST', '/tenant/reporting/keys', { token: admin, body: { name: 'Del gerente' } });
+      assert.ok(!(await api('GET', '/tenant/reporting', { token: sup })).body.keys.some((k: any) => k.id === adminKey.body.key.id));
+      assert.equal((await api('DELETE', `/tenant/reporting/keys/${adminKey.body.key.id}`, { token: sup })).status, 404);
+      await api('DELETE', `/tenant/reporting/keys/${adminKey.body.key.id}`, { token: admin });
+
+      // Al quitarle el permiso, su clave deja de funcionar.
+      await api('PATCH', `/users/${sid}`, { token: admin, body: { permissions: ['dashboard.view'] } });
+      const denied = await odata('/Vehiculos', auth);
+      assert.equal(denied.status, 403);
+      assert.equal(denied.body.code, 'reporting_not_allowed');
+      await api('DELETE', `/tenant/reporting/keys/${created.body.key.id}`, { token: admin });
+    } finally {
+      await api('PATCH', `/users/${sid}`, { token: admin, body: { permissions: null } });
+    }
+  });
+
   it('sin la función en el plan no se crean claves ni se leen datos', async () => {
     const admin = (await login('admin@transportes-andinos.example')).accessToken;
     const created = await api('POST', '/tenant/reporting/keys', { token: admin, body: { name: 'Antes del cambio de plan' } });
@@ -2025,5 +2064,60 @@ describe('KPI de supervisores: el gerente los define, asigna metas y arma su das
     assert.ok(!after.results.some((r: any) => r.definitionId === budgetId));
     const logs = await api('GET', '/audit-logs?entityType=kpi_definition', { token: adm });
     assert.ok(logs.body.some((l: any) => l.action === 'kpi.archived' && l.entityId === budgetId));
+  });
+
+  it('gráficos de torta: bloques de reparto y alcance del supervisor', async () => {
+    assert.equal((await api('PUT', '/kpis/dashboard', { token: adm, body: { widgets: [{ id: 'p', type: 'BREAKDOWN', chart: 'PIE' }] } })).status, 422, 'sin dato que repartir');
+    const saved = await api('PUT', '/kpis/dashboard', {
+      token: adm,
+      body: { widgets: [{ id: 'p', type: 'BREAKDOWN', chart: 'PIE', dimension: 'EXPENSE_BY_CATEGORY', period: 'QUARTERLY' }, { id: 's', type: 'STATUS_DONUT' }] },
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.deepEqual(saved.body.widgets.map((w: any) => [w.type, w.chart]), [['BREAKDOWN', 'PIE'], ['STATUS_DONUT', 'DONUT']]);
+    await api('DELETE', '/kpis/dashboard', { token: adm });
+    const initial = (await api('GET', '/kpis/dashboard', { token: adm })).body;
+    assert.ok(initial.widgets.some((w: any) => w.type === 'BREAKDOWN' && w.dimension === 'EXPENSE_BY_CATEGORY'), 'el dashboard inicial trae tortas');
+
+    const fleet = await api('GET', '/kpis/breakdown?dimension=VEHICLES_BY_STATUS', { token: adm });
+    assert.equal(fleet.status, 200, JSON.stringify(fleet.body));
+    assert.equal(fleet.body.total, await prisma.vehicle.count({ where: { tenantId: SEED_IDS.tenant, archivedAt: null } }));
+    assert.ok(fleet.body.slices.length <= 6);
+    assert.equal(fleet.body.slices.reduce((n: number, s: any) => n + s.value, 0), fleet.body.total);
+
+    const mine = await api('GET', '/kpis/breakdown?dimension=VEHICLES_BY_STATUS', { token: sub });
+    const visible = (await api('GET', '/vehicles', { token: sub })).body;
+    assert.equal(mine.body.total, visible.length, 'el supervisor solo ve su alcance');
+    assert.ok(mine.body.total < fleet.body.total);
+    // El supervisor no puede pedir la zona de otro: siempre recibe la suya.
+    assert.equal((await api('GET', `/kpis/breakdown?dimension=VEHICLES_BY_STATUS&supervisorId=${northId}`, { token: sub })).body.total, mine.body.total);
+
+    const expenses = await api('GET', '/kpis/breakdown?dimension=EXPENSE_BY_CATEGORY&period=QUARTERLY', { token: adm });
+    assert.equal(expenses.body.unit, 'CURRENCY');
+    assert.ok(expenses.body.slices.every((s: any) => s.value > 0));
+    assert.equal((await api('GET', '/kpis/breakdown?dimension=NOPE', { token: adm })).status, 422);
+  });
+
+  it('resumen por correo: frecuencia por empresa y envío de prueba', async () => {
+    const tenant = (await api('GET', '/tenant', { token: adm })).body;
+    const base = { criticalEmail: true, recipients: [], documentExpiryDays: 30 };
+    try {
+      const patched = await api('PATCH', '/tenant', { token: adm, body: { notifications: { ...base, summaryFrequency: 'WEEKLY', summaryHour: 7, summaryToSupervisors: true } } });
+      assert.equal(patched.status, 200, JSON.stringify(patched.body));
+      const n = (await api('GET', '/tenant', { token: adm })).body.settings.notifications;
+      assert.deepEqual([n.summaryFrequency, n.summaryHour, n.summaryToSupervisors], ['WEEKLY', 7, true]);
+      // El antiguo "resumen diario" equivale a frecuencia diaria.
+      await api('PATCH', '/tenant', { token: adm, body: { notifications: { ...base, dailyDigest: true } } });
+      assert.equal((await api('GET', '/tenant', { token: adm })).body.settings.notifications.summaryFrequency, 'DAILY');
+      assert.equal((await api('PATCH', '/tenant', { token: adm, body: { notifications: { ...base, summaryFrequency: 'HOURLY' } } })).status, 422);
+
+      const test = await api('POST', '/tenant/summary/test', { token: adm, body: { frequency: 'MONTHLY' } });
+      assert.equal(test.status, 201, JSON.stringify(test.body));
+      assert.match(test.body.subject, /^Resumen mensual de /);
+      assert.match(test.body.text, /GASTO DEL PERÍODO/);
+      assert.match(test.body.text, /VEHÍCULOS HOY/);
+      assert.equal((await api('POST', '/tenant/summary/test', { token: sub, body: { frequency: 'DAILY' } })).status, 403);
+    } finally {
+      await api('PATCH', '/tenant', { token: adm, body: { notifications: tenant.settings.notifications } });
+    }
   });
 });

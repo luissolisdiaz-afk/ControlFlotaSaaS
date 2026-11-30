@@ -1,3 +1,4 @@
+import type { SummaryFrequency } from '../summaries/summary-rules';
 import { randomBytes } from 'node:crypto';
 import { Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -22,7 +23,7 @@ export interface TenantSettingsInput {
   volumeUnit?: 'LITERS' | 'GALLONS';
   vehicleIdentifierLabel?: string;
   subadminPermissions?: Permission[];
-  notifications?: { criticalEmail: boolean; recipients: string[]; documentExpiryDays: number; dailyDigest: boolean; whatsappCritical: boolean; whatsappNumbers: string[] };
+  notifications?: { criticalEmail: boolean; recipients: string[]; documentExpiryDays: number; dailyDigest: boolean; summaryFrequency?: SummaryFrequency; summaryHour: number; summaryToSupervisors: boolean; whatsappCritical: boolean; whatsappNumbers: string[] };
   gpsRules?: Partial<GpsRules>;
   documentRules?: { renewalWindowDays?: number; technicalByType?: Partial<DocumentRules['technicalByType']>; emissionsByType?: Partial<DocumentRules['emissionsByType']> };
   checklistRules?: Partial<ChecklistRules>;
@@ -70,7 +71,8 @@ export class TenantService implements OnModuleInit, OnApplicationShutdown {
         ...((current.settings as object) ?? {}),
         ...(erutEnabled !== undefined ? { erutEnabled } : {}),
         ...(subadminPermissions ? { subadminPermissions: [...new Set(subadminPermissions)] } : {}),
-        ...(notifications ? { notifications } : {}),
+        // Sin frecuencia explícita se respeta el antiguo "resumen diario".
+        ...(notifications ? { notifications: { ...notifications, summaryFrequency: notifications.summaryFrequency ?? (notifications.dailyDigest ? 'DAILY' : 'OFF'), dailyDigest: (notifications.summaryFrequency ?? (notifications.dailyDigest ? 'DAILY' : 'OFF')) === 'DAILY' } } : {}),
         ...(gpsRules ? { gpsRules: { ...gpsRulesOf(current.settings), ...gpsRules } } : {}),
         ...(checklistRules ? { checklistRules: checklistRulesOf({ checklistRules: { ...checklistRulesOf(current.settings), ...checklistRules } }) } : {}),
         ...(documentRules ? { documentRules: (() => {

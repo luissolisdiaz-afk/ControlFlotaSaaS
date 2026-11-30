@@ -6,6 +6,9 @@
 import type { AuditAction } from '@audit/audit-actions';
 import {
   addDays,
+  BREAKDOWN_INFO,
+  topSlices,
+  type BreakdownSlice,
   complianceScore,
   computeKpi,
   DEFAULT_WORK_DAYS,
@@ -491,6 +494,85 @@ export class MockKpis {
     };
   };
 
+  // --- Reparto (tortas) ----------------------------------------------------------------------
+
+  breakdown: ApiClient['getKpiBreakdown'] = async (filter) => {
+    const s = await this.session();
+    const { db, user, today, tenant } = s;
+    const target = user.role === 'SUBADMIN' ? user.id : filter.supervisorId;
+    if (target && user.role !== 'SUBADMIN') this.assertSupervisor(db, user.tenantId!, target);
+    const scope: Scope = target
+      ? this.scopeOf(db, { id: '', tenantId: user.tenantId!, definitionId: '', supervisorId: target, groupId: null, target: 0, createdAt: '' })
+      : { supervisorId: user.id, vehicleIds: null, groupIds: null, driverIds: null, groupId: null };
+    const period = periodContaining(filter.period ?? 'MONTHLY', filter.date ?? today);
+    const info = BREAKDOWN_INFO[filter.dimension];
+    const dayOf = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tenant.timezone }).format(new Date(iso));
+    const inPeriod = (iso: string | null | undefined) => !!iso && dayOf(iso) >= period.from && dayOf(iso) <= period.to;
+    const tenantVehicles = new Set(db.vehicles.filter((v) => v.tenantId === user.tenantId).map((v) => v.id));
+    const mine = (vehicleId: string | null | undefined) => !!vehicleId && tenantVehicles.has(vehicleId) && (!scope.vehicleIds || scope.vehicleIds.includes(vehicleId));
+    const tally = (keys: (string | null | undefined)[], weights?: number[]) => {
+      const map = new Map<string, number>();
+      keys.forEach((k, i) => map.set(k ?? 'NONE', (map.get(k ?? 'NONE') ?? 0) + (weights ? weights[i]! : 1)));
+      return map;
+    };
+    const expenses = (db.expenses ?? []).filter(
+      (e) =>
+        e.tenantId === user.tenantId && e.reviewStatus === 'CONFIRMED' && e.currency === s.currency && !!e.issueDate && e.issueDate >= period.from && e.issueDate <= period.to &&
+        (!scope.vehicleIds || (e.vehicleId ? scope.vehicleIds.includes(e.vehicleId) : e.groupId ? !!scope.groupIds?.includes(e.groupId) : e.uploadedById === scope.supervisorId)),
+    );
+    const sign = (e: (typeof expenses)[number]) => (e.documentType === 'NOTA_CREDITO' ? -1 : 1) * (e.totalAmount ?? 0);
+    let map: Map<string, number>;
+    const names = new Map<string, string>();
+    switch (filter.dimension) {
+      case 'EXPENSE_BY_CATEGORY':
+        map = tally(expenses.map((e) => e.category), expenses.map(sign));
+        break;
+      case 'EXPENSE_BY_GROUP':
+        map = tally(expenses.map((e) => e.groupId ?? null), expenses.map(sign));
+        for (const g of db.vehicleGroups ?? []) names.set(g.id, g.name);
+        break;
+      case 'EXPENSE_BY_VEHICLE':
+        map = tally(expenses.map((e) => e.vehicleId), expenses.map(sign));
+        for (const v of db.vehicles) names.set(v.id, v.unitLabel ? `${v.unitLabel} · ${v.identifier}` : v.identifier);
+        break;
+      case 'ALERTS_BY_SEVERITY':
+      case 'ALERTS_BY_SOURCE': {
+        const rows = db.alerts.filter((a) => mine(a.vehicleId) && inPeriod(a.createdAt));
+        map = tally(rows.map((a) => (filter.dimension === 'ALERTS_BY_SEVERITY' ? a.severity : a.source)));
+        break;
+      }
+      case 'CHECKLISTS_BY_RESULT':
+        map = tally(db.submissions.filter((x) => mine(x.vehicleId) && inPeriod(x.end.timestampUtc)).map((x) => x.status));
+        break;
+      case 'VEHICLES_BY_STATUS':
+        map = tally(db.vehicles.filter((v) => mine(v.id) && !v.archivedAt).map((v) => v.status));
+        break;
+      case 'FINES_BY_SEVERITY':
+        map = tally((db.trafficFines ?? []).filter((x) => mine(x.vehicleId) && x.status !== 'ANNULLED' && inPeriod(x.occurredAt)).map((x) => x.severity));
+        break;
+      case 'DRIVING_EVENTS_BY_TYPE':
+        map = tally((db.drivingEvents ?? []).filter((x) => mine(x.vehicleId) && !x.dismissedAt && inPeriod(x.startedAt)).map((x) => x.type));
+        break;
+    }
+    const all: BreakdownSlice[] = period.from > today && !info.snapshot ? [] : [...map].map(([key, value]) => ({ key, label: names.get(key) ?? null, value: Math.round(value * 100) / 100 }));
+    return {
+      dimension: filter.dimension,
+      unit: info.unit,
+      currency: s.currency,
+      snapshot: info.snapshot,
+      period: { ...period, current: period.from <= today && today <= period.to },
+      total: Math.round(all.reduce((n, x) => n + Math.max(0, x.value), 0) * 100) / 100,
+      slices: topSlices(all),
+    };
+  };
+
+  /** Modo demo: no hay correo, devuelve el asunto de lo que se habría enviado. */
+  summaryTest: ApiClient['sendSummaryTest'] = async (frequency) => {
+    const { user } = await this.session('ADMIN');
+    const subject = { DAILY: 'Resumen diario', WEEKLY: 'Resumen semanal', MONTHLY: 'Resumen mensual' }[frequency];
+    return { sentTo: user.email, subject, text: '' };
+  };
+
   // --- Dashboard -----------------------------------------------------------------------------
 
   private layoutOf(row: MockDashboard | KpiWidget[] | undefined, role: 'ADMIN' | 'SUBADMIN') {
@@ -512,6 +594,7 @@ export class MockKpis {
       if (ids.has(w.id)) throw new ApiError('duplicate_widget_id', 422);
       ids.add(w.id);
       if ((w.type === 'BAR' || w.type === 'TREND') && !w.definitionIds.length) throw new ApiError('widget_needs_kpi', 422);
+      if (w.type === 'BREAKDOWN' && !w.dimension) throw new ApiError('widget_needs_dimension', 422);
       if (forSupervisor && w.type === 'SUPERVISOR_TABLE') throw new ApiError('widget_not_for_supervisor', 422);
     }
     return clone(forSupervisor ? widgets.map((w) => ({ ...w, supervisorIds: [] })) : widgets);

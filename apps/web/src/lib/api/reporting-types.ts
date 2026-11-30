@@ -39,6 +39,8 @@ export interface ReportingOverview {
   feature: string;
   odataUrl: string;
   maxActiveKeys: number;
+  /** Claves de supervisor: solo leen los datos de su alcance. */
+  scoped?: boolean;
   datasets: ReportingDataset[];
   keys: ApiKey[];
 }

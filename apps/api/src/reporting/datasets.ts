@@ -33,6 +33,14 @@ export interface DatasetDef {
   from: string;
   /** Filtro fijo adicional (además de `t.tenant_id = :tenant`). */
   where?: string;
+  /**
+   * Cómo se acota el conjunto para la clave de un supervisor (solo ve su alcance):
+   * - VEHICLE: la fila es un vehículo (t.id). VEHICLE_ID: la fila tiene t.vehicle_id.
+   * - GROUP: grupos que maneja o donde están sus vehículos. PERSON: sus conductores y él mismo.
+   * - EXPENSE: facturas de sus vehículos, de sus grupos o subidas por él.
+   * Un conjunto sin regla NO se entrega a claves de supervisor (por seguridad).
+   */
+  scope?: 'VEHICLE' | 'VEHICLE_ID' | 'GROUP' | 'PERSON' | 'EXPENSE';
   /** Columna de fecha recomendada para la actualización incremental de Power BI. */
   incrementalColumn: string;
   columns: ColumnDef[];
@@ -83,6 +91,7 @@ const GROUP_KIND = { CLIENT: 'Cliente final', ZONE: 'Zona', OTHER: 'Otro' };
 export const DATASETS: readonly DatasetDef[] = [
   {
     name: 'Vehiculos',
+    scope: 'VEHICLE',
     entityType: 'Vehiculo',
     title: 'Vehículos',
     description: 'Flota con patente, tipo, estado, grupo (cliente final), kilometraje y última posición GPS.',
@@ -118,6 +127,7 @@ export const DATASETS: readonly DatasetDef[] = [
   },
   {
     name: 'Grupos',
+    scope: 'GROUP',
     entityType: 'Grupo',
     title: 'Grupos / clientes finales',
     description: 'Clientes finales (B2B) o zonas a los que la flota asigna vehículos. Sirve para ver el gasto por cliente.',
@@ -136,6 +146,7 @@ export const DATASETS: readonly DatasetDef[] = [
   },
   {
     name: 'Personas',
+    scope: 'PERSON',
     entityType: 'Persona',
     title: 'Conductores y usuarios',
     description: 'Conductores, supervisores y administradores. El RUT permite cruzar con remuneraciones.',
@@ -161,6 +172,7 @@ export const DATASETS: readonly DatasetDef[] = [
   },
   {
     name: 'Asignaciones',
+    scope: 'VEHICLE_ID',
     entityType: 'Asignacion',
     title: 'Asignaciones vehículo-conductor',
     description: 'Qué conductor tuvo cada vehículo y desde/hasta cuándo.',
@@ -180,6 +192,7 @@ export const DATASETS: readonly DatasetDef[] = [
   },
   {
     name: 'Checklists',
+    scope: 'VEHICLE_ID',
     entityType: 'Checklist',
     title: 'Checklists',
     description: 'Un registro por checklist enviado: resultado, kilometraje, combustible y ubicación.',
@@ -219,6 +232,7 @@ export const DATASETS: readonly DatasetDef[] = [
   },
   {
     name: 'Rutas',
+    scope: 'VEHICLE_ID',
     entityType: 'Ruta',
     title: 'Rutas',
     description: 'Viajes entre el checklist de inicio y el de término: duración y kilómetros recorridos.',
@@ -247,6 +261,7 @@ export const DATASETS: readonly DatasetDef[] = [
   },
   {
     name: 'Alertas',
+    scope: 'VEHICLE_ID',
     entityType: 'Alerta',
     title: 'Alertas y mantenciones',
     description: 'Fallas de checklist, incidencias, vencimientos y alertas GPS, con tiempos de resolución.',
@@ -277,6 +292,7 @@ export const DATASETS: readonly DatasetDef[] = [
   },
   {
     name: 'Gastos',
+    scope: 'EXPENSE',
     entityType: 'Gasto',
     title: 'Gastos (facturas)',
     description: 'Facturas de gastos con neto, exento, IVA y total. Las notas de crédito restan en las columnas "ConSigno".',
@@ -320,6 +336,7 @@ export const DATASETS: readonly DatasetDef[] = [
   },
   {
     name: 'DocumentosVehiculo',
+    scope: 'VEHICLE_ID',
     entityType: 'DocumentoVehiculo',
     title: 'Documentos de vehículos',
     description: 'Permiso de circulación, SOAP, revisión técnica y otros con su vencimiento.',
@@ -340,6 +357,7 @@ export const DATASETS: readonly DatasetDef[] = [
   },
   {
     name: 'LecturasGps',
+    scope: 'VEHICLE_ID',
     entityType: 'LecturaGps',
     title: 'Lecturas GPS',
     description: 'Posiciones recibidas de las plataformas GPS. Tabla grande: filtra por fecha.',

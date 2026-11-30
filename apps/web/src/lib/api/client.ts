@@ -31,7 +31,7 @@ import type {
   ScoringPeriodFilter,
   TrafficFine,
 } from './scoring-types';
-import type { KpiAssignmentInput, KpiCatalog, KpiDashboardLayout, KpiDefinition, KpiDefinitionInput, KpiHistory, KpiResults, KpiSupervisorDashboard, KpiWidget } from './kpi-types';
+import type { BreakdownDimension, KpiAssignmentInput, KpiBreakdown, KpiPeriod, KpiCatalog, KpiDashboardLayout, KpiDefinition, KpiDefinitionInput, KpiHistory, KpiResults, KpiSupervisorDashboard, KpiWidget } from './kpi-types';
 import type {
   AlertSeverity,
   AlertStatus,
@@ -518,6 +518,10 @@ export interface ApiClient {
   unassignKpi(id: UUID): Promise<void>;
   /** GET /kpis/results?date=&supervisorId= — cumplimiento del período que contiene la fecha */
   getKpiResults(filter?: { date?: string; supervisorId?: UUID }): Promise<KpiResults>;
+  /** GET /kpis/breakdown?dimension=&period=&date=&supervisorId= — reparto para tortas (supervisor: su alcance) */
+  getKpiBreakdown(filter: { dimension: BreakdownDimension; period?: KpiPeriod; date?: string; supervisorId?: UUID }): Promise<KpiBreakdown>;
+  /** POST /tenant/summary/test — el Admin se envía un resumen de prueba */
+  sendSummaryTest(frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY'): Promise<{ sentTo: string; subject: string; text: string }>;
   /** GET /kpis/assignments/:id/history?periods=&date= */
   getKpiHistory(assignmentId: UUID, filter?: { periods?: number; date?: string }): Promise<KpiHistory>;
   /** GET /kpis/dashboard — el dashboard que armó la persona (o el inicial) */

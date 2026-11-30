@@ -8,6 +8,9 @@ type Widen<T> = T extends string ? string : { [K in keyof T]: Widen<T[K]> };
 export const reportingEs = {
   reporting: {
     tab: 'Power BI',
+    nav: 'Power BI / Excel',
+    supervisorIntro: 'Conecta Power BI o Excel con los datos de tu alcance. Lo autorizó tu gerente de flota: tus claves solo leen tus vehículos, conductores, gastos y alertas.',
+    scopedNote: 'Estas claves solo leen los datos de tu alcance (tus vehículos, conductores y gastos).',
     title: 'Conectar con Power BI o Excel',
     intro:
       'Lleva los datos de tu flota a Power BI, Excel u otra herramienta de BI para cruzarlos con contabilidad, remuneraciones o lo que necesites. La conexión es de solo lectura y solo incluye datos de tu empresa.',
@@ -77,6 +80,9 @@ export type ReportingMessages = Widen<typeof reportingEs>;
 export const reportingEn: ReportingMessages = {
   reporting: {
     tab: 'Power BI',
+    nav: 'Power BI / Excel',
+    supervisorIntro: 'Connect Power BI or Excel to the data in your scope. Your fleet manager allowed it: your keys only read your vehicles, drivers, spend and alerts.',
+    scopedNote: 'These keys only read the data in your scope (your vehicles, drivers and spend).',
     title: 'Connect Power BI or Excel',
     intro:
       'Bring your fleet data into Power BI, Excel or any BI tool to combine it with accounting, payroll or anything else. The connection is read-only and only includes your company’s data.',
@@ -144,6 +150,9 @@ export const reportingEn: ReportingMessages = {
 export const reportingPt: ReportingMessages = {
   reporting: {
     tab: 'Power BI',
+    nav: 'Power BI / Excel',
+    supervisorIntro: 'Conecte o Power BI ou o Excel aos dados do seu escopo. Seu gerente de frota autorizou: suas chaves só leem seus veículos, motoristas, gastos e alertas.',
+    scopedNote: 'Estas chaves só leem os dados do seu escopo (seus veículos, motoristas e gastos).',
     title: 'Conectar com Power BI ou Excel',
     intro:
       'Leve os dados da sua frota para o Power BI, Excel ou outra ferramenta de BI para cruzá-los com contabilidade, folha de pagamento ou o que precisar. A conexão é somente leitura e inclui apenas dados da sua empresa.',

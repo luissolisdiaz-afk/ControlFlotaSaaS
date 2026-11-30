@@ -1,3 +1,4 @@
+import { complianceScore } from '@kpis/kpi-rules';
 import { Award } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,9 +8,10 @@ import { Dialog } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/misc';
 import { Table, Td, Th, Tr } from '@/components/ui/table';
 import { useResource } from '@/hooks/use-resource';
-import { api, type KpiResult, type KpiResults, type KpiStatus, type KpiWidget } from '@/lib/api';
+import { api, type BreakdownDimension, type BreakdownSlice, type KpiResult, type KpiResults, type KpiStatus, type KpiWidget } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { KpiStatusBadge, STATUS_BAR, useKpiFormat } from './kpi-format';
+import { colorFor, PieChart } from './pie-chart';
 
 interface WidgetProps {
   widget: KpiWidget;
@@ -279,12 +281,87 @@ export function KpiTrendWidget({ widget, data, manager }: WidgetProps) {
   );
 }
 
+/** Torta / dona con cuántos KPI cumplen, están en riesgo o no cumplen; al centro, el % de cumplimiento. */
+export function KpiStatusDonutWidget({ widget, data }: WidgetProps) {
+  const { t } = useTranslation();
+  const results = pick(data, widget);
+  if (!results.length) return <p className="text-ink-muted">{t('kpis.widget.noResults')}</p>;
+  const statuses = ['MET', 'AT_RISK', 'MISSED', 'NO_DATA'] as const;
+  const rows = statuses
+    .map((s) => ({ key: s, label: t(`kpis.status.${s}`), value: results.filter((r) => r.status === s).length, color: colorFor(s, 0, true) }))
+    .filter((d) => d.value > 0);
+  const score = complianceScore(results.map((r) => r.status));
+  return (
+    <PieChart
+      data={rows}
+      kind={widget.chart ?? 'DONUT'}
+      format={(n) => String(n)}
+      centerValue={score === null ? '—' : `${score} %`}
+      centerLabel={t('kpis.score')}
+      label={widget.title ?? t('kpis.widget.STATUS_DONUT')}
+    />
+  );
+}
+
+/** Texto de una porción: código traducido, nombre de grupo/móvil, "Otros" o "Sin grupo". */
+function sliceText(t: (k: string) => string, dimension: BreakdownDimension, s: BreakdownSlice): string {
+  if (s.key === 'OTHER') return t('kpis.breakdown.other');
+  if (s.key === 'NONE') return t(dimension === 'EXPENSE_BY_GROUP' ? 'kpis.breakdown.noGroup' : 'kpis.breakdown.general');
+  if (s.label) return s.label;
+  const prefix: Partial<Record<BreakdownDimension, string>> = {
+    EXPENSE_BY_CATEGORY: 'expenses.category_',
+    ALERTS_BY_SEVERITY: 'enums.alertSeverity',
+    ALERTS_BY_SOURCE: 'enums.alertSource',
+    CHECKLISTS_BY_RESULT: 'enums.submissionStatus',
+    VEHICLES_BY_STATUS: 'enums.vehicleStatus',
+    FINES_BY_SEVERITY: 'scoring.fine.severities',
+    DRIVING_EVENTS_BY_TYPE: 'scoring.event.type',
+  };
+  return prefix[dimension] ? t(`${prefix[dimension]}.${s.key}`) : s.key;
+}
+
+/** Dimensiones cuyos colores tienen significado (gravedad, estado): se pintan igual que en el resto de la app. */
+const SEMANTIC_DIMENSIONS: readonly BreakdownDimension[] = ['ALERTS_BY_SEVERITY', 'CHECKLISTS_BY_RESULT', 'VEHICLES_BY_STATUS', 'FINES_BY_SEVERITY'];
+
+/** Reparto de un dato de la flota (gasto por categoría o cliente, alertas por gravedad…) en torta, dona o barras. */
+export function KpiBreakdownWidget({ widget, data, manager }: WidgetProps) {
+  const { t } = useTranslation();
+  const dimension = widget.dimension ?? null;
+  const supervisorId = manager ? widget.supervisorIds[0] : undefined;
+  const res = useResource(
+    () => (dimension ? api.getKpiBreakdown({ dimension, period: widget.period ?? 'MONTHLY', supervisorId }) : Promise.resolve(null)),
+    [dimension, widget.period, supervisorId],
+  );
+  const f = useKpiFormat(res.data?.currency ?? 'CLP');
+  if (!dimension) return <p className="text-ink-muted">{t('kpis.widget.noDimension')}</p>;
+  if (!res.data) return res.loading ? <Spinner /> : res.error ? <Callout tone="danger">{t('kpis.breakdown.error')}</Callout> : null;
+  const b = res.data;
+  const semantic = SEMANTIC_DIMENSIONS.includes(dimension);
+  const rows = b.slices.map((s, i) => ({ key: s.key, label: sliceText(t, dimension, s), value: s.value, color: colorFor(s.key, i, semantic) }));
+  const fmt = (n: number) => (b.unit === 'CURRENCY' ? f.value(n, 'CURRENCY') : f.number(n, 0));
+  return (
+    <div className="grid gap-3">
+      <p className="text-xs text-ink-muted">
+        {b.snapshot ? t('kpis.breakdown.today') : f.period(b.period)}
+        {supervisorId ? ` · ${t('kpis.breakdown.zoneOf', { name: data.supervisors.find((x) => x.supervisorId === supervisorId)?.name ?? '' })}` : ''}
+      </p>
+      {rows.length ? (
+        <PieChart data={rows} kind={widget.chart ?? 'DONUT'} format={fmt} centerLabel={t('kpis.breakdown.total')} label={widget.title ?? t(`kpis.dimension.${dimension}`)} />
+      ) : (
+        <p className="text-ink-muted">{t('kpis.breakdown.empty')}</p>
+      )}
+    </div>
+  );
+}
+
 const RENDERERS = {
   SUMMARY: KpiSummaryWidget,
+  STATUS_DONUT: KpiStatusDonutWidget,
   SCORECARDS: KpiScorecardsWidget,
   SUPERVISOR_TABLE: KpiSupervisorTableWidget,
   BAR: KpiBarWidget,
   TREND: KpiTrendWidget,
+  BREAKDOWN: KpiBreakdownWidget,
 } as const;
 
 export function KpiWidgetCard(props: WidgetProps) {
@@ -293,7 +370,7 @@ export function KpiWidgetCard(props: WidgetProps) {
   return (
     <Card className={cn(props.widget.width === 'FULL' && 'lg:col-span-2')}>
       <CardHeader>
-        <CardTitle>{props.widget.title ?? t(`kpis.widget.${props.widget.type}`)}</CardTitle>
+        <CardTitle>{props.widget.title ?? (props.widget.type === 'BREAKDOWN' && props.widget.dimension ? t(`kpis.dimension.${props.widget.dimension}`) : t(`kpis.widget.${props.widget.type}`))}</CardTitle>
       </CardHeader>
       <CardBody className="overflow-x-auto">
         <Render {...props} />
