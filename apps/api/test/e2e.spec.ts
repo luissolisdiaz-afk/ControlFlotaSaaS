@@ -493,6 +493,21 @@ describe('motor de checklists', () => {
     const kpis = await api('GET', '/dashboard/company', { token: admin });
     assert.ok(kpis.body.criticalAlertsOpen >= 1);
     assert.ok(kpis.body.fleetBlocked >= 1);
+    // Checklist diario: un aviso por vehículo y nunca por un vehículo bloqueado.
+    assert.ok(kpis.body.checklistDay);
+    assert.equal(kpis.body.pendingChecklistsToday, kpis.body.pendingToday.length);
+    assert.equal(new Set(kpis.body.pendingToday.map((p: { vehicleId: string }) => p.vehicleId)).size, kpis.body.pendingToday.length);
+    assert.ok(!kpis.body.pendingToday.some((p: { vehicleId: string }) => p.vehicleId === SEED_IDS.vehicles.hilux));
+    // Solo con actividad: sin rutas ni GPS hoy, los vehículos detenidos no se piden.
+    const onlyActivity = await api('PATCH', '/tenant', { token: admin, body: { checklistRules: { requireWhen: 'ACTIVITY_ONLY', holidays: ['2026-12-25'] } } });
+    assert.equal(onlyActivity.status, 200, JSON.stringify(onlyActivity.body));
+    assert.deepEqual(onlyActivity.body.settings.checklistRules, { requireWhen: 'ACTIVITY_ONLY', operatingDays: [1, 2, 3, 4, 5, 6], holidays: ['2026-12-25'] });
+    const quiet = await api('GET', '/dashboard/company', { token: admin });
+    assert.equal(quiet.body.checklistDay.operating, false);
+    assert.ok(quiet.body.pendingToday.every((p: { reason: string }) => p.reason === 'ACTIVITY'));
+    const bad = await api('PATCH', '/tenant', { token: admin, body: { checklistRules: { operatingDays: [8] } } });
+    assert.equal(bad.status, 422);
+    await api('PATCH', '/tenant', { token: admin, body: { checklistRules: { requireWhen: 'OPERATING_DAYS', holidays: [] } } });
 
     const resolved = await api('PATCH', `/alerts/${res.body.alert.id}`, { token: admin, body: { status: 'RESOLVED', resolutionNotes: 'Pastillas cambiadas' } });
     assert.equal(resolved.status, 200);

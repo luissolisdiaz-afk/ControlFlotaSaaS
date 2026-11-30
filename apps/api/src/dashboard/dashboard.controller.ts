@@ -1,8 +1,18 @@
 import { Controller, Get, Injectable, Module } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import {
+  boxDiagonalM,
+  checklistDay,
+  checklistRulesOf,
+  localDateIn,
+  movedToday,
+  pendingChecklists,
+  type VehicleActivity,
+} from '../checklists/daily-requirement';
 import { RequirePermission, Roles, TenantUser } from '../common/decorators';
 import { startOfLocalDay } from '../common/geo';
 import { driverFilter, vehicleFilter, type TenantPrincipal } from '../common/principal';
-import { DEFAULT_NOTIFICATIONS, serializeTrip, serializeVehicle } from '../common/serialize';
+import { DEFAULT_NOTIFICATIONS, gpsRulesOf, serializeTrip, serializeVehicle } from '../common/serialize';
 import { RenewalsModule } from '../documents/renewals.controller';
 import { RenewalsService } from '../documents/renewals.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -63,18 +73,20 @@ export class DashboardService {
       this.renewals.pendingCount(user),
     ]);
 
-    const statusOf = new Map(vehicles.map((v) => [v.id, v]));
+    const visible = new Set(vehicles.map((v) => v.id));
     const checked = new Set(preTripsToday.map((s) => s.vehicleId));
-    // Pendientes: vehículo operativo, con conductor asignado y sin checklist pre-operacional hoy.
-    const pendingToday = assignments
-      .filter((a) => !checked.has(a.vehicleId) && statusOf.get(a.vehicleId)?.status === 'OPERATIONAL')
-      .map((a) => ({
-        vehicleId: a.vehicleId,
-        identifier: statusOf.get(a.vehicleId)!.identifier,
-        driverId: a.driverId,
-        driverName: `${a.driver.firstName} ${a.driver.lastName}`,
-        shiftLabel: a.shiftLabel,
-      }));
+    const day = checklistDay(checklistRulesOf(tenant.settings), localDateIn(tenant.timezone, now));
+    // Actividad de hoy, solo de los vehículos asignados que aún no tienen checklist.
+    const candidates = [...new Set(assignments.map((a) => a.vehicleId))].filter((id) => !checked.has(id) && visible.has(id));
+    const activity = new Map<string, VehicleActivity>();
+    for (const [vehicleId, moved] of await this.gpsMovement(user.tenantId, candidates, todayStart, tenant.settings)) if (moved) activity.set(vehicleId, 'GPS');
+    for (const t of tripsToday) if (candidates.includes(t.vehicleId)) activity.set(t.vehicleId, 'TRIP');
+    const pendingToday = pendingChecklists(day, {
+      vehicles,
+      assignments: assignments.map((a) => ({ vehicleId: a.vehicleId, driverId: a.driverId, driverName: `${a.driver.firstName} ${a.driver.lastName}`, shiftLabel: a.shiftLabel })),
+      checked,
+      activity,
+    });
 
     return {
       fleetTotal: vehicles.length,
@@ -82,8 +94,10 @@ export class DashboardService {
       fleetInRoute: vehicles.filter((v) => v.status === 'IN_ROUTE').length,
       fleetBlocked: vehicles.filter((v) => ['MAINTENANCE_REQUIRED', 'IN_MAINTENANCE', 'OUT_OF_SERVICE'].includes(v.status)).length,
       checklistsToday: preTripsToday.length,
-      pendingChecklistsToday: new Set(pendingToday.map((p) => p.vehicleId)).size,
+      pendingChecklistsToday: pendingToday.length,
       pendingToday,
+      /** Si hoy es día de operación según el calendario de la empresa (settings.checklistRules). */
+      checklistDay: day,
       criticalAlertsOpen,
       /** Renovaciones de documentos que subieron los conductores y esperan revisión. */
       pendingRenewals,
@@ -91,6 +105,31 @@ export class DashboardService {
       expiringLicenses: licenses.map((u) => ({ driverId: u.id, name: `${u.firstName} ${u.lastName}`, expiresAt: u.driverLicenseExpiresAt!.toISOString().slice(0, 10) })),
       tripStartsToday: tripsToday.map((t) => ({ ...serializeTrip(t), vehicleIdentifier: t.vehicle.identifier, driverName: `${t.driver.firstName} ${t.driver.lastName}` })),
     };
+  }
+
+  /**
+   * ¿Qué vehículos se movieron hoy según el GPS? Resume en SQL las lecturas del día (una fila por
+   * vehículo) y aplica los umbrales de movimiento de la empresa (settings.gpsRules).
+   */
+  private async gpsMovement(tenantId: string, vehicleIds: string[], since: Date, settings: unknown): Promise<Map<string, boolean>> {
+    if (!vehicleIds.length) return new Map();
+    const rules = gpsRulesOf(settings);
+    const rows = await this.prisma.$queryRaw<
+      { vehicle_id: string; odo: number | null; fast: bigint; min_lat: number; max_lat: number; min_lon: number; max_lon: number }[]
+    >`
+      SELECT vehicle_id::text AS vehicle_id,
+             max(odometer_km) - min(odometer_km) AS odo,
+             count(*) FILTER (WHERE speed_kph > ${rules.movementSpeedKph}) AS fast,
+             min(latitude) AS min_lat, max(latitude) AS max_lat, min(longitude) AS min_lon, max(longitude) AS max_lon
+      FROM telemetry_readings
+      WHERE tenant_id = ${tenantId}::uuid AND recorded_at >= ${since} AND vehicle_id IN (${Prisma.join(vehicleIds.map((id) => Prisma.sql`${id}::uuid`))})
+      GROUP BY vehicle_id`;
+    return new Map(
+      rows.map((r) => [
+        r.vehicle_id,
+        movedToday({ odometerDeltaKm: r.odo, fastReadings: Number(r.fast), spreadM: boxDiagonalM(r.min_lat, r.max_lat, r.min_lon, r.max_lon) }, rules),
+      ]),
+    );
   }
 
   /** Pantalla de inicio del conductor: sus vehículos con la plantilla publicada y su ruta activa. */

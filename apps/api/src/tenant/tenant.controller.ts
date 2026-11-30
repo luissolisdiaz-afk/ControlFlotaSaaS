@@ -4,6 +4,7 @@ import { WHATSAPP_NUMBER } from '../messaging/whatsapp.service';
 import { Roles, TenantUser } from '../common/decorators';
 import { SUBADMIN_PERMISSIONS, type TenantPrincipal } from '../common/principal';
 import { optionalText, parse, timeZone } from '../common/zod';
+import { CHECKLIST_REQUIRE_MODES, MAX_HOLIDAYS } from '../checklists/daily-requirement';
 import { INSPECTION_REGIMES, VEHICLE_TYPES } from '../documents/prt-rules';
 import { BillingService } from '../platform/billing.service';
 import { TenantService } from './tenant.service';
@@ -53,6 +54,18 @@ const settingsSchema = z
         renewalWindowDays: z.number().int().min(1).max(120),
         technicalByType: z.partialRecord(z.enum(VEHICLE_TYPES), z.enum(INSPECTION_REGIMES)),
         emissionsByType: z.partialRecord(z.enum(VEHICLE_TYPES), z.enum([...INSPECTION_REGIMES, 'SAME_AS_TECHNICAL'])),
+      })
+      .partial()
+      .strict(),
+    /**
+     * Cuándo se pide el checklist diario: modo, días de operación (ISO, 1 = lunes) y feriados.
+     * Si un vehículo se mueve sin checklist se avisa siempre, sea o no día de operación.
+     */
+    checklistRules: z
+      .object({
+        requireWhen: z.enum(CHECKLIST_REQUIRE_MODES),
+        operatingDays: z.array(z.number().int().min(1).max(7)).max(7),
+        holidays: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(MAX_HOLIDAYS),
       })
       .partial()
       .strict(),

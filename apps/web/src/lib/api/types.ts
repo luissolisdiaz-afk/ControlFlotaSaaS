@@ -6,6 +6,7 @@
  * (aceptaciones legales, consentimiento de cookies, cancelación y preferencias de correo)
  * siguen el contrato acordado con la migración `legal_compliance`.
  */
+import type { ChecklistDay, ChecklistRules, PendingChecklist } from '@contract/daily-requirement';
 import type { DocumentRules, InspectionRegime } from '@documents/prt-rules';
 import type { DocumentRenewal } from './renewal-types';
 import type { ChecklistTemplateSchema, AnswerMap } from '@/lib/checklist/types';
@@ -139,6 +140,8 @@ export interface TenantSettings {
   gpsRules?: GpsRules;
   /** Revisión técnica y de gases: ventana de renovación y periodicidad por tipo de vehículo. */
   documentRules?: DocumentRules;
+  /** Cuándo se pide el checklist diario (días de operación, feriados, solo con actividad). */
+  checklistRules?: ChecklistRules;
 }
 
 /** Umbrales de las alertas de telemetría. 0 desactiva cada alerta. */
@@ -635,8 +638,10 @@ export interface CompanyKpis {
   expiringDocuments: { vehicleId: UUID; identifier: string; type: VehicleDocumentType; expiresAt: ISODate }[];
   expiringLicenses: { driverId: UUID; name: string; expiresAt: ISODate }[];
   tripStartsToday: (Trip & { vehicleIdentifier: string; driverName: string })[];
-  /** Vehículos asignados que aún no tienen checklist de salida hoy. */
-  pendingToday: { vehicleId: UUID; identifier: string; driverId: UUID; driverName: string; shiftLabel: string | null }[];
+  /** Un elemento por vehículo que debe hacer hoy el checklist de salida y no lo ha hecho. */
+  pendingToday: PendingChecklist[];
+  /** Si hoy es día de operación según el calendario de la empresa. */
+  checklistDay?: ChecklistDay;
 }
 
 export interface WorkerHome {

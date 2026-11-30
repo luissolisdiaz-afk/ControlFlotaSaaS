@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { PlugZap } from 'lucide-react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { buttonVariants } from '@/components/ui/button';
 import { useTranslation } from 'react-i18next';
 import { useAuth, useSession } from '@/auth/auth-context';
@@ -21,6 +21,7 @@ import { api, DEFAULT_GPS_RULES, SUBADMIN_PERMISSIONS, type GpsRules, type Notif
 
 import { formatDate } from '@/lib/format';
 import { ReportingSettings } from './reporting-settings';
+import { ChecklistDaySettings } from '@/components/checklist/checklist-day-settings';
 
 const DEFAULT_NOTIFICATIONS: NotificationSettings = { criticalEmail: true, recipients: [], documentExpiryDays: 30, dailyDigest: false };
 
@@ -49,6 +50,8 @@ export function SettingsPage() {
   const [tenant, setLocalTenant] = useState<Tenant>(session.tenant!);
   const [form, setForm] = useState<TenantSettingsInput>({});
   const [busy, setBusy] = useState(false);
+  const [searchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab') ?? 'general';
   const [recipients, setRecipients] = useState('');
   const [waNumbers, setWaNumbers] = useState('');
   const waList = waNumbers.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
@@ -139,12 +142,13 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title={t('settings.title')} subtitle={t('settings.subtitle')} />
-      <Tabs defaultValue="general">
+      <Tabs defaultValue={initialTab}>
         <TabsList aria-label={t('settings.title')}>
           <TabsTrigger value="general">{t('settings.general')}</TabsTrigger>
           <TabsTrigger value="regional">{t('settings.regional')}</TabsTrigger>
           <TabsTrigger value="permissions">{t('settings.permissions')}</TabsTrigger>
           <TabsTrigger value="notifications">{t('notifications.tab')}</TabsTrigger>
+          <TabsTrigger value="checklist">{t('checklistRules.tab')}</TabsTrigger>
           <TabsTrigger value="gps">{t('gpsRules.tab')}</TabsTrigger>
           <TabsTrigger value="documents">{t('documents.settings.tab')}</TabsTrigger>
           <TabsTrigger value="integrations">{t('nav.integrations')}</TabsTrigger>
@@ -285,6 +289,10 @@ export function SettingsPage() {
             </fieldset>
             {saveBar}
           </form>
+        </TabsContent>
+
+        <TabsContent value="checklist">
+          <ChecklistDaySettings tenant={tenant} onSaved={apply} />
         </TabsContent>
 
         <TabsContent value="gps">

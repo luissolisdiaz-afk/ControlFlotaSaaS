@@ -1,4 +1,5 @@
 import type { AuditAction } from '@audit/audit-actions';
+import { checklistDay, checklistRulesOf, MAX_HOLIDAYS, pendingChecklists, type VehicleActivity } from '@contract/daily-requirement';
 import { iterateQuestions, templateSchema } from '@/lib/checklist/types';
 import { evaluateSubmission, validateAnswers } from '@/lib/checklist/rules';
 import { kv } from '@/lib/storage';
@@ -589,7 +590,7 @@ export class MockApiClient implements ApiClient {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN', 'WORKER');
     return clone(this.tenantOf(db, user));
   };
-  updateTenantSettings: ApiClient['updateTenantSettings'] = async ({ subadminPermissions, notifications, gpsRules, ...input }) => {
+  updateTenantSettings: ApiClient['updateTenantSettings'] = async ({ subadminPermissions, notifications, gpsRules, checklistRules, ...input }) => {
     const { db, user } = await this.me('ADMIN');
     const t = this.tenantOf(db, user);
     Object.assign(t, input);
@@ -602,6 +603,10 @@ export class MockApiClient implements ApiClient {
     if (gpsRules) {
       for (const [k, v] of Object.entries(gpsRules)) if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new ApiError('validation_error', 400, undefined, { field: k });
       t.settings = { ...t.settings, gpsRules: { ...DEFAULT_GPS_RULES, ...t.settings.gpsRules, ...gpsRules } };
+    }
+    if (checklistRules) {
+      if ((checklistRules.holidays?.length ?? 0) > MAX_HOLIDAYS) throw new ApiError('validation_error', 400, undefined, { field: 'holidays' });
+      t.settings = { ...t.settings, checklistRules: checklistRulesOf({ checklistRules: { ...checklistRulesOf(t.settings), ...checklistRules } }) };
     }
     await this.persist();
     return clone(t);
@@ -1254,22 +1259,32 @@ export class MockApiClient implements ApiClient {
     const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: tenant.timezone }).format(new Date());
     const isToday = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tenant.timezone }).format(new Date(iso)) === todayKey;
     const checklistsToday = db.submissions.filter((s) => ids.has(s.vehicleId) && s.kind === 'PRE_TRIP' && isToday(s.start.timestampUtc));
-    const assignedVehicles = new Set(db.assignments.filter((a) => ids.has(a.vehicleId) && !a.unassignedAt).map((a) => a.vehicleId));
     const checkedToday = new Set(checklistsToday.map((s) => s.vehicleId));
+    // Misma regla que la API (daily-requirement.ts). En el modo demo no hay lecturas GPS: la
+    // actividad sale solo de las rutas iniciadas hoy.
+    const day = checklistDay(checklistRulesOf(tenant.settings), todayKey);
+    const activity = new Map<string, VehicleActivity>(db.trips.filter((t) => ids.has(t.vehicleId) && isToday(t.startedAt)).map((t) => [t.vehicleId, 'TRIP']));
     const in30 = Date.now() + 30 * 86_400_000;
     const nameOf = (id: string) => {
       const u = db.users.find((x) => x.id === id);
       return u ? `${u.firstName} ${u.lastName}` : '—';
     };
+    const pendingToday = pendingChecklists(day, {
+      vehicles,
+      assignments: db.assignments
+        .filter((a) => ids.has(a.vehicleId) && !a.unassignedAt && db.users.find((u) => u.id === a.driverId)?.isActive !== false)
+        .map((a) => ({ vehicleId: a.vehicleId, driverId: a.driverId, driverName: nameOf(a.driverId), shiftLabel: a.shiftLabel })),
+      checked: checkedToday,
+      activity,
+    });
     return {
       fleetTotal: vehicles.length,
       fleetOperational: vehicles.filter((v) => v.status === 'OPERATIONAL').length,
       fleetInRoute: vehicles.filter((v) => v.status === 'IN_ROUTE').length,
       fleetBlocked: vehicles.filter((v) => v.status === 'MAINTENANCE_REQUIRED' || v.status === 'IN_MAINTENANCE' || v.status === 'OUT_OF_SERVICE').length,
       checklistsToday: checklistsToday.length,
-      pendingChecklistsToday: [...assignedVehicles].filter(
-        (id) => !checkedToday.has(id) && vehicles.find((v) => v.id === id)?.status === 'OPERATIONAL',
-      ).length,
+      pendingChecklistsToday: pendingToday.length,
+      checklistDay: day,
       criticalAlertsOpen: db.alerts.filter(
         (a) => ids.has(a.vehicleId) && (a.severity === 'CRITICAL' || a.blocksVehicle) && a.status !== 'RESOLVED' && a.status !== 'DISMISSED',
       ).length,
@@ -1285,16 +1300,7 @@ export class MockApiClient implements ApiClient {
       tripStartsToday: db.trips
         .filter((t) => ids.has(t.vehicleId) && isToday(t.startedAt))
         .map((t) => ({ ...clone(t), vehicleIdentifier: vehicles.find((v) => v.id === t.vehicleId)?.identifier ?? '—', driverName: nameOf(t.driverId) })),
-      pendingToday: db.assignments
-        .filter((a) => ids.has(a.vehicleId) && !a.unassignedAt && !checkedToday.has(a.vehicleId))
-        .filter((a) => vehicles.find((v) => v.id === a.vehicleId)?.status === 'OPERATIONAL')
-        .map((a) => ({
-          vehicleId: a.vehicleId,
-          identifier: vehicles.find((v) => v.id === a.vehicleId)?.identifier ?? '—',
-          driverId: a.driverId,
-          driverName: nameOf(a.driverId),
-          shiftLabel: a.shiftLabel,
-        })),
+      pendingToday,
     };
   };
   listAlerts: ApiClient['listAlerts'] = async (filter) => {
