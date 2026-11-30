@@ -13,14 +13,14 @@ export type ExpenseStatus = 'PENDING_REVIEW' | 'SUBMITTED' | 'CONFIRMED' | 'REJE
 
 export interface ExpenseViewer {
   userId: string;
-  role: ExpenseRole | 'SUPERADMIN';
+  role: ExpenseRole | 'SUPERADMIN' | 'STAFF';
   /** Solo supervisor: conductores que maneja (null = todos). */
   driverScope: readonly string[] | null;
 }
 
 export interface ExpenseRef {
   uploadedById: string;
-  uploaderRole: ExpenseRole | 'SUPERADMIN';
+  uploaderRole: ExpenseRole | 'SUPERADMIN' | 'STAFF';
   reviewStatus: ExpenseStatus;
 }
 

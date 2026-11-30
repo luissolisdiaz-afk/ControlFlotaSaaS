@@ -152,6 +152,46 @@ export class HttpApiClient implements ApiClient {
     }
   };
 
+  // --- Primera instalación, cuenta y soporte ---------------------------------------------
+  getSetupStatus: ApiClient['getSetupStatus'] = () => this.request('GET', '/setup/status', undefined, { auth: false });
+  runSetup: ApiClient['runSetup'] = async (input) => {
+    const session = await this.request<AuthSession>('POST', '/setup', input, { auth: false });
+    await this.saveTokens({ accessToken: session.accessToken, refreshToken: session.refreshToken });
+    return session;
+  };
+  saveBranding: ApiClient['saveBranding'] = (input) => this.put('/platform/settings/branding', input);
+  listStaff: ApiClient['listStaff'] = () => this.get('/platform/staff');
+  createStaff: ApiClient['createStaff'] = (input) => this.post('/platform/staff', input);
+  updateStaff: ApiClient['updateStaff'] = (id, patch) => this.patch(`/platform/staff/${id}`, patch);
+  resendStaffInvitation: ApiClient['resendStaffInvitation'] = (id) => this.post(`/platform/staff/${id}/invitation`);
+  listTenantUsers: ApiClient['listTenantUsers'] = (tenantId) => this.get(`/platform/tenants/${tenantId}/users`);
+  updateTenantUser: ApiClient['updateTenantUser'] = (tenantId, userId, patch) => this.patch(`/platform/tenants/${tenantId}/users/${userId}`, patch);
+  resendTenantInvitation: ApiClient['resendTenantInvitation'] = (tenantId, userId) => this.post(`/platform/tenants/${tenantId}/users/${userId}/invitation`);
+  listTickets: ApiClient['listTickets'] = (filter = {}) => {
+    const q = new URLSearchParams();
+    if (filter.status?.length) q.set('status', filter.status.join(','));
+    if (filter.mine) q.set('mine', 'true');
+    if (filter.q) q.set('q', filter.q);
+    if (filter.limit) q.set('limit', String(filter.limit));
+    if (filter.offset) q.set('offset', String(filter.offset));
+    return this.get(`/support/tickets${q.size ? `?${q}` : ''}`);
+  };
+  getTicket: ApiClient['getTicket'] = (id) => this.get(`/support/tickets/${id}`);
+  createTicket: ApiClient['createTicket'] = (input) => this.post('/support/tickets', input);
+  replyTicket: ApiClient['replyTicket'] = (id, body, internal = false) => this.post(`/support/tickets/${id}/messages`, { body, internal });
+  updateTicket: ApiClient['updateTicket'] = (id, patch) => this.patch(`/support/tickets/${id}`, patch);
+  listSupportAgents: ApiClient['listSupportAgents'] = () => this.get('/support/agents');
+  updateAccount: ApiClient['updateAccount'] = async (patch) => {
+    const me = await this.patch<Omit<AuthSession, 'accessToken' | 'refreshToken'>>('/auth/me', patch);
+    return { ...me, ...((await this.loadTokens()) as StoredTokens) };
+  };
+  changePassword: ApiClient['changePassword'] = async (currentPassword, newPassword) => {
+    await this.post('/auth/password/change', { currentPassword, newPassword });
+    // Cambiar la contraseña cierra las demás sesiones (también la renovación de esta): se vuelve a entrar.
+  };
+  requestPasswordReset: ApiClient['requestPasswordReset'] = (email) => this.request('POST', '/auth/password/forgot', { email }, { auth: false });
+  resetPassword: ApiClient['resetPassword'] = (token, password) => this.request('POST', '/auth/password/reset', { token, password }, { auth: false });
+
   // --- Cumplimiento ----------------------------------------------------------------------------
   currentLegalDocuments: ApiClient['currentLegalDocuments'] = () => this.request('GET', '/legal/documents/current', undefined, { auth: false });
   acceptLegalDocuments: ApiClient['acceptLegalDocuments'] = (documents, method) => this.post('/legal/acceptances', { documents, method });

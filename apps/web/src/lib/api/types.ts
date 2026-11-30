@@ -16,7 +16,7 @@ export type ISODate = string;
 export type UUID = string;
 
 // --- Enums (idénticos a Prisma) ---------------------------------------------------------
-export const USER_ROLES = ['SUPERADMIN', 'ADMIN', 'SUBADMIN', 'WORKER'] as const;
+export const USER_ROLES = ['SUPERADMIN', 'STAFF', 'ADMIN', 'SUBADMIN', 'WORKER'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 export const TENANT_STATUSES = ['TRIAL', 'ACTIVE', 'SUSPENDED', 'CANCELLED'] as const;
@@ -233,6 +233,10 @@ export interface TenantWithUsage extends Tenant {
   vehicleCount: number;
   userCount: number;
   submissionsLast30d: number;
+  /** Demo: días que le quedan (null si no es demo). */
+  demoDaysLeft?: number | null;
+  /** Primer Admin (gerente) de la empresa. */
+  admin?: { id: UUID; email: string; firstName: string; lastName: string; phone: string | null; isActive: boolean; lastLoginAt: ISODate | null } | null;
 }
 
 export interface User {
@@ -512,6 +516,8 @@ export interface AuthSession {
   pendingLegal: LegalDocumentRef[];
   /** Permisos y alcance efectivos (con modo vacaciones). Opcional por compatibilidad. */
   access?: EffectiveAccess;
+  /** Privilegios de plataforma: el dueño todos; el staff los otorgados; vacío en empresas. */
+  platformPermissions?: import('./support-types').PlatformPermission[];
 }
 
 // --- Facturación (Superadmin) ------------------------------------------------------------
@@ -636,6 +642,10 @@ export interface PlatformMetrics {
   totalUsers: number;
   submissionsLast30d: number;
   submissionsByDay: { date: string; count: number }[];
+  /** Demos en curso, la más próxima a vencer primero. */
+  demos?: { id: UUID; name: string; trialEndsAt: ISODate | null; daysLeft: number | null }[];
+  /** Tickets abiertos o en curso. */
+  openTickets?: number;
 }
 
 export interface CompanyKpis {

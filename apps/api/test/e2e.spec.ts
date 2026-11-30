@@ -172,7 +172,7 @@ describe('roles, permisos y aislamiento entre empresas', () => {
       },
     });
     assert.equal(created.status, 201, JSON.stringify(created.body));
-    assert.equal(created.body.status, 'TRIAL');
+    assert.equal(created.body.status, 'ACTIVE');
     // Invitación: el enlace aparece en el log (driver de correo `log`). Lo usamos para definir la clave.
     // Se busca solo en lo escrito después de crear la empresa y se espera a que llegue la línea.
     let token = '';
@@ -2279,5 +2279,238 @@ describe('vacaciones y licencias médicas de conductores y supervisores', () => 
     assert.equal(reg.status, 201, JSON.stringify(reg.body));
     assert.deepEqual([reg.body.status, reg.body.onBehalf, !!reg.body.reviewedByName], ['APPROVED', true, true]);
     assert.equal((await api('POST', '/leave-requests', { token: admin, body: { kind: 'VACATION', startsOn: plus(5), endsOn: plus(6) } })).body.code, 'leave_not_allowed');
+  });
+});
+
+describe('panel del dueño: instalación, staff, tickets, demos y cuenta', () => {
+  let sa: string;
+  /** Lee del log el enlace de invitación que se envió a `email` después de `from`. */
+  async function inviteToken(from: number): Promise<string> {
+    for (let i = 0; i < 50; i++) {
+      const token = decodeURIComponent(/reset-password\?token=([^&\s]+)&invite=1/.exec(logs.slice(from))?.[1] ?? '');
+      if (token) return token;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error('no se encontró el enlace de invitación en el log');
+  }
+  async function acceptLegal(token: string) {
+    const docs = await api('GET', '/legal/documents/current');
+    await api('POST', '/legal/acceptances', { token, body: { documents: docs.body, method: 'SIGNUP_CHECKBOX' } });
+  }
+
+  before(async () => {
+    sa = (await login('superadmin@controlflota.example')).accessToken;
+    // La suite de mensajería deja un SMTP activo: sin él los enlaces de invitación van al log.
+    await api('PUT', '/platform/settings/smtp', { token: sa, body: { enabled: false, host: '127.0.0.1', port: 1, security: 'NONE', fromEmail: 'alertas@controlflota.example', fromName: 'Control Flota' } });
+  });
+
+  it('primera instalación: con un administrador ya creado el asistente queda cerrado', async () => {
+    const status = await api('GET', '/setup/status');
+    assert.equal(status.status, 200);
+    assert.equal(status.body.needsSetup, false);
+    assert.ok(status.body.branding.name);
+    const run = await api('POST', '/setup', { body: { platformName: 'Mi Flota', firstName: 'X', lastName: 'Y', email: `x-${randomUUID().slice(0, 6)}@x.example`, password: 'ClaveSegura123' } });
+    assert.equal(run.status, 409);
+    assert.equal(run.body.code, 'setup_done');
+  });
+
+  it('primera instalación: sin administradores crea el dueño, abre su sesión y fija la marca', async () => {
+    // Simula una base nueva quitando temporalmente el rol a los SUPERADMIN existentes.
+    const owners = await prisma.user.findMany({ where: { role: 'SUPERADMIN' }, select: { id: true } });
+    const ids = owners.map((o) => o.id);
+    await prisma.$executeRaw`UPDATE users SET role = 'STAFF' WHERE id = ANY(${ids}::uuid[])`;
+    try {
+      assert.equal((await api('GET', '/setup/status')).body.needsSetup, true);
+      const email = `dueno-${randomUUID().slice(0, 6)}@flota.example`;
+      const weak = await api('POST', '/setup', { body: { platformName: 'Flota Sur', firstName: 'Luis', lastName: 'Dueño', email, password: 'corta' } });
+      assert.equal(weak.status, 422);
+      const run = await api('POST', '/setup', { body: { platformName: 'Flota Sur', firstName: 'Luis', lastName: 'Dueño', email, password: 'ClaveSegura123' } });
+      assert.equal(run.status, 201, JSON.stringify(run.body));
+      assert.equal(run.body.user.role, 'SUPERADMIN');
+      assert.ok(run.body.accessToken);
+      assert.equal(run.body.platformPermissions.length, 6);
+      assert.equal((await api('GET', '/setup/status')).body.branding.name, 'Flota Sur');
+      // Ya hay dueño: no se puede volver a ejecutar.
+      assert.equal((await api('POST', '/setup', { body: { platformName: 'Otra', firstName: 'A', lastName: 'B', email: `o-${email}`, password: 'ClaveSegura123' } })).status, 409);
+      await prisma.user.delete({ where: { email } });
+    } finally {
+      await prisma.$executeRaw`UPDATE users SET role = 'SUPERADMIN', permissions = NULL WHERE id = ANY(${ids}::uuid[])`;
+      await prisma.platformSetting.deleteMany({ where: { key: 'branding' } });
+    }
+  });
+
+  it('el dueño crea staff con privilegios; el staff solo entra a lo otorgado y puede ser ascendido a admin', async () => {
+    const email = `staff-${randomUUID().slice(0, 6)}@cf.example`;
+    const from = logs.length;
+    const created = await api('POST', '/platform/staff', { token: sa, body: { email, firstName: 'Paula', lastName: 'Soporte', permissions: ['tickets.answer'] } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.role, 'STAFF');
+    assert.equal(created.body.tenantId, null);
+    const token = await inviteToken(from);
+    assert.equal((await api('POST', '/auth/password/reset', { body: { token, password: 'ClaveStaff123' } })).status, 204);
+    let staff = (await login(email, 'ClaveStaff123')).accessToken;
+    await acceptLegal(staff);
+    const me = await api('GET', '/auth/me', { token: staff });
+    assert.deepEqual(me.body.platformPermissions, ['tickets.answer']);
+    // Sin tenants.view no ve empresas; sin ser admin no gestiona staff ni el SMTP.
+    assert.equal((await api('GET', '/platform/tenants', { token: staff })).status, 403);
+    assert.equal((await api('GET', '/platform/staff', { token: staff })).status, 403);
+    assert.equal((await api('GET', '/platform/settings/smtp', { token: staff })).status, 403);
+    assert.equal((await api('GET', '/support/agents', { token: staff })).status, 200);
+
+    // Se le otorga ver empresas y activar usuarios.
+    const id = created.body.id;
+    const upd = await api('PATCH', `/platform/staff/${id}`, { token: sa, body: { permissions: ['tickets.answer', 'tenants.view', 'users.activate'] } });
+    assert.equal(upd.status, 200);
+    const tenants = await api('GET', '/platform/tenants', { token: staff });
+    assert.equal(tenants.status, 200);
+    assert.equal((await api('POST', `/platform/tenants/${SEED_IDS.tenant}/status`, { token: staff, body: { status: 'SUSPENDED' } })).status, 403);
+    const users = await api('GET', `/platform/tenants/${SEED_IDS.tenant}/users`, { token: staff });
+    assert.equal(users.status, 200);
+    const worker2 = users.body.find((u: any) => u.id === SEED_IDS.users.worker2);
+    assert.ok(worker2);
+    const off = await api('PATCH', `/platform/tenants/${SEED_IDS.tenant}/users/${worker2.id}`, { token: staff, body: { isActive: false } });
+    assert.equal(off.status, 200);
+    assert.equal(off.body.isActive, false);
+    assert.equal((await api('PATCH', `/platform/tenants/${SEED_IDS.tenant}/users/${worker2.id}`, { token: staff, body: { isActive: true } })).body.isActive, true);
+
+    // Ascenso a administrador: cierra su sesión y al volver tiene todo.
+    const promoted = await api('PATCH', `/platform/staff/${id}`, { token: sa, body: { role: 'SUPERADMIN' } });
+    assert.equal(promoted.body.role, 'SUPERADMIN');
+    assert.equal(promoted.body.permissions.length, 6);
+    staff = (await login(email, 'ClaveStaff123')).accessToken;
+    assert.equal((await api('GET', '/platform/staff', { token: staff })).status, 200);
+    // No se puede dejar la plataforma sin administradores ni quitarse el rol a uno mismo.
+    assert.equal((await api('PATCH', `/platform/staff/${id}`, { token: staff, body: { role: 'STAFF' } })).body.code, 'cannot_change_self');
+    const back = await api('PATCH', `/platform/staff/${id}`, { token: sa, body: { role: 'STAFF', isActive: false } });
+    assert.equal(back.status, 200);
+    assert.equal(back.body.isActive, false);
+  });
+
+  it('tickets: el conductor pregunta, soporte responde con nota interna oculta y el gerente ve los de su empresa', async () => {
+    const driver = (await login('conductor1@transportes-andinos.example')).accessToken;
+    const admin = (await login('admin@transportes-andinos.example')).accessToken;
+    const sub = (await login('supervisor@transportes-andinos.example')).accessToken;
+    const opened = await api('POST', '/support/tickets', { token: driver, body: { subject: 'No puedo subir la foto del odómetro', category: 'PROBLEM', body: 'Me da error al subir la foto.' } });
+    assert.equal(opened.status, 201, JSON.stringify(opened.body));
+    assert.equal(opened.body.status, 'OPEN');
+    assert.ok(opened.body.number > 0);
+    const id = opened.body.id;
+
+    // El supervisor no ve tickets ajenos; el gerente sí (los de su empresa).
+    assert.equal((await api('GET', `/support/tickets/${id}`, { token: sub })).status, 404);
+    assert.ok((await api('GET', '/support/tickets', { token: admin })).body.items.some((t: any) => t.id === id));
+
+    const note = await api('POST', `/support/tickets/${id}/messages`, { token: sa, body: { body: 'Revisar compresión en Android', internal: true } });
+    assert.equal(note.status, 201);
+    assert.equal(note.body.status, 'OPEN');
+    const answer = await api('POST', `/support/tickets/${id}/messages`, { token: sa, body: { body: 'Prueba con la última versión, por favor.' } });
+    assert.equal(answer.body.status, 'WAITING_CUSTOMER');
+    assert.ok(answer.body.assignedTo, 'quien responde se queda con el ticket');
+
+    const seen = await api('GET', `/support/tickets/${id}`, { token: driver });
+    assert.equal(seen.body.messages.length, 2, 'el cliente no ve la nota interna');
+    assert.ok(seen.body.messages.every((m: any) => !m.internal));
+    assert.equal((await api('POST', `/support/tickets/${id}/messages`, { token: driver, body: { body: 'x', internal: true } })).status, 403);
+    // El cliente responde → vuelve a la cola; puede cerrarlo, pero no reasignarlo.
+    assert.equal((await api('POST', `/support/tickets/${id}/messages`, { token: driver, body: { body: 'Ya funciona, gracias' } })).body.status, 'OPEN');
+    assert.equal((await api('PATCH', `/support/tickets/${id}`, { token: driver, body: { priority: 'URGENT' } })).status, 403);
+    const closed = await api('PATCH', `/support/tickets/${id}`, { token: driver, body: { status: 'RESOLVED' } });
+    assert.equal(closed.body.status, 'RESOLVED');
+    assert.ok(closed.body.closedAt);
+    const list = await api('GET', '/support/tickets?status=RESOLVED', { token: sa });
+    assert.ok(list.body.items.some((t: any) => t.id === id));
+    assert.ok(list.body.counts.RESOLVED >= 1);
+  });
+
+  it('crear cliente como demo con días, avisos 7/3/1 y vencimiento; editar la empresa como al crearla', async () => {
+    const email = `demo-${randomUUID().slice(0, 6)}@demo.example`;
+    const created = await api('POST', '/platform/tenants', {
+      token: sa,
+      body: {
+        name: 'Demo Transportes', countryCode: 'CL', plan: 'professional', kind: 'DEMO', demoDays: 10, defaultLocale: 'es', timezone: 'America/Santiago',
+        distanceUnit: 'KM', volumeUnit: 'LITERS', vehicleIdentifierLabel: 'Patente', adminEmail: email, adminFirstName: 'Demo', adminLastName: 'Cliente', adminPhone: '+56911112222',
+      },
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.status, 'TRIAL');
+    assert.equal(created.body.demoDaysLeft, 10);
+    assert.equal(created.body.admin.email, email);
+    assert.equal(created.body.admin.phone, '+56911112222');
+    // Sin días no hay demo.
+    const noDays = await api('POST', '/platform/tenants', { token: sa, body: { ...created.body, kind: 'DEMO', adminEmail: `x${email}`, adminFirstName: 'a', adminLastName: 'b' } });
+    assert.equal(noDays.status, 422);
+    const id = created.body.id;
+
+    const metrics = await api('GET', '/platform/metrics', { token: sa });
+    assert.ok(metrics.body.demos.some((d: any) => d.id === id && d.daysLeft === 10));
+
+    // Editar con los mismos campos que al crear.
+    const edited = await api('PATCH', `/platform/tenants/${id}`, { token: sa, body: { name: 'Demo Transportes SpA', legalName: 'Demo Transportes SpA', taxId: '77.777.777-7', timezone: 'America/Lima', vehicleIdentifierLabel: 'Placa', countryCode: 'pe', maxUsers: 30 } });
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    assert.equal(edited.body.timezone, 'America/Lima');
+    assert.equal(edited.body.countryCode, 'PE');
+    assert.equal(edited.body.vehicleIdentifierLabel, 'Placa');
+    assert.equal(edited.body.status, 'TRIAL');
+
+    // Avisos: el proceso diario avisa una sola vez por umbral y suspende al vencer.
+    const { DemoNoticeService } = await import('../src/platform/demo-notice.service');
+    const sent: MailMessage[] = [];
+    const mail = { send: async (m: MailMessage) => void sent.push(m) } as unknown as MailService;
+    const svc = new DemoNoticeService(prisma as unknown as PrismaService, mail);
+    await prisma.tenant.update({ where: { id }, data: { trialEndsAt: new Date(Date.now() + 2.5 * 86_400_000) } });
+    await svc.sweep();
+    const mine = sent.filter((m) => m.template === 'demo_notice');
+    assert.ok(mine.some((m) => m.to === email && /3 días/.test(m.subject)), JSON.stringify(mine.map((m) => m.subject)));
+    assert.ok(mine.some((m) => m.to === 'superadmin@controlflota.example'), 'el dueño también recibe el aviso');
+    const before = sent.length;
+    await svc.sweep();
+    assert.equal(sent.filter((m) => m.to === email).length, sent.slice(0, before).filter((m) => m.to === email).length, 'no repite el aviso');
+
+    // Vencida: no deja entrar y el proceso la suspende.
+    await prisma.tenant.update({ where: { id }, data: { trialEndsAt: new Date(Date.now() - 60_000) } });
+    await svc.sweep();
+    const t = await prisma.tenant.findUniqueOrThrow({ where: { id } });
+    assert.equal(t.status, 'SUSPENDED');
+    assert.equal(t.suspendedReason, 'Demo vencida');
+
+    // Pasa a plan pagado: se reactiva y deja de ser demo; luego se le da otra demo de 5 días.
+    assert.equal((await api('POST', `/platform/tenants/${id}/status`, { token: sa, body: { status: 'ACTIVE' } })).status, 200);
+    const plan = await api('PATCH', `/platform/tenants/${id}`, { token: sa, body: { kind: 'PLAN', plan: 'standard' } });
+    assert.equal(plan.body.status, 'ACTIVE');
+    assert.equal(plan.body.demoDaysLeft, null);
+    const again = await api('PATCH', `/platform/tenants/${id}`, { token: sa, body: { kind: 'DEMO', demoDays: 5 } });
+    assert.equal(again.body.status, 'TRIAL');
+    assert.equal(again.body.demoDaysLeft, 5);
+  });
+
+  it('cuenta propia: todos cambian teléfono y contraseña; el correo solo el gerente y el dueño', async () => {
+    const driver = await login('conductor2@transportes-andinos.example');
+    const phone = await api('PATCH', '/auth/me', { token: driver.accessToken, body: { phone: '+56 9 8765 4321' } });
+    assert.equal(phone.status, 200, JSON.stringify(phone.body));
+    assert.equal(phone.body.user.phone, '+56 9 8765 4321');
+    const mail = await api('PATCH', '/auth/me', { token: driver.accessToken, body: { email: 'nuevo@conductor.example', currentPassword: PASSWORD } });
+    assert.equal(mail.status, 403);
+    assert.equal(mail.body.code, 'email_change_not_allowed');
+
+    // El supervisor tampoco cambia el correo de un conductor; el gerente sí.
+    const sub = (await login('supervisor@transportes-andinos.example')).accessToken;
+    const subMail = await api('PATCH', `/users/${SEED_IDS.users.worker2}`, { token: sub, body: { email: 'otro@conductor.example' } });
+    assert.equal(subMail.status, 403);
+
+    // El gerente cambia su propio correo confirmando su contraseña.
+    const admin = (await login('admin@transportes-andinos.example')).accessToken;
+    const wrong = await api('PATCH', '/auth/me', { token: admin, body: { email: 'gerente@transportes-andinos.example', currentPassword: 'mala' } });
+    assert.equal(wrong.status, 401);
+    const ok = await api('PATCH', '/auth/me', { token: admin, body: { email: 'gerente@transportes-andinos.example', currentPassword: PASSWORD } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.user.email, 'gerente@transportes-andinos.example');
+    await prisma.user.update({ where: { id: SEED_IDS.users.admin }, data: { email: 'admin@transportes-andinos.example' } });
+
+    // Contraseña propia (todos los roles).
+    const changed = await api('POST', '/auth/password/change', { token: driver.accessToken, body: { currentPassword: PASSWORD, newPassword: 'ConductorNueva1' } });
+    assert.equal(changed.status, 204);
+    await login('conductor2@transportes-andinos.example', 'ConductorNueva1');
+    await prisma.user.update({ where: { id: SEED_IDS.users.worker2 }, data: { passwordHash: await bcrypt.hash(PASSWORD, 4) } });
   });
 });

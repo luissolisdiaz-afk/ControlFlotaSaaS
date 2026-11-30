@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Patch, Post, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -7,14 +7,10 @@ import type { Principal } from '../common/principal';
 import { requestMeta } from '../common/request-meta';
 import { parse } from '../common/zod';
 import { AuthService } from './auth.service';
+import { newPasswordSchema } from './password-policy';
 import { TokenService } from './token.service';
 
-/** Contraseña: 10-128 caracteres con letras y números (NIST 800-63B: largo antes que complejidad). */
-const password = z
-  .string()
-  .min(10, 'Mínimo 10 caracteres')
-  .max(128)
-  .refine((p) => /[A-Za-z]/.test(p) && /\d/.test(p), 'Debe tener letras y números');
+const password = newPasswordSchema;
 
 const loginSchema = z.object({ email: z.string().email().max(254), password: z.string().min(1).max(128) });
 const refreshSchema = z.object({ refreshToken: z.string().min(20).max(200) });
@@ -57,6 +53,26 @@ export class AuthController {
   @Get('me')
   me(@CurrentUser() user: Principal) {
     return this.auth.sessionOf(user.userId);
+  }
+
+  /**
+   * Ajustes de la propia cuenta. Todos cambian su teléfono; el correo solo lo cambian el
+   * dueño de la plataforma y el gerente (Admin de empresa), confirmando su contraseña.
+   */
+  @SkipLegalCheck()
+  @Patch('me')
+  updateMe(@CurrentUser() user: Principal, @Body() body: unknown) {
+    const input = parse(
+      z
+        .object({
+          phone: z.string().trim().max(32).regex(/^[+0-9 ()-]*$/, 'Teléfono inválido').nullish().transform((v) => (v ? v : v === undefined ? undefined : null)),
+          email: z.string().email().max(254).optional(),
+          currentPassword: z.string().min(1).max(128).optional(),
+        })
+        .strict(),
+      body,
+    );
+    return this.auth.updateOwnAccount(user, input);
   }
 
   @SkipLegalCheck()

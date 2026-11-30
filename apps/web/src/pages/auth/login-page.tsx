@@ -14,6 +14,8 @@ import { useErrorMessage } from '@/hooks/use-error-message';
 import { api, type UserRole } from '@/lib/api';
 import { MOCK_PASSWORD } from '@/lib/api/mock/seed-data';
 import { SkipLink } from '@/components/layout/skip-link';
+import { useSetupStatus } from '@/lib/branding';
+import { ForgotPasswordDialog } from './forgot-password-dialog';
 
 const DEMO_ACCOUNTS: { role: UserRole; email: string }[] = [
   { role: 'SUPERADMIN', email: 'superadmin@controlflota.example' },
@@ -35,7 +37,11 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState<{ email?: boolean; password?: boolean }>({});
 
-  if (session) return <Navigate to={homePathFor(session.user.role)} replace />;
+  const setup = useSetupStatus();
+  const [forgotOpen, setForgotOpen] = useState(false);
+  // Instalación nueva sin administrador: el asistente reemplaza al login.
+  if (setup?.needsSetup) return <Navigate to="/setup" replace />;
+  if (session) return <Navigate to={homePathFor(session.user.role, session.platformPermissions)} replace />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -50,7 +56,7 @@ export function LoginPage() {
     try {
       const s = await login(email, password);
       const from = (location.state as { from?: string } | null)?.from;
-      navigate(from && from !== '/login' ? from : homePathFor(s.user.role), { replace: true });
+      navigate(from && from !== '/login' ? from : homePathFor(s.user.role, s.platformPermissions), { replace: true });
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -124,7 +130,11 @@ export function LoginPage() {
               {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : <LogIn aria-hidden="true" />}
               {busy ? t('auth.submitting') : t('auth.submit')}
             </Button>
+            <Button variant="link" className="self-start px-0" onClick={() => setForgotOpen(true)}>
+              {t('ops.forgot.link')}
+            </Button>
           </form>
+          <ForgotPasswordDialog open={forgotOpen} onOpenChange={setForgotOpen} initialEmail={email} />
 
           {api.mode === 'mock' ? (
             <section aria-labelledby="demo-title" className="mt-10 rounded-lg border border-line bg-surface p-4">

@@ -23,6 +23,8 @@ import { MailModule } from './mail/mail.service';
 import { MessagingModule } from './messaging/platform-settings.controller';
 import { PlatformModule } from './platform/platform.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { SetupModule } from './setup/setup.controller';
+import { SupportModule } from './support/tickets.controller';
 import { SubstitutionsModule } from './supervisors/substitutions.controller';
 import { ReportingModule } from './reporting/reporting.controller';
 import { SubmissionsModule } from './submissions/submissions.controller';
@@ -50,6 +52,8 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     AuthModule,
     HealthModule,
     PlatformModule,
+    SetupModule,
+    SupportModule,
     TenantModule,
     UsersModule,
     VehiclesModule,

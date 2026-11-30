@@ -9,6 +9,7 @@ export * from './renewal-types';
 export * from './reporting-types';
 export * from './scoring-types';
 export * from './kpi-types';
+export * from './support-types';
 export * from './leave-types';
 
 /**

@@ -39,6 +39,12 @@ const envSchema = z
     GPS_CREDENTIALS_KEY: z
       .string()
       .refine((k) => Buffer.from(k, 'base64').length === 32, 'debe ser 32 bytes en base64 (openssl rand -base64 32)'),
+    /**
+     * Código de primera instalación: lo genera deploy/preparar.sh y lo pide el asistente web
+     * que crea al administrador de la plataforma (impide que un tercero se adelante).
+     * Vacío = no se pide (solo desarrollo).
+     */
+    SETUP_CODE: z.string().trim().max(128).default(''),
     /** Desactiva los procesos en segundo plano (sincronización GPS, cancelaciones). Útil en pruebas. */
     DISABLE_JOBS: bool.default(false),
     /** Desactiva los límites de peticiones. Solo se acepta con NODE_ENV=test (pruebas e2e). */

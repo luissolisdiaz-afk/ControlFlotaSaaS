@@ -12,6 +12,7 @@ import { useResource } from '@/hooks/use-resource';
 import { api, EMAIL_CATEGORIES, type EmailPreferences } from '@/lib/api';
 import { MockApiClient } from '@/lib/api/mock/mock-client';
 import { formatDateTime } from '@/lib/format';
+import { AccountCard } from './account-card';
 
 export function PreferencesPage() {
   const { t, i18n } = useTranslation();
@@ -38,6 +39,7 @@ export function PreferencesPage() {
     <>
       <PageHeader title={t('preferences.title')} subtitle={t('preferences.subtitle')} />
       <div className="grid max-w-3xl gap-6">
+        <AccountCard />
         <Card>
           <CardHeader><CardTitle>{t('common.language')}</CardTitle></CardHeader>
           <CardBody>

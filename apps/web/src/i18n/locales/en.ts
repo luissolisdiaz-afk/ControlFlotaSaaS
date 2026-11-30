@@ -8,6 +8,7 @@ import { scoringEn } from './scoring';
 import { kpisEn } from './kpis';
 import { extraEn } from './extra';
 import { vacationsEn } from './vacations';
+import { opsEn } from './platform-ops';
 import { auditLogEn } from './audit-log';
 import { leavesEn } from './leaves';
 
@@ -20,6 +21,7 @@ const en: Messages = {
   ...vacationsEn,
   ...leavesEn,
   ...auditLogEn,
+  ...opsEn,
   ...reportingEn,
   ...scoringEn,
   ...kpisEn,
@@ -63,7 +65,7 @@ const en: Messages = {
   },
   units: { KM: 'km', MI: 'mi', LITERS: 'L', GALLONS: 'gal', percent: '%', pressure_psi: 'psi', hours: 'h', none: '' },
   enums: {
-    role: { SUPERADMIN: 'Superadmin', ADMIN: 'Company admin', SUBADMIN: 'Supervisor', WORKER: 'Driver' },
+    role: { SUPERADMIN: 'Superadmin', STAFF: 'Internal team', ADMIN: 'Company admin', SUBADMIN: 'Supervisor', WORKER: 'Driver' },
     tenantStatus: { TRIAL: 'Trial', ACTIVE: 'Active', SUSPENDED: 'Suspended', CANCELLED: 'Cancelled' },
     vehicleType: {
       LIGHT_VEHICLE: 'Light vehicle',
@@ -149,6 +151,15 @@ const en: Messages = {
     },
   },
   errors: {
+    setup_done: 'The platform already has an administrator. Sign in.',
+    invalid_setup_code: 'The setup code does not match.',
+    demo_expired: 'Your company demo has ended. Write to us to activate your plan.',
+    email_change_not_allowed: 'Only the administrator can change the email.',
+    last_superadmin: 'At least one platform administrator must remain.',
+    cannot_change_self: 'You cannot remove your own role or deactivate yourself.',
+    invalid_assignee: 'Pick someone from the support team.',
+    missing_permission: 'You do not have that privilege.',
+    tenant_not_active: 'Reactivate the company before giving it a demo.',
     custom_dashboard_not_allowed: 'Your manager has not enabled you to build your own dashboard.',
     widget_not_for_supervisor: 'The supervisors table does not go in a supervisor dashboard.',
     kpi_name_taken: 'A KPI with that name already exists.',
@@ -205,7 +216,7 @@ const en: Messages = {
     settings: 'Settings',
     home: 'My vehicles',
     history: 'My history',
-    preferences: 'Preferences',
+    preferences: 'My account & preferences',
     billing: 'Billing',
     messaging: 'Email & WhatsApp',
     integrations: 'GPS integrations',

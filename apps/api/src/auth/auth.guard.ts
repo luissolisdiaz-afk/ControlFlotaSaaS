@@ -5,10 +5,12 @@ import { ApiError } from '../common/api-error';
 import {
   IS_PUBLIC,
   PERMISSION,
+  PLATFORM_PERMISSION,
   ROLES,
   SKIP_LEGAL,
   type RequestWithPrincipal,
 } from '../common/decorators';
+import { platformPermissionsFor, type PlatformPermission } from '../common/platform-permissions';
 import type { Permission, Principal } from '../common/principal';
 import { ScopeService } from '../supervisors/scope.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -67,6 +69,15 @@ export class AuthGuard implements CanActivate {
     const roles = this.reflector.getAllAndOverride<UserRole[] | undefined>(ROLES, targets);
     if (roles?.length && !roles.includes(principal.role)) throw new ApiError('forbidden', 403);
 
+    if (principal.role === 'STAFF') {
+      const needed = this.reflector.getAllAndOverride<PlatformPermission | undefined>(PLATFORM_PERMISSION, targets);
+      // Cerrado por defecto: el staff solo entra a rutas que declaran el privilegio que exigen
+      // (o a las de su propia cuenta, que no listan roles).
+      if (roles?.length && (!needed || !principal.platformPermissions?.has(needed))) {
+        throw new ApiError('missing_permission', 403, undefined, needed ? { permission: needed } : undefined);
+      }
+    }
+
     const permission = this.reflector.getAllAndOverride<Permission | undefined>(PERMISSION, targets);
     if (permission && (principal.role === 'ADMIN' || principal.role === 'SUBADMIN') && !principal.permissions.has(permission)) {
       throw new ApiError('missing_permission', 403, undefined, { permission });
@@ -92,15 +103,18 @@ export class AuthGuard implements CanActivate {
         vehicleScope: true,
         driverScope: true,
         groupScope: true,
-        tenant: { select: { status: true, settings: true, timezone: true } },
+        tenant: { select: { status: true, settings: true, timezone: true, trialEndsAt: true } },
       },
     });
     if (!user || !user.isActive) throw new ApiError('unauthorized', 401);
+    // Demo vencida: bloquea al instante, aunque el proceso que la suspende aún no haya pasado.
+    if (user.tenant?.status === 'TRIAL' && user.tenant.trialEndsAt && user.tenant.trialEndsAt <= new Date()) throw new ApiError('demo_expired', 403);
     return {
       userId: user.id,
       role: user.role,
       tenantId: user.tenantId,
       tenantStatus: user.tenant?.status ?? null,
+      platformPermissions: platformPermissionsFor(user.role, user.permissions),
       ...(await this.scope.resolve(user)),
     };
   }

@@ -6,7 +6,18 @@ import { PlatformSettingsService, type SmtpConfig } from '../messaging/platform-
 export interface MailMessage {
   to: string;
   subject: string;
-  template: 'invitation' | 'password_reset' | 'critical_alert' | 'cancellation_confirmed' | 'smtp_test' | 'data_export_ready' | 'leave_requested' | 'leave_decided' | 'periodic_summary';
+  template:
+    | 'invitation'
+    | 'password_reset'
+    | 'critical_alert'
+    | 'cancellation_confirmed'
+    | 'smtp_test'
+    | 'data_export_ready'
+    | 'demo_notice'
+    | 'ticket_update'
+    | 'leave_requested'
+    | 'leave_decided'
+    | 'periodic_summary';
   link?: string;
   text?: string;
 }
@@ -17,6 +28,8 @@ const INTRO: Record<MailMessage['template'], string> = {
   critical_alert: 'Se registró una alerta crítica en tu flota:',
   cancellation_confirmed: 'Confirmamos la cancelación de tu suscripción a ControlFlota.',
   data_export_ready: 'Tu información en ControlFlota está lista para descargar.',
+  demo_notice: 'Aviso sobre la demo de ControlFlota:',
+  ticket_update: 'Hay novedades en un ticket de soporte de ControlFlota:',
   leave_requested: 'Hay una solicitud de vacaciones o licencia médica esperando tu aprobación:',
   leave_decided: 'Se revisó tu solicitud de vacaciones o licencia médica:',
   periodic_summary: '',
@@ -43,7 +56,7 @@ export class MailService {
       return;
     }
     try {
-      await this.deliver(smtp, message);
+      await this.deliver(smtp, await this.branded(message));
     } catch (e) {
       this.logger.error(`No se pudo enviar [${message.template}] a ${mask(message.to)}: ${(e as Error).message}`);
     }
@@ -58,6 +71,13 @@ export class MailService {
     } finally {
       t.close();
     }
+  }
+
+  /** Marca blanca: los correos llevan el nombre que el dueño eligió para la plataforma. */
+  private async branded(m: MailMessage): Promise<MailMessage & { brand: string }> {
+    const brand = (await this.settings.branding().catch(() => null))?.name ?? 'ControlFlota';
+    const swap = (t?: string) => t?.replaceAll('ControlFlota', brand);
+    return { ...m, brand, subject: swap(m.subject)!, text: swap(m.text) };
   }
 
   private async deliver(smtp: SmtpConfig, message: MailMessage) {
@@ -85,14 +105,15 @@ export class MailService {
     });
   }
 
-  private compose(c: SmtpConfig, m: MailMessage) {
-    const body = [INTRO[m.template], m.text, m.link].filter(Boolean).join('\n\n');
+  private compose(c: SmtpConfig, m: MailMessage & { brand?: string }) {
+    const brand = m.brand ?? 'ControlFlota';
+    const body = [INTRO[m.template].replaceAll('ControlFlota', brand), m.text, m.link].filter(Boolean).join('\n\n');
     return {
       from: { name: c.fromName, address: c.fromEmail },
       replyTo: c.replyTo ?? undefined,
       to: m.to,
       subject: m.subject,
-      text: `${body}\n\n—\nControlFlota`,
+      text: `${body}\n\n—\n${brand}`,
     };
   }
 

@@ -8,6 +8,7 @@ import { scoringPt } from './scoring';
 import { kpisPt } from './kpis';
 import { extraPt } from './extra';
 import { vacationsPt } from './vacations';
+import { opsPt } from './platform-ops';
 import { auditLogPt } from './audit-log';
 import { leavesPt } from './leaves';
 
@@ -20,6 +21,7 @@ const pt: Messages = {
   ...vacationsPt,
   ...leavesPt,
   ...auditLogPt,
+  ...opsPt,
   ...reportingPt,
   ...scoringPt,
   ...kpisPt,
@@ -63,7 +65,7 @@ const pt: Messages = {
   },
   units: { KM: 'km', MI: 'mi', LITERS: 'L', GALLONS: 'gal', percent: '%', pressure_psi: 'psi', hours: 'h', none: '' },
   enums: {
-    role: { SUPERADMIN: 'Superadmin', ADMIN: 'Admin da empresa', SUBADMIN: 'Supervisor', WORKER: 'Motorista' },
+    role: { SUPERADMIN: 'Superadmin', STAFF: 'Equipe interna', ADMIN: 'Admin da empresa', SUBADMIN: 'Supervisor', WORKER: 'Motorista' },
     tenantStatus: { TRIAL: 'Teste', ACTIVE: 'Ativa', SUSPENDED: 'Suspensa', CANCELLED: 'Cancelada' },
     vehicleType: {
       LIGHT_VEHICLE: 'Veículo leve',
@@ -149,6 +151,15 @@ const pt: Messages = {
     },
   },
   errors: {
+    setup_done: 'A plataforma já tem administrador. Faça login.',
+    invalid_setup_code: 'O código de instalação não confere.',
+    demo_expired: 'A demo da sua empresa terminou. Escreva para ativar seu plano.',
+    email_change_not_allowed: 'Só o administrador pode mudar o e-mail.',
+    last_superadmin: 'Deve restar pelo menos um administrador da plataforma.',
+    cannot_change_self: 'Você não pode remover seu próprio papel nem se desativar.',
+    invalid_assignee: 'Escolha alguém da equipe de suporte.',
+    missing_permission: 'Você não tem esse privilégio.',
+    tenant_not_active: 'Reative a empresa antes de dar uma demo.',
     custom_dashboard_not_allowed: 'Seu gestor não habilitou você a montar o próprio dashboard.',
     widget_not_for_supervisor: 'A tabela de supervisores não vai no dashboard de um supervisor.',
     kpi_name_taken: 'Já existe um KPI com esse nome.',
@@ -205,7 +216,7 @@ const pt: Messages = {
     settings: 'Configurações',
     home: 'Meus veículos',
     history: 'Meu histórico',
-    preferences: 'Preferências',
+    preferences: 'Minha conta e preferências',
     billing: 'Faturamento',
     messaging: 'E-mail e WhatsApp',
     integrations: 'Integrações GPS',

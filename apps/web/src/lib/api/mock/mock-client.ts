@@ -30,6 +30,7 @@ import { MockExpenses } from './expenses-mock';
 import { MockRenewals } from './renewals-mock';
 import { MockLeaves } from './leaves-mock';
 import { CURRENT_TERMS_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockSubstitution, type MockUser } from './seed-data';
+import { MockSupport, platformPermissionsOf } from './support-mock';
 import { MockReporting } from './reporting-mock';
 import { MockScoring } from './scoring-mock';
 import { MockKpis } from './kpis-mock';
@@ -97,6 +98,8 @@ export class MockApiClient implements ApiClient {
     audit: (db, user, entry) => this.audit(db, user, entry),
   });
 
+  /** Panel del dueño: staff, tickets, usuarios de empresas y cuenta. */
+  private readonly support = new MockSupport({ me: (...roles) => this.me(...roles), persist: () => this.persist(), publicUser });
   /** Vacaciones y licencias médicas de conductores y supervisores. */
   private readonly leaves = new MockLeaves({
     me: (...roles) => this.me(...roles),
@@ -158,6 +161,7 @@ export class MockApiClient implements ApiClient {
       tenant: user.tenantId ? clone(this.tenantOf(db, user)) : null,
       pendingLegal: this.pendingLegal(db, user.id),
       access: this.accessOf(db, user),
+      platformPermissions: platformPermissionsOf(user),
     };
   }
   /** Fecha local de hoy (YYYY-MM-DD) en la zona horaria de la empresa. */
@@ -236,6 +240,11 @@ export class MockApiClient implements ApiClient {
       ...clone(t),
       vehicleCount: db.vehicles.filter((v) => v.tenantId === t.id && !v.archivedAt).length,
       userCount: db.users.filter((u) => u.tenantId === t.id && u.isActive).length,
+      demoDaysLeft: t.status === 'TRIAL' && t.trialEndsAt ? Math.max(0, Math.ceil((Date.parse(t.trialEndsAt) - Date.now()) / 86_400_000)) : null,
+      admin: (() => {
+        const a = db.users.find((u) => u.tenantId === t.id && u.role === 'ADMIN');
+        return a ? { id: a.id, email: a.email, firstName: a.firstName, lastName: a.lastName, phone: a.phone, isActive: a.isActive, lastLoginAt: a.lastLoginAt } : null;
+      })(),
       submissionsLast30d: db.submissions.filter((s) => {
         const v = db.vehicles.find((x) => x.id === s.vehicleId);
         return v?.tenantId === t.id && Date.parse(s.syncedAt) >= since;
@@ -383,7 +392,7 @@ export class MockApiClient implements ApiClient {
     };
   };
   listTenants: ApiClient['listTenants'] = async () => {
-    const { db } = await this.me('SUPERADMIN');
+    const { db } = await this.me('SUPERADMIN', 'STAFF');
     return db.tenants.map((t) => this.usage(db, t));
   };
   createTenant: ApiClient['createTenant'] = async (input) => {
@@ -399,7 +408,7 @@ export class MockApiClient implements ApiClient {
       legalName: input.legalName ?? null,
       taxId: input.taxId ?? null,
       countryCode: input.countryCode.toUpperCase(),
-      status: 'TRIAL',
+      status: input.kind === 'DEMO' ? 'TRIAL' : 'ACTIVE',
       plan: input.plan,
       maxVehicles: input.maxVehicles,
       maxUsers: input.maxUsers,
@@ -414,7 +423,7 @@ export class MockApiClient implements ApiClient {
       currency: db.plans.find((p) => p.code === (input.planCode ?? input.plan))?.currency ?? 'USD',
       suspendedAt: null,
       suspendedReason: null,
-      trialEndsAt: new Date(Date.now() + 14 * 86_400_000).toISOString(),
+      trialEndsAt: input.kind === 'DEMO' ? new Date(Date.now() + (input.demoDays ?? 14) * 86_400_000).toISOString() : null,
       currentPeriodEndsAt: null,
       cancelRequestedAt: null,
       cancelEffectiveAt: null,
@@ -434,7 +443,7 @@ export class MockApiClient implements ApiClient {
       email,
       firstName: input.adminFirstName,
       lastName: input.adminLastName,
-      phone: null,
+      phone: input.adminPhone ?? null,
       nationalId: null,
       locale: input.defaultLocale,
       driverLicenseNumber: null,
@@ -455,7 +464,15 @@ export class MockApiClient implements ApiClient {
     const { db } = await this.me('SUPERADMIN');
     const t = db.tenants.find((x) => x.id === id);
     if (!t) throw new ApiError('not_found', 404);
-    Object.assign(t, patch);
+    const { kind, demoDays, ...fields } = patch;
+    Object.assign(t, fields);
+    if (kind === 'DEMO' || (kind === undefined && t.status === 'TRIAL' && demoDays)) {
+      t.status = 'TRIAL';
+      t.trialEndsAt = new Date(Date.now() + (demoDays ?? 14) * 86_400_000).toISOString();
+    } else if (kind === 'PLAN' && t.status === 'TRIAL') {
+      t.status = 'ACTIVE';
+      t.trialEndsAt = null;
+    }
     await this.persist();
     return this.usage(db, t);
   };
@@ -1585,6 +1602,41 @@ export class MockApiClient implements ApiClient {
 
   // --- Power BI / API de reportes ---------------------------------------------------------------
   getReporting: ApiClient['getReporting'] = () => this.reporting.overview();
+
+  // --- Panel del dueño: instalación, staff, tickets y cuenta -------------------------------
+  getSetupStatus: ApiClient['getSetupStatus'] = async () => {
+    const db = await this.load();
+    return { needsSetup: false, requiresCode: false, branding: this.support.branding(db) };
+  };
+  runSetup: ApiClient['runSetup'] = async () => {
+    throw new ApiError('setup_done', 409);
+  };
+  saveBranding = this.support.saveBranding;
+  listStaff = this.support.listStaff;
+  createStaff = this.support.createStaff;
+  updateStaff = this.support.updateStaff;
+  resendStaffInvitation = this.support.resendStaffInvitation;
+  listTenantUsers = this.support.listTenantUsers;
+  updateTenantUser = this.support.updateTenantUser;
+  resendTenantInvitation = this.support.resendTenantInvitation;
+  listTickets = this.support.listTickets;
+  getTicket = this.support.getTicket;
+  createTicket = this.support.createTicket;
+  replyTicket = this.support.replyTicket;
+  updateTicket = this.support.updateTicket;
+  listSupportAgents = this.support.listSupportAgents;
+  updateAccount: ApiClient['updateAccount'] = async (patch) => {
+    await this.support.updateAccount(patch);
+    const { db, user } = await this.me();
+    return this.session(db, user);
+  };
+  changePassword: ApiClient['changePassword'] = (current, next) => this.support.changePassword(current, next);
+  requestPasswordReset: ApiClient['requestPasswordReset'] = async () => {
+    await this.tick();
+  };
+  resetPassword: ApiClient['resetPassword'] = async () => {
+    throw new ApiError('invalid_token', 400);
+  };
   createApiKey: ApiClient['createApiKey'] = (input) => this.reporting.create(input);
   revokeApiKey: ApiClient['revokeApiKey'] = (id) => this.reporting.revoke(id);
 

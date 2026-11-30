@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, type AuthSession, type LegalAcceptanceMethod, type SubadminPermission, type Tenant } from '@/lib/api';
+import { api, type AuthSession, type LegalAcceptanceMethod, type PlatformPermission, type SubadminPermission, type Tenant } from '@/lib/api';
 import i18n from '@/i18n';
 
 interface AuthState {
@@ -9,6 +9,10 @@ interface AuthState {
   logout: () => Promise<void>;
   acceptPendingLegal: (method: LegalAcceptanceMethod) => Promise<void>;
   setTenant: (tenant: Tenant) => void;
+  /** Reemplaza la sesión (primera instalación, cambios en la propia cuenta). */
+  setSession: (session: AuthSession | null) => void;
+  /** Privilegios de plataforma: el dueño todos; el staff los que le otorgaron. */
+  canPlatform: (permission: PlatformPermission) => boolean;
   /** Permisos efectivos: el ADMIN tiene todos; el SUBADMIN los configurados por la empresa. */
   can: (permission: SubadminPermission) => boolean;
 }
@@ -75,7 +79,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [session],
   );
 
-  const value = useMemo(() => ({ session, ready, login, logout, acceptPendingLegal, setTenant, can }), [session, ready, login, logout, acceptPendingLegal, setTenant, can]);
+  const canPlatform = useCallback((permission: PlatformPermission) => Boolean(session?.platformPermissions?.includes(permission)), [session]);
+
+  const value = useMemo(
+    () => ({ session, ready, login, logout, acceptPendingLegal, setTenant, setSession, can, canPlatform }),
+    [session, ready, login, logout, acceptPendingLegal, setTenant, can, canPlatform],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
@@ -92,5 +101,13 @@ export function useSession(): AuthSession {
   return session;
 }
 
-export const homePathFor = (role: AuthSession['user']['role']) =>
-  role === 'SUPERADMIN' ? '/platform' : role === 'WORKER' ? '/driver' : '/company';
+export const homePathFor = (role: AuthSession['user']['role'], platformPermissions: readonly PlatformPermission[] = []) =>
+  role === 'SUPERADMIN'
+    ? '/platform'
+    : role === 'STAFF'
+      ? platformPermissions.includes('tenants.view')
+        ? '/platform'
+        : '/support'
+      : role === 'WORKER'
+        ? '/driver'
+        : '/company';
