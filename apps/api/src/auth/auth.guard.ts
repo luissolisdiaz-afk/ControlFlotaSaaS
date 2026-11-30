@@ -4,6 +4,7 @@ import type { UserRole } from '@prisma/client';
 import { ApiError } from '../common/api-error';
 import {
   ALLOW_SUSPENDED,
+  FEATURE,
   IS_PUBLIC,
   PERMISSION,
   PLATFORM_PERMISSION,
@@ -11,6 +12,7 @@ import {
   SKIP_LEGAL,
   type RequestWithPrincipal,
 } from '../common/decorators';
+import { effectiveFeatures, FEATURE_LABEL, type ProFeature } from '../common/features';
 import { platformPermissionsFor, type PlatformPermission } from '../common/platform-permissions';
 import type { Permission, Principal } from '../common/principal';
 import { ScopeService } from '../supervisors/scope.service';
@@ -83,6 +85,11 @@ export class AuthGuard implements CanActivate {
       }
     }
 
+    const feature = this.reflector.getAllAndOverride<ProFeature | undefined>(FEATURE, targets);
+    if (feature && principal.tenantId && !principal.features?.has(feature)) {
+      throw new ApiError('feature_not_in_plan', 403, `Tu plan no incluye ${FEATURE_LABEL[feature]}`, { feature });
+    }
+
     const permission = this.reflector.getAllAndOverride<Permission | undefined>(PERMISSION, targets);
     if (permission && (principal.role === 'ADMIN' || principal.role === 'SUBADMIN') && !principal.permissions.has(permission)) {
       throw new ApiError('missing_permission', 403, undefined, { permission });
@@ -108,7 +115,7 @@ export class AuthGuard implements CanActivate {
         vehicleScope: true,
         driverScope: true,
         groupScope: true,
-        tenant: { select: { status: true, settings: true, timezone: true, trialEndsAt: true } },
+        tenant: { select: { status: true, settings: true, timezone: true, trialEndsAt: true, featureOverrides: true, planRef: { select: { features: true } } } },
       },
     });
     if (!user || !user.isActive) throw new ApiError('unauthorized', 401);
@@ -119,6 +126,7 @@ export class AuthGuard implements CanActivate {
       role: user.role,
       tenantId: user.tenantId,
       tenantStatus: user.tenant?.status ?? null,
+      features: new Set(user.tenant ? effectiveFeatures(user.tenant.planRef.features, user.tenant.featureOverrides) : []),
       platformPermissions: platformPermissionsFor(user.role, user.permissions),
       ...(await this.scope.resolve(user)),
     };

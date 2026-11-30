@@ -32,6 +32,10 @@ import { MockPayments } from './payments-mock';
 import { MockLeaves } from './leaves-mock';
 import { CURRENT_TERMS_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockSubstitution, type MockUser } from './seed-data';
 import { MockSupport, platformPermissionsOf } from './support-mock';
+import { PRO_FEATURES, effectiveFeatures, type ProFeature } from '../types';
+
+/** Datos demo guardados antes de `plan.features`: lo que traía cada plan. */
+const DEFAULT_PLAN_FEATURES: Record<string, string[]> = { professional: [...PRO_FEATURES], enterprise: [...PRO_FEATURES] };
 import { MockReporting } from './reporting-mock';
 import { MockScoring } from './scoring-mock';
 import { MockKpis } from './kpis-mock';
@@ -170,7 +174,7 @@ export class MockApiClient implements ApiClient {
       accessToken: `mock.${user.id}`,
       refreshToken: `mock-refresh.${user.id}`,
       user: publicUser(user),
-      tenant: user.tenantId ? clone(this.tenantOf(db, user)) : null,
+      tenant: user.tenantId ? clone(this.withFeatures(db, this.tenantOf(db, user))) : null,
       pendingLegal: this.pendingLegal(db, user.id),
       access: this.accessOf(db, user),
       platformPermissions: platformPermissionsOf(user),
@@ -246,10 +250,23 @@ export class MockApiClient implements ApiClient {
       cancelledByName: nameOf(s.cancelledById),
     };
   }
+  /** Empresa con sus funciones Pro efectivas (plan + excepciones del dueño), como la API. */
+  private withFeatures(db: MockDb, t: Tenant): Tenant {
+    const plan = db.plans.find((p) => p.code === t.plan);
+    return { ...t, featureOverrides: t.featureOverrides ?? {}, features: effectiveFeatures(plan?.features ?? DEFAULT_PLAN_FEATURES[t.plan], t.featureOverrides) };
+  }
+  /** Guarda solo lo que difiere del plan. */
+  private normalizeOverrides(db: MockDb, planCode: string, wanted: Partial<Record<ProFeature, boolean>>) {
+    const planFeatures = db.plans.find((p) => p.code === planCode)?.features ?? [];
+    const out: Partial<Record<ProFeature, boolean>> = {};
+    for (const f of PRO_FEATURES) if (typeof wanted[f] === 'boolean' && wanted[f] !== planFeatures.includes(f)) out[f] = wanted[f];
+    return out;
+  }
+
   private usage(db: MockDb, t: Tenant): TenantWithUsage {
     const since = Date.now() - 30 * 86_400_000;
     return {
-      ...clone(t),
+      ...clone(this.withFeatures(db, t)),
       vehicleCount: db.vehicles.filter((v) => v.tenantId === t.id && !v.archivedAt).length,
       userCount: db.users.filter((u) => u.tenantId === t.id && u.isActive).length,
       demoDaysLeft: t.status === 'TRIAL' && t.trialEndsAt ? Math.max(0, Math.ceil((Date.parse(t.trialEndsAt) - Date.now()) / 86_400_000)) : null,
@@ -442,6 +459,7 @@ export class MockApiClient implements ApiClient {
       cancellationReason: null,
       cancelledAt: null,
       createdAt: now(),
+      featureOverrides: this.normalizeOverrides(db, input.plan, input.features ?? {}),
     };
     db.tenants.push(tenant);
     // La empresa nueva hereda las plantillas globales publicadas (copia propia editable)
@@ -476,8 +494,9 @@ export class MockApiClient implements ApiClient {
     const { db } = await this.me('SUPERADMIN');
     const t = db.tenants.find((x) => x.id === id);
     if (!t) throw new ApiError('not_found', 404);
-    const { kind, demoDays, ...fields } = patch;
+    const { kind, demoDays, features, ...fields } = patch;
     Object.assign(t, fields);
+    if (features !== undefined || fields.plan) t.featureOverrides = this.normalizeOverrides(db, t.plan, features ?? t.featureOverrides ?? {});
     if (kind === 'DEMO' || (kind === undefined && t.status === 'TRIAL' && demoDays)) {
       t.status = 'TRIAL';
       t.trialEndsAt = new Date(Date.now() + (demoDays ?? 14) * 86_400_000).toISOString();

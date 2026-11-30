@@ -5,7 +5,7 @@ import { memoryStorage } from 'multer';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service';
 import { ApiError, forbidden, notFound } from '../common/api-error';
-import { Roles, TenantUser } from '../common/decorators';
+import { RequireFeature, Roles, TenantUser } from '../common/decorators';
 import { canSeeDriver, type TenantPrincipal } from '../common/principal';
 import { parse, uuid } from '../common/zod';
 import { env } from '../config/env';
@@ -148,6 +148,7 @@ export class ErutService {
   }
 }
 
+@RequireFeature('expenses')
 @Controller('erut')
 @Roles('ADMIN', 'SUBADMIN', 'WORKER')
 export class ErutController {

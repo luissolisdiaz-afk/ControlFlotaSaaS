@@ -7,6 +7,22 @@ type Widen<T> = T extends string ? string : { [K in keyof T]: Widen<T[K]> };
 
 export const opsEs = {
   ops: {
+    features: {
+      title: 'Funciones Pro',
+      help: 'Vienen marcadas según el plan. Puedes activar o desactivar cada una para esta empresa, por ejemplo para cobrarla aparte o si el cliente no la quiere.',
+      ownerOnly: 'Solo el administrador de la plataforma puede cambiar las funciones Pro.',
+      inPlan: 'Incluida en el plan',
+      extra: 'Extra',
+      offNote: 'Desactivada para esta empresa.',
+      expenses: 'Rendición de gastos y e-RUT',
+      expensesHelp: 'Boletas y facturas con aprobación del supervisor o gerente, y la pestaña e-RUT.',
+      gps: 'Integración GPS',
+      gpsHelp: 'Conexión con Traccar, Wialon u otros servidores GPS, ubicación y avisos de movimiento.',
+      driver_scoring: 'Evaluación de conductores',
+      driver_scoringHelp: 'Puntaje de 1 a 100 por velocidad, conducción brusca y multas. Usa los datos del GPS.',
+      powerbi: 'Power BI / Excel',
+      powerbiHelp: 'Conexión de Power BI o Excel con los datos de la empresa.',
+    },
     nav: { team: 'Equipo interno', support: 'Soporte', tickets: 'Tickets de soporte' },
     setup: {
       title: 'Primera instalación',
@@ -183,6 +199,22 @@ export type OpsMessages = Widen<typeof opsEs>;
 
 export const opsEn: OpsMessages = {
   ops: {
+    features: {
+      title: 'Pro features',
+      help: 'They start checked according to the plan. You can turn each one on or off for this company, for example to charge it separately or if the customer does not want it.',
+      ownerOnly: 'Only the platform administrator can change Pro features.',
+      inPlan: 'Included in plan',
+      extra: 'Extra',
+      offNote: 'Turned off for this company.',
+      expenses: 'Expense reports and e-RUT',
+      expensesHelp: 'Receipts and invoices approved by the supervisor or manager, plus the e-RUT tab.',
+      gps: 'GPS integration',
+      gpsHelp: 'Connection to Traccar, Wialon or other GPS servers, location and movement alerts.',
+      driver_scoring: 'Driver scoring',
+      driver_scoringHelp: '1 to 100 score from speeding, harsh driving and fines. Uses GPS data.',
+      powerbi: 'Power BI / Excel',
+      powerbiHelp: 'Connect Power BI or Excel to the company data.',
+    },
     nav: { team: 'Internal team', support: 'Support', tickets: 'Support tickets' },
     setup: {
       title: 'First-time setup',
@@ -348,6 +380,22 @@ export const opsEn: OpsMessages = {
 
 export const opsPt: OpsMessages = {
   ops: {
+    features: {
+      title: 'Funções Pro',
+      help: 'Vêm marcadas conforme o plano. Você pode ativar ou desativar cada uma para esta empresa, por exemplo para cobrá-la à parte ou se o cliente não quiser.',
+      ownerOnly: 'Só o administrador da plataforma pode alterar as funções Pro.',
+      inPlan: 'Incluída no plano',
+      extra: 'Extra',
+      offNote: 'Desativada para esta empresa.',
+      expenses: 'Prestação de contas e e-RUT',
+      expensesHelp: 'Recibos e notas com aprovação do supervisor ou gerente, e a aba e-RUT.',
+      gps: 'Integração GPS',
+      gpsHelp: 'Conexão com Traccar, Wialon ou outros servidores GPS, localização e avisos de movimento.',
+      driver_scoring: 'Avaliação de motoristas',
+      driver_scoringHelp: 'Nota de 1 a 100 por velocidade, direção brusca e multas. Usa os dados do GPS.',
+      powerbi: 'Power BI / Excel',
+      powerbiHelp: 'Conexão do Power BI ou Excel com os dados da empresa.',
+    },
     nav: { team: 'Equipe interna', support: 'Suporte', tickets: 'Chamados de suporte' },
     setup: {
       title: 'Primeira instalação',

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { effectiveFeatures } from '../common/features';
 import { Prisma, type DrivingEventType, type TrafficFineCategory, type TrafficFineSeverity, type TrafficFineStatus } from '@prisma/client';
 import { ApiError, forbidden, notFound, unprocessable } from '../common/api-error';
 import { localDateKey, startOfLocalDay } from '../common/geo';
@@ -144,9 +145,9 @@ export class DriverScoringService {
   private async tenant(tenantId: string) {
     const t = await this.prisma.tenant.findUniqueOrThrow({
       where: { id: tenantId },
-      select: { timezone: true, settings: true, planRef: { select: { features: true, name: true } } },
+      select: { timezone: true, settings: true, featureOverrides: true, planRef: { select: { features: true, name: true } } },
     });
-    return { timeZone: t.timezone, settings: t.settings, rules: driverScoringRulesOf(t.settings), enabled: t.planRef.features.includes(SCORING_FEATURE), planName: t.planRef.name };
+    return { timeZone: t.timezone, settings: t.settings, rules: driverScoringRulesOf(t.settings), enabled: effectiveFeatures(t.planRef.features, t.featureOverrides).includes(SCORING_FEATURE), planName: t.planRef.name };
   }
 
   /** Empresa con la función en su plan; si no, 403 `feature_not_in_plan`. */

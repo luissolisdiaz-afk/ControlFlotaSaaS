@@ -6,7 +6,7 @@ import { useAuth, useSession } from '@/auth/auth-context';
 import { LanguageSelect } from '@/components/domain/language-select';
 import { Logo } from '@/components/domain/logo';
 import { Button } from '@/components/ui/button';
-import { api, type AuthSession, type PlatformPermission, type SubadminPermission, type UserRole } from '@/lib/api';
+import { api, hasFeature, type AuthSession, type PlatformPermission, type ProFeature, type SubadminPermission, type UserRole } from '@/lib/api';
 import { daysUntil, formatDate, fullName } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { LegalFooter } from './footer';
@@ -21,6 +21,8 @@ interface NavItem {
   /** Staff de la plataforma: privilegio que necesita para ver el ítem. */
   platform?: PlatformPermission;
   end?: boolean;
+  /** Función Pro que la empresa debe tener (plan o activada por el dueño). */
+  feature?: ProFeature;
   /** Se muestra solo si se cumple (p. ej. pestaña habilitada por el gerente). */
   when?: (s: AuthSession) => boolean;
 }
@@ -48,20 +50,20 @@ const NAV: NavItem[] = [
   { to: '/company/vacations', label: 'nav.vacations', icon: CalendarClock, roles: ['ADMIN'] },
   { to: '/company/templates', label: 'nav.templates', icon: ClipboardList, roles: ['ADMIN', 'SUBADMIN'], permission: 'templates.write' },
   { to: '/company/documents', label: 'documents.nav', icon: FileBadge, roles: ['ADMIN', 'SUBADMIN'] },
-  { to: '/company/expenses', label: 'expenses.nav', icon: Wallet, roles: ['ADMIN', 'SUBADMIN'] },
-  { to: '/company/erut', label: 'erut.nav', icon: IdCard, roles: ['ADMIN'] },
-  { to: '/company/erut', label: 'erut.nav', icon: IdCard, roles: ['SUBADMIN'], when: erutOn },
-  { to: '/company/driver-scoring', label: 'scoring.nav', icon: Award, roles: ['ADMIN', 'SUBADMIN'], permission: 'drivers.scoring' },
-  { to: '/company/power-bi', label: 'reporting.nav', icon: BarChart3, roles: ['SUBADMIN'], permission: 'reporting.connect' },
+  { to: '/company/expenses', label: 'expenses.nav', icon: Wallet, roles: ['ADMIN', 'SUBADMIN'], feature: 'expenses' },
+  { to: '/company/erut', label: 'erut.nav', icon: IdCard, roles: ['ADMIN'], feature: 'expenses' },
+  { to: '/company/erut', label: 'erut.nav', icon: IdCard, roles: ['SUBADMIN'], when: erutOn, feature: 'expenses' },
+  { to: '/company/driver-scoring', label: 'scoring.nav', icon: Award, roles: ['ADMIN', 'SUBADMIN'], permission: 'drivers.scoring', feature: 'driver_scoring' },
+  { to: '/company/power-bi', label: 'reporting.nav', icon: BarChart3, roles: ['SUBADMIN'], permission: 'reporting.connect', feature: 'powerbi' },
   { to: '/company/audit', label: 'nav.audit', icon: FileSearch, roles: ['ADMIN', 'SUBADMIN'], permission: 'submissions.view' },
-  { to: '/company/integrations', label: 'nav.integrations', icon: Satellite, roles: ['ADMIN'] },
+  { to: '/company/integrations', label: 'nav.integrations', icon: Satellite, roles: ['ADMIN'], feature: 'gps' },
   { to: '/company/settings', label: 'nav.settings', icon: Settings, roles: ['ADMIN'] },
   { to: BILLING_PATH, label: 'payments.nav', icon: CreditCard, roles: ['ADMIN'] },
   { to: '/driver', label: 'nav.home', icon: ClipboardCheck, roles: ['WORKER'], end: true },
   { to: '/driver/history', label: 'nav.history', icon: History, roles: ['WORKER'] },
   { to: '/driver/leaves', label: 'leaves.nav', icon: CalendarHeart, roles: ['WORKER'] },
-  { to: '/driver/expenses', label: 'rendicion.driverNav', icon: Wallet, roles: ['WORKER'], when: (s) => !!s.user.expensesEnabled },
-  { to: '/driver/erut', label: 'erut.nav', icon: IdCard, roles: ['WORKER'], when: erutOn },
+  { to: '/driver/expenses', label: 'rendicion.driverNav', icon: Wallet, roles: ['WORKER'], when: (s) => !!s.user.expensesEnabled, feature: 'expenses' },
+  { to: '/driver/erut', label: 'erut.nav', icon: IdCard, roles: ['WORKER'], when: erutOn, feature: 'expenses' },
   { to: '/support', label: 'ops.nav.support', icon: LifeBuoy, roles: ['ADMIN', 'SUBADMIN', 'WORKER'] },
   { to: '/preferences', label: 'nav.preferences', icon: SlidersHorizontal, roles: ['SUPERADMIN', 'STAFF', 'ADMIN', 'SUBADMIN', 'WORKER'] },
 ];
@@ -87,7 +89,8 @@ export function AppShell() {
       i.roles.includes(session.user.role) &&
       (!i.permission || session.user.role !== 'SUBADMIN' || can(i.permission)) &&
       (!i.platform || session.user.role !== 'STAFF' || canPlatform(i.platform)) &&
-      (!i.when || i.when(session)),
+      (!i.when || i.when(session)) &&
+      (!i.feature || hasFeature(session.tenant, i.feature)),
   );
   // Demo: días que quedan (aviso permanente para la empresa cliente).
   const demoEnds = session.tenant?.status === 'TRIAL' ? session.tenant.trialEndsAt : null;

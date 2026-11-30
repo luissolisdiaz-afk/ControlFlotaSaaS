@@ -440,6 +440,9 @@ model Tenant {
   // Permisos configurables del Subadmin y otras preferencias.
   // Forma: { "subadminPermissions": ["vehicles.write", "assignments.write", ...] }
   settings Json @default("{}") @db.JsonB
+  /// Funciones Pro activadas/desactivadas por el dueño para esta empresa, sin importar el plan:
+  /// {"gps": true, "powerbi": false}. Lo que no aparece sigue al plan (plans.features).
+  featureOverrides Json @default("{}") @map("feature_overrides") @db.JsonB
 
   suspendedAt     DateTime? @map("suspended_at") @db.Timestamptz(3)
   suspendedReason String?   @map("suspended_reason")

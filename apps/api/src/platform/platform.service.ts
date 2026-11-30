@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { featureOverridesOf as effectiveOverrides, normalizeOverrides, type FeatureOverrides } from '../common/features';
 import { Prisma, type Tenant } from '@prisma/client';
 import { ApiError, conflict, notFound } from '../common/api-error';
 import { serializeTenant, serializeUser } from '../common/serialize';
@@ -31,6 +32,7 @@ export interface TenantFieldsInput {
   distanceUnit: 'KM' | 'MI';
   volumeUnit: 'LITERS' | 'GALLONS';
   vehicleIdentifierLabel: string;
+  features?: FeatureOverrides;
 }
 
 export interface CreateTenantInput extends TenantFieldsInput {
@@ -116,7 +118,7 @@ export class PlatformService {
       const vehicleCount = get(vehicles, t.id);
       const plan = plans.find((p) => p.code === t.plan)!;
       return {
-      ...serializeTenant(t, { monthlyFee: Number(this.billing.price(plan, vehicleCount).subtotal), currency: plan.currency }),
+      ...serializeTenant(t, { monthlyFee: Number(this.billing.price(plan, vehicleCount).subtotal), currency: plan.currency }, plan.features),
       vehicleCount,
       userCount: get(users, t.id),
       submissionsLast30d: get(submissions, t.id),
@@ -175,6 +177,7 @@ export class PlatformService {
           settings: { subadminPermissions: ['dashboard.view', 'trips.view', 'submissions.view', 'alerts.manage', 'assignments.write', 'documents.review'] },
           trialEndsAt,
           currentPeriodEndsAt: trialEndsAt,
+          featureOverrides: normalizeOverrides(plan.features, input.features ?? {}),
         },
       });
       const admin = await tx.user.create({
@@ -200,13 +203,16 @@ export class PlatformService {
   async updateTenant(id: string, patch: UpdateTenantInput) {
     const current = await this.prisma.tenant.findUnique({ where: { id } });
     if (!current) throw notFound();
-    if (patch.plan) {
-      const plan = await this.prisma.plan.findUnique({ where: { code: patch.plan } });
-      if (!plan) throw new ApiError('unknown_plan', 422);
-    }
-    const { kind, demoDays, currentPeriodEndsAt, countryCode, ...fields } = patch;
+    const plan = await this.prisma.plan.findUnique({ where: { code: patch.plan ?? current.plan } });
+    if (!plan) throw new ApiError('unknown_plan', 422);
+    const { kind, demoDays, currentPeriodEndsAt, countryCode, features, plan: planCode, ...fields } = patch;
     const data: Prisma.TenantUpdateInput = {
       ...fields,
+      ...(planCode ? { planRef: { connect: { code: planCode } } } : {}),
+      // Funciones Pro: las pedidas o, si solo cambia el plan, las excepciones que ya tenía.
+      ...(features !== undefined || planCode
+        ? { featureOverrides: normalizeOverrides(plan.features, features ?? effectiveOverrides(current.featureOverrides)) }
+        : {}),
       ...(countryCode ? { countryCode: countryCode.toUpperCase() } : {}),
       currentPeriodEndsAt: currentPeriodEndsAt === undefined ? undefined : currentPeriodEndsAt ? new Date(currentPeriodEndsAt) : null,
     };

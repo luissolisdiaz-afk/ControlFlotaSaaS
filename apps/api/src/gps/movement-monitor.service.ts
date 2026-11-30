@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
+import { effectiveFeatures } from '../common/features';
 import { Prisma, type AlertSeverity } from '@prisma/client';
 import type { AlertNotifier } from '../alerts/alert-notifier.service';
 import { gpsRulesOf, type GpsRules } from '../common/serialize';
@@ -75,8 +76,8 @@ export class MovementMonitor implements OnModuleInit, OnApplicationShutdown {
   async runOnce(now = new Date(), onlyTenantId?: string): Promise<{ created: number; resolved: number }> {
     const tenants = await this.prisma.tenant.findMany({
       where: { status: { in: ['ACTIVE', 'TRIAL'] }, ...(onlyTenantId ? { id: onlyTenantId } : {}) },
-      select: { id: true, settings: true, timezone: true },
-    });
+      select: { id: true, settings: true, timezone: true, featureOverrides: true, planRef: { select: { features: true } } },
+    }).then((rows) => rows.filter((t) => effectiveFeatures(t.planRef.features, t.featureOverrides).includes('gps')));
     const totals = { created: 0, resolved: 0 };
     for (const t of tenants) {
       try {

@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
+import { effectiveFeatures } from '../common/features';
 import { Prisma, type GpsIntegration, type GpsProvider } from '@prisma/client';
 import { ApiError, notFound, unprocessable } from '../common/api-error';
 import { assertPublicUrl } from '../common/safe-url';
@@ -331,8 +332,10 @@ export class GpsService implements OnModuleInit, OnApplicationShutdown {
 
   /** Webhook: la integración ya fue autenticada por token. */
   async ingestWebhook(integrationId: string, body: unknown) {
-    const integration = await this.prisma.gpsIntegration.findUnique({ where: { id: integrationId } });
-    if (!integration || integration.status === 'PAUSED') throw notFound();
+    const row = await this.prisma.gpsIntegration.findUnique({ where: { id: integrationId }, include: { tenant: { select: { featureOverrides: true, planRef: { select: { features: true } } } } } });
+    if (!row || row.status === 'PAUSED') throw notFound();
+    const { tenant, ...integration } = row;
+    if (!effectiveFeatures(tenant.planRef.features, tenant.featureOverrides).includes('gps')) throw new ApiError('feature_not_in_plan', 403, 'El plan de la empresa no incluye la integración GPS');
     const adapter = this.adapter(integration.provider);
     if (!adapter.parseWebhook) throw new ApiError('webhook_not_supported', 400);
     const result = await this.ingest(integration, adapter.parseWebhook(body));
@@ -349,8 +352,16 @@ export class GpsService implements OnModuleInit, OnApplicationShutdown {
         where: { status: { in: ['ACTIVE', 'ERROR'] }, nextSyncAt: { lte: new Date() } },
         orderBy: { nextSyncAt: 'asc' },
         take: 20,
+        include: { tenant: { select: { featureOverrides: true, planRef: { select: { features: true } } } } },
       });
-      for (const integration of due) await this.syncOne(integration);
+      for (const { tenant, ...integration } of due) {
+        // Empresa sin la integración GPS (plan o el dueño la desactivó): no se consulta; se revisa de nuevo en una hora.
+        if (!effectiveFeatures(tenant.planRef.features, tenant.featureOverrides).includes('gps')) {
+          await this.prisma.gpsIntegration.update({ where: { id: integration.id }, data: { nextSyncAt: new Date(Date.now() + 3_600_000) } });
+          continue;
+        }
+        await this.syncOne(integration);
+      }
     } catch (e) {
       this.logger.error(`Sincronización GPS: ${(e as Error).message}`);
     } finally {

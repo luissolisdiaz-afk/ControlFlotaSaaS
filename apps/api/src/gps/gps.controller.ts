@@ -3,7 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import { GpsProvider } from '@prisma/client';
 import { z } from 'zod';
 import { notFound } from '../common/api-error';
-import { Public, RequirePermission, Roles, TenantUser } from '../common/decorators';
+import { Public, RequireFeature, RequirePermission, Roles, TenantUser } from '../common/decorators';
 import type { TenantPrincipal } from '../common/principal';
 import { optionalText, parse } from '../common/zod';
 import { verifyWebhookToken } from './credentials';
@@ -28,6 +28,7 @@ const updateSchema = createSchema.omit({ provider: true }).partial().extend({ pa
 const linkSchema = z.object({ integrationId: z.string().uuid(), externalId: z.string().trim().min(1).max(80) }).nullable();
 
 @Roles('ADMIN')
+@RequireFeature('gps')
 @Controller('integrations/gps')
 export class GpsController {
   constructor(private readonly gps: GpsService) {}
@@ -79,6 +80,7 @@ export class VehicleGpsLinkController {
   /** Vincula el vehículo a un equipo GPS: `{ integrationId, externalId }` o `null` para desvincular. */
   @Roles('ADMIN', 'SUBADMIN')
   @RequirePermission('vehicles.write')
+  @RequireFeature('gps')
   @Put(':id/gps-link')
   @HttpCode(204)
   async link(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {

@@ -6,7 +6,7 @@
 import { DATASETS } from '@reporting/datasets';
 import { ApiError, type ApiClient } from '../client';
 import type { ApiKey } from '../reporting-types';
-import type { UserRole } from '../types';
+import { effectiveFeatures, type UserRole } from '../types';
 import type { MockDb, MockUser } from './seed-data';
 
 type MockApiKey = ApiKey & { tenantId: string; createdById?: string };
@@ -22,6 +22,7 @@ interface Ctx {
 const MAX_ACTIVE_KEYS = 10;
 /** Planes demo que incluyen Power BI si los datos guardados son anteriores al campo `features`. */
 const DEFAULT_FEATURES: Record<string, string[]> = { professional: ['powerbi'], enterprise: ['powerbi'] };
+
 const DATASET_NAMES = DATASETS.map((d) => d.name);
 const clone = <T>(v: T): T => structuredClone(v);
 
@@ -44,8 +45,8 @@ export class MockReporting {
   private enabled(db: MockDb, tenantId: string): boolean {
     const tenant = db.tenants.find((t) => t.id === tenantId);
     const plan = db.plans.find((p) => p.code === tenant?.plan);
-    if (!plan) return false;
-    return (plan.features ?? DEFAULT_FEATURES[plan.code] ?? []).includes('powerbi');
+    if (!plan || !tenant) return false;
+    return effectiveFeatures(plan.features ?? DEFAULT_FEATURES[plan.code], tenant.featureOverrides).includes('powerbi');
   }
 
   private keys(db: MockDb): MockApiKey[] {

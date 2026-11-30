@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { effectiveFeatures } from '../common/features';
 import type { ApiKey } from '@prisma/client';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ApiError, notFound } from '../common/api-error';
@@ -68,8 +69,8 @@ export class ApiKeysService {
 
   /** ¿El plan de la empresa incluye la API de reportes? */
   async featureEnabled(tenantId: string): Promise<boolean> {
-    const t = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { planRef: { select: { features: true } } } });
-    return !!t?.planRef.features.includes(POWERBI_FEATURE);
+    const t = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { featureOverrides: true, planRef: { select: { features: true } } } });
+    return !!t && effectiveFeatures(t.planRef.features, t.featureOverrides).includes(POWERBI_FEATURE);
   }
 
   async list(owner: KeyOwner) {
@@ -122,7 +123,7 @@ export class ApiKeysService {
     const key = await this.prisma.apiKey.findUnique({
       where: { keyId },
       include: {
-        tenant: { select: { status: true, settings: true, planRef: { select: { features: true } } } },
+        tenant: { select: { status: true, settings: true, featureOverrides: true, planRef: { select: { features: true } } } },
         createdBy: { select: { id: true, role: true, isActive: true, permissions: true, vehicleScope: true, driverScope: true, groupScope: true } },
       },
     });
@@ -131,7 +132,7 @@ export class ApiKeysService {
     if (!key || !ok || key.revokedAt || (key.expiresAt && key.expiresAt.getTime() <= Date.now())) return null;
 
     if (key.tenant.status === 'SUSPENDED') throw new ApiError('tenant_suspended', 403, 'La cuenta de la empresa está suspendida');
-    if (!key.tenant.planRef.features.includes(POWERBI_FEATURE)) throw new ApiError('feature_not_in_plan', 403, 'El plan de la empresa no incluye la conexión con Power BI');
+    if (!effectiveFeatures(key.tenant.planRef.features, key.tenant.featureOverrides).includes(POWERBI_FEATURE)) throw new ApiError('feature_not_in_plan', 403, 'El plan de la empresa no incluye la conexión con Power BI');
 
     // Clave de un supervisor: sigue valiendo solo mientras esté activo y el gerente le mantenga el permiso.
     let scope: ReportScope | null = null;

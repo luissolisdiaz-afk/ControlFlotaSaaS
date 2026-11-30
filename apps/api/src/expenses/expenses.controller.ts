@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { memoryStorage } from 'multer';
 import { z } from 'zod';
 import { ApiError } from '../common/api-error';
-import { Roles, TenantUser } from '../common/decorators';
+import { RequireFeature, Roles, TenantUser } from '../common/decorators';
 import type { TenantPrincipal } from '../common/principal';
 import { dateOnly, optionalText, parse, uuid } from '../common/zod';
 import { env } from '../config/env';
@@ -79,6 +79,7 @@ const accessSchema = z.object({ enabled: z.boolean() }).strict();
  * conductores autorizados. El gasto del supervisor lo aprueba el Admin; el del conductor, su
  * supervisor. Reglas en `expense-rules.ts`.
  */
+@RequireFeature('expenses')
 @Controller('expenses')
 @Roles('ADMIN', 'SUBADMIN', 'WORKER')
 export class ExpensesController {

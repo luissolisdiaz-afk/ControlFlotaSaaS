@@ -1,4 +1,5 @@
 import type { TenantStatus, UserRole } from '@prisma/client';
+import type { ProFeature } from './features';
 import type { PlatformPermission } from './platform-permissions';
 
 /**
@@ -35,6 +36,8 @@ export interface Principal {
   /** Privilegios de plataforma: SUPERADMIN todos; STAFF los que le otorgó el Superadmin. */
   platformPermissions?: ReadonlySet<PlatformPermission>;
   tenantStatus: TenantStatus | null;
+  /** Funciones Pro efectivas de su empresa (vacío para usuarios de la plataforma). */
+  features?: ReadonlySet<ProFeature>;
   /** Permisos efectivos: ADMIN tiene todos; SUBADMIN los propios o, si no tiene, los de la empresa. */
   permissions: ReadonlySet<Permission>;
   /** Solo SUBADMIN: vehículos que puede ver. NULL = todos los de la empresa. */

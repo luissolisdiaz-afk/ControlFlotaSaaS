@@ -1705,7 +1705,8 @@ describe('API de reportes para Power BI (OData)', () => {
     const admin = (await login('admin@transportes-andinos.example')).accessToken;
     const created = await api('POST', '/tenant/reporting/keys', { token: admin, body: { name: 'Antes del cambio de plan' } });
     const auth = basic(created.body.key.keyId, created.body.secret);
-    await prisma.plan.update({ where: { code: 'professional' }, data: { features: [] } });
+    const plan = await prisma.plan.findUniqueOrThrow({ where: { code: 'professional' } });
+    await prisma.plan.update({ where: { code: 'professional' }, data: { features: plan.features.filter((f) => f !== 'powerbi') } });
     try {
       assert.equal((await api('POST', '/tenant/reporting/keys', { token: admin, body: { name: 'Nueva' } })).status, 403);
       const res = await odata('/Vehiculos', auth);
@@ -1713,7 +1714,7 @@ describe('API de reportes para Power BI (OData)', () => {
       assert.equal(res.body.code, 'feature_not_in_plan');
       assert.equal((await api('GET', '/tenant/reporting', { token: admin })).body.enabled, false);
     } finally {
-      await prisma.plan.update({ where: { code: 'professional' }, data: { features: ['powerbi', 'driver_scoring'] } });
+      await prisma.plan.update({ where: { code: 'professional' }, data: { features: plan.features } });
       await api('DELETE', `/tenant/reporting/keys/${created.body.key.id}`, { token: admin });
     }
   });
@@ -2673,5 +2674,50 @@ describe('panel del dueño: instalación, staff, tickets, demos y cuenta', () =>
     assert.equal(changed.status, 204);
     await login('conductor2@transportes-andinos.example', 'ConductorNueva1');
     await prisma.user.update({ where: { id: SEED_IDS.users.worker2 }, data: { passwordHash: await bcrypt.hash(PASSWORD, 4) } });
+  });
+});
+
+describe('funciones Pro: el plan las trae y el dueño las activa o desactiva por empresa', () => {
+  it('Plan Pro trae todas; el dueño apaga o prende cada una y la API lo respeta', async () => {
+    const sa = (await login('superadmin@controlflota.example')).accessToken;
+    const admin = (await login('admin@transportes-andinos.example')).accessToken;
+    const features = async () => (await api('GET', '/auth/me', { token: admin })).body.tenant.features as string[];
+    const patch = (body: object) => api('PATCH', `/platform/tenants/${SEED_IDS.tenant}`, { token: sa, body });
+    try {
+      assert.deepEqual((await features()).sort(), ['driver_scoring', 'expenses', 'gps', 'powerbi']);
+
+      // Pro sin GPS: lo demás sigue.
+      const off = await patch({ features: { gps: false } });
+      assert.equal(off.status, 200, JSON.stringify(off.body));
+      assert.deepEqual(off.body.featureOverrides, { gps: false });
+      assert.ok(!off.body.features.includes('gps'));
+      const gps = await api('GET', '/integrations/gps', { token: admin });
+      assert.equal(gps.status, 403);
+      assert.equal(gps.body.code, 'feature_not_in_plan');
+      assert.equal((await api('GET', '/expenses', { token: admin })).status, 200);
+
+      // Plan Básico: sin funciones Pro, salvo la que el dueño le activa aparte.
+      const basic = await patch({ plan: 'standard', features: { expenses: true, gps: false, powerbi: false, driver_scoring: false } });
+      assert.equal(basic.status, 200, JSON.stringify(basic.body));
+      assert.deepEqual(basic.body.featureOverrides, { expenses: true });
+      assert.deepEqual(await features(), ['expenses']);
+      assert.equal((await api('GET', '/expenses', { token: admin })).status, 200);
+      assert.equal((await api('GET', '/erut', { token: admin })).status, 200);
+      assert.equal((await api('GET', '/integrations/gps', { token: admin })).status, 403);
+      assert.equal((await api('GET', '/tenant/reporting', { token: admin })).body.enabled, false);
+      assert.equal((await api('GET', '/driver-scoring', { token: admin })).body.enabled, false);
+
+      // Sin la rendición: también se cierra el e-RUT.
+      await patch({ features: { expenses: false } });
+      assert.equal((await api('GET', '/expenses', { token: admin })).status, 403);
+      assert.equal((await api('GET', '/erut', { token: admin })).status, 403);
+
+      // El gerente de la empresa no puede tocar el endpoint del dueño.
+      assert.equal((await api('PATCH', `/platform/tenants/${SEED_IDS.tenant}`, { token: admin, body: { features: { gps: true } } })).status, 403);
+    } finally {
+      const back = await patch({ plan: 'professional', features: {} });
+      assert.equal(back.status, 200, JSON.stringify(back.body));
+      assert.deepEqual(back.body.featureOverrides, {});
+    }
   });
 });

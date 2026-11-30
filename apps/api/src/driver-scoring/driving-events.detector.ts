@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { effectiveFeatures } from '../common/features';
 import type { DrivingEventType, Prisma } from '@prisma/client';
 import type { GpsPosition } from '../gps/adapters/types';
 import { PrismaService } from '../prisma/prisma.service';
@@ -58,8 +59,8 @@ export class DrivingEventsDetector {
   private async tenantConfig(tenantId: string) {
     const cached = this.featureCache.get(tenantId);
     if (cached && Date.now() - cached.at < FEATURE_CACHE_MS) return cached;
-    const t = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { settings: true, planRef: { select: { features: true } } } });
-    const entry = { enabled: !!t?.planRef.features.includes(SCORING_FEATURE), settings: t?.settings ?? {}, at: Date.now() };
+    const t = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { settings: true, featureOverrides: true, planRef: { select: { features: true } } } });
+    const entry = { enabled: !!t && effectiveFeatures(t.planRef.features, t.featureOverrides).includes(SCORING_FEATURE), settings: t?.settings ?? {}, at: Date.now() };
     this.featureCache.set(tenantId, entry);
     return entry;
   }

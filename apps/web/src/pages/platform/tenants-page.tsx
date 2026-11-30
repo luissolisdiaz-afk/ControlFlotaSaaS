@@ -8,19 +8,23 @@ import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
-import { Input, Select } from '@/components/ui/input';
+import { Checkbox, Input, Select } from '@/components/ui/input';
 import { PageHeader, Spinner } from '@/components/ui/misc';
 import { Table, Td, Th, Tr } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
 import { useResource } from '@/hooks/use-resource';
 import { LOCALE_NAMES, SUPPORTED_LOCALES } from '@/i18n';
-import { api, type Plan, type TenantInput, type TenantWithUsage } from '@/lib/api';
+import { api, PRO_FEATURES, type Plan, type ProFeature, type TenantInput, type TenantWithUsage } from '@/lib/api';
 import { formatDate, formatMoney } from '@/lib/format';
 import { TenantUsersDialog } from './tenant-users-dialog';
 
 /** Formulario de empresa: el mismo para crear y para editar. `kind` = Demo o un plan pagado. */
-type Form = Omit<TenantInput, 'kind' | 'demoDays'> & { kind: 'DEMO' | 'PLAN'; demoDays: string };
+type Form = Omit<TenantInput, 'kind' | 'demoDays' | 'features'> & { kind: 'DEMO' | 'PLAN'; demoDays: string; features: Record<ProFeature, boolean> };
+
+/** Funciones Pro marcadas según lo que trae el plan. */
+const featuresOf = (list: readonly string[] | undefined): Record<ProFeature, boolean> =>
+  Object.fromEntries(PRO_FEATURES.map((f) => [f, !!list?.includes(f)])) as Record<ProFeature, boolean>;
 
 const EMPTY: Form = {
   name: '',
@@ -41,6 +45,7 @@ const EMPTY: Form = {
   adminFirstName: '',
   adminLastName: '',
   adminPhone: '',
+  features: featuresOf([]),
 };
 
 const TIMEZONES = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['UTC', 'America/Santiago'];
@@ -57,7 +62,9 @@ export function TenantsPage() {
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const errorMessage = useErrorMessage();
-  const { canPlatform } = useAuth();
+  const { canPlatform, session } = useAuth();
+  // Las funciones Pro se cobran: solo el dueño las activa o desactiva.
+  const isOwner = session?.user.role === 'SUPERADMIN';
   const canManage = canPlatform('tenants.manage');
   const canUsers = canPlatform('users.activate');
   const tenants = useResource(() => api.listTenants(), []);
@@ -84,13 +91,13 @@ export function TenantsPage() {
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setEditing((e) => (e ? { ...e, form: { ...e.form, [key]: value } } : e));
   const choosePlan = (code: string) => {
     const p = plans.data?.find((x) => x.code === code);
-    setEditing((e) => (e ? { ...e, form: { ...e.form, plan: code, ...(p ? { maxVehicles: p.maxVehicles, maxUsers: p.maxUsers } : {}) } } : e));
+    setEditing((e) => (e ? { ...e, form: { ...e.form, plan: code, features: featuresOf(p?.features), ...(p ? { maxVehicles: p.maxVehicles, maxUsers: p.maxUsers } : {}) } } : e));
   };
 
   const openCreate = () => {
     setFormError(null);
     const first = activePlans[0];
-    setEditing({ id: null, wasDemo: false, form: { ...EMPTY, plan: first?.code ?? EMPTY.plan, maxVehicles: first?.maxVehicles ?? 10, maxUsers: first?.maxUsers ?? 20 } });
+    setEditing({ id: null, wasDemo: false, form: { ...EMPTY, plan: first?.code ?? EMPTY.plan, features: featuresOf(first?.features), maxVehicles: first?.maxVehicles ?? 10, maxUsers: first?.maxUsers ?? 20 } });
   };
   const openEdit = (tn: TenantWithUsage) => {
     setFormError(null);
@@ -113,6 +120,7 @@ export function TenantsPage() {
         distanceUnit: tn.distanceUnit,
         volumeUnit: tn.volumeUnit,
         vehicleIdentifierLabel: tn.vehicleIdentifierLabel,
+        features: featuresOf(tn.features),
       },
     });
   };
@@ -138,6 +146,7 @@ export function TenantsPage() {
         distanceUnit: f.distanceUnit,
         volumeUnit: f.volumeUnit,
         vehicleIdentifierLabel: f.vehicleIdentifierLabel.trim(),
+        ...(isOwner ? { features: f.features } : {}),
       };
       if (editing.id) {
         // Demo existente sin días nuevos: se mantiene la fecha de término.
@@ -237,7 +246,10 @@ export function TenantsPage() {
                   </span>
                   {tenant.suspendedReason && tenant.suspendedReason !== 'Demo vencida' ? <span className="mt-1 block text-xs text-ink-muted">{tenant.suspendedReason}</span> : null}
                 </Td>
-                <Td>{planName(tenant.plan)}</Td>
+                <Td>
+                  {planName(tenant.plan)}
+                  <FeatureExceptions tenant={tenant} />
+                </Td>
                 <Td className="whitespace-nowrap text-right tabular">{formatMoney(tenant.monthlyFee, tenant.currency, i18n.language)}</Td>
                 <Td className="tabular">{t('superadmin.usageValue', { used: tenant.vehicleCount, max: tenant.maxVehicles })}</Td>
                 <Td className="tabular">{t('superadmin.usageValue', { used: tenant.userCount, max: tenant.maxUsers })}</Td>
@@ -313,6 +325,37 @@ export function TenantsPage() {
                 })()}
               </p>
             )}
+
+            <fieldset className="sm:col-span-2">
+              <legend className="mb-1 font-display text-lg font-semibold uppercase tracking-wider">{t('ops.features.title')}</legend>
+              <p className="mb-2 text-sm text-ink-muted">{isOwner ? t('ops.features.help') : t('ops.features.ownerOnly')}</p>
+              {PRO_FEATURES.map((ft) => {
+                const inPlan = !!plans.data?.find((x) => x.code === form.plan)?.features?.includes(ft);
+                const id = `feature-${ft}`;
+                return (
+                  <div key={ft} className="flex items-start gap-3 border-b border-line py-2.5 last:border-0">
+                    <Checkbox
+                      id={id}
+                      className="mt-0.5"
+                      disabled={!isOwner}
+                      checked={form.features[ft]}
+                      aria-describedby={`${id}-help`}
+                      onChange={(e) => set('features', { ...form.features, [ft]: e.target.checked })}
+                    />
+                    <div className="min-w-0">
+                      <label htmlFor={id} className="cursor-pointer font-semibold">
+                        {t(`ops.features.${ft}`)}{' '}
+                        <Badge tone={inPlan ? 'neutral' : 'info'}>{inPlan ? t('ops.features.inPlan') : t('ops.features.extra')}</Badge>
+                      </label>
+                      <p id={`${id}-help`} className="text-sm text-ink-muted">
+                        {t(`ops.features.${ft}Help`)}
+                        {inPlan && !form.features[ft] ? ` ${t('ops.features.offNote')}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </fieldset>
 
             <Field label={t('superadmin.tenantName')} required>
               {(p) => <Input {...p} required value={form.name} onChange={(e) => set('name', e.target.value)} />}
@@ -422,5 +465,17 @@ function KindOption({ checked, onSelect, label }: { checked: boolean; onSelect: 
     >
       {label}
     </button>
+  );
+}
+
+/** Excepciones del dueño respecto del plan: funciones Pro agregadas (+) o quitadas (−). */
+function FeatureExceptions({ tenant }: { tenant: TenantWithUsage }) {
+  const { t } = useTranslation();
+  const entries = Object.entries(tenant.featureOverrides ?? {}) as [ProFeature, boolean][];
+  if (!entries.length) return null;
+  return (
+    <span className="mt-1 block text-xs text-ink-muted">
+      {entries.map(([f, on]) => `${on ? '+' : '−'} ${t(`ops.features.${f}`)}`).join(' · ')}
+    </span>
   );
 }
