@@ -15,6 +15,7 @@ import type { ErutOverview, ExpenseApprovePatch, ExpenseDriverAccess, ExpenseFil
 import type { ChecklistRules } from '@contract/daily-requirement';
 import type { DocumentRules } from '@documents/prt-rules';
 import type { ApproveRenewalInput, CreateRenewalInput, DocumentRenewal, DocumentRenewalDetail, RenewalFilter } from './renewal-types';
+import type { ApproveLeaveInput, CreateLeaveInput, LeaveExtraction, LeaveFilter, LeaveRequest } from './leave-types';
 import type { ApiKey, ApiKeyInput, CreatedApiKey, ReportingOverview } from './reporting-types';
 import type {
   DriverScoreDetail,
@@ -469,6 +470,22 @@ export interface ApiClient {
   rejectRenewal(id: UUID, reason: string): Promise<DocumentRenewalDetail>;
   /** POST /document-renewals/:id/cancel (conductor, solo pendientes propias) */
   cancelRenewal(id: UUID): Promise<DocumentRenewalDetail>;
+
+  // Vacaciones y licencias médicas ------------------------------------------------------------
+  /** GET /leave-requests?status=&userId=&mine=&toReview=&from=&to= (conductor: las suyas; supervisor: las suyas y las de sus conductores) */
+  listLeaves(filter?: LeaveFilter): Promise<LeaveRequest[]>;
+  /** GET /leave-requests/:id */
+  getLeave(id: UUID): Promise<LeaveRequest>;
+  /** POST /leave-requests/extract — lee la licencia en PDF para autorrellenar (foto = MANUAL) */
+  extractLeave(fileKey: string): Promise<LeaveExtraction>;
+  /** POST /leave-requests — solicitar (propia) o registrar en nombre de otro (queda aprobada) */
+  createLeave(input: CreateLeaveInput): Promise<LeaveRequest>;
+  /** POST /leave-requests/:id/approve (supervisor: sus conductores; gerente: todos) */
+  approveLeave(id: UUID, input?: ApproveLeaveInput): Promise<LeaveRequest>;
+  /** POST /leave-requests/:id/reject — el motivo es obligatorio y lo ve quien la pidió */
+  rejectLeave(id: UUID, reason: string): Promise<LeaveRequest>;
+  /** POST /leave-requests/:id/cancel — retirar, anular o terminar hoy (vuelve antes) */
+  cancelLeave(id: UUID): Promise<LeaveRequest>;
   // --- Power BI / API de reportes (solo ADMIN) --------------------------------------------
   /** GET /tenant/reporting — función en el plan, URL OData, catálogo de tablas y claves */
   getReporting(): Promise<ReportingOverview>;

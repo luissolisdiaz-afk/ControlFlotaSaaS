@@ -9,6 +9,7 @@ import { kpisEn } from './kpis';
 import { extraEn } from './extra';
 import { vacationsEn } from './vacations';
 import { auditLogEn } from './audit-log';
+import { leavesEn } from './leaves';
 
 const en: Messages = {
   ...extraEn,
@@ -17,6 +18,7 @@ const en: Messages = {
   ...groupsEn,
   ...documentsEn,
   ...vacationsEn,
+  ...leavesEn,
   ...auditLogEn,
   ...reportingEn,
   ...scoringEn,
@@ -207,7 +209,7 @@ const en: Messages = {
     billing: 'Billing',
     messaging: 'Email & WhatsApp',
     integrations: 'GPS integrations',
-    vacations: 'Vacation & leave',
+    vacations: 'Supervisor cover',
   },
   auth: {
     title: 'Sign in',

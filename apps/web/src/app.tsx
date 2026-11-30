@@ -34,6 +34,8 @@ const DriverScoringPage = named(() => import('@/pages/company/driver-scoring-pag
 const ReportingPage = named(() => import('@/pages/company/reporting-page'), 'ReportingPage');
 const KpisPage = named(() => import('@/pages/company/kpis-page'), 'KpisPage');
 const DocumentsPage = named(() => import('@/pages/company/documents-page'), 'DocumentsPage');
+const LeavesPage = named(() => import('@/pages/company/leaves-page'), 'LeavesPage');
+const DriverLeavesPage = named(() => import('@/pages/driver/driver-leaves-page'), 'DriverLeavesPage');
 const IntegrationsPage = named(() => import('@/pages/company/integrations-page'), 'IntegrationsPage');
 const DriverHomePage = named(() => import('@/pages/driver/driver-home-page'), 'DriverHomePage');
 const ErutPage = named(() => import('@/pages/company/erut-page'), 'ErutPage');
@@ -91,12 +93,14 @@ export function App() {
                   <Route path="/company/expenses" element={guard(company, <ExpensesPage />)} />
                   <Route path="/company/driver-scoring" element={guard(company, <DriverScoringPage />)} />
                   <Route path="/company/kpis" element={guard(company, <KpisPage />)} />
+                  <Route path="/company/leaves" element={guard(company, <LeavesPage />)} />
                   <Route path="/company/power-bi" element={guard(['SUBADMIN'], <ReportingPage />)} />
                   <Route path="/company/vacations" element={guard(['ADMIN'], <VacationsPage />)} />
                   <Route path="/company/integrations" element={guard(['ADMIN'], <IntegrationsPage />)} />
                   <Route path="/company/settings" element={guard(['ADMIN'], <SettingsPage />)} />
                   <Route path="/driver" element={guard(['WORKER'], <DriverHomePage />)} />
                   <Route path="/driver/history" element={guard(['WORKER'], <DriverHistoryPage />)} />
+                  <Route path="/driver/leaves" element={guard(['WORKER'], <DriverLeavesPage />)} />
                   <Route path="/driver/expenses" element={guard(['WORKER'], <DriverExpensesPage />)} />
                   <Route path="/driver/erut" element={guard(['WORKER'], <ErutPage />)} />
                   <Route path="/company/erut" element={guard(company, <ErutPage />)} />

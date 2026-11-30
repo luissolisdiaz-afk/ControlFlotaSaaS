@@ -1,4 +1,4 @@
-import { AlertTriangle, ClipboardCheck, Flag, Lock, Route } from 'lucide-react';
+import { AlertTriangle, CalendarHeart, ClipboardCheck, Flag, Lock, Route } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -19,7 +19,7 @@ import { useErrorMessage } from '@/hooks/use-error-message';
 import { useResource } from '@/hooks/use-resource';
 import { api, type AlertSeverity, type RenewableDocumentType, type WorkerHome } from '@/lib/api';
 import { captureFix } from '@/lib/device/geolocation';
-import { DEFAULT_REGIONAL, formatDistance, formatTime, kmToUnit, unitToKm } from '@/lib/format';
+import { DEFAULT_REGIONAL, formatDate, formatDistance, formatTime, kmToUnit, unitToKm } from '@/lib/format';
 import { submitOrQueue } from '@/lib/offline/outbox';
 import { cn } from '@/lib/utils';
 
@@ -41,6 +41,21 @@ export function DriverHomePage() {
       <PageHeader title={t('worker.greeting', { name: session.user.firstName })} subtitle={t('worker.subtitle')} />
       {home.error ? <Callout tone="danger" role="alert">{errorMessage(home.error)}</Callout> : null}
       {home.loading && !home.data ? <Spinner /> : null}
+
+      {home.data?.currentLeave ? (
+        <Link to="/driver/leaves" className="mb-6 flex items-start gap-3 rounded-lg border-2 border-ok bg-ok-soft px-4 py-3 font-semibold text-ok no-underline hover:underline">
+          <CalendarHeart aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+          <span>
+            {home.data.currentLeave.phase === 'ONGOING'
+              ? t('leaves.home.ongoing', { kind: t(`vacations.kindLower.${home.data.currentLeave.kind}`), date: formatDate(home.data.currentLeave.endsOn, i18n.language) })
+              : t('leaves.home.upcoming', {
+                  kind: t(`vacations.kindLower.${home.data.currentLeave.kind}`),
+                  from: formatDate(home.data.currentLeave.startsOn, i18n.language),
+                  to: formatDate(home.data.currentLeave.endsOn, i18n.language),
+                })}
+          </span>
+        </Link>
+      ) : null}
 
       {trip ? (
         <section aria-labelledby="active-trip" className="mb-8 overflow-hidden rounded-lg border-2 border-info bg-surface animate-rise">

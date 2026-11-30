@@ -321,6 +321,8 @@ export class DataRetentionService implements OnModuleInit, OnApplicationShutdown
     await p.$transaction(
       async (tx) => {
         await tx.expenseInvoice.deleteMany({ where });
+        await tx.leaveRequest.deleteMany({ where }); // apunta a attachments (licencias)
+        await tx.vehicleDocumentRenewal.deleteMany({ where }); // sus archivos también apuntan a attachments
         await tx.summaryDelivery.deleteMany({ where });
         await tx.attachment.deleteMany({ where });
         await tx.maintenanceAlert.deleteMany({ where });
