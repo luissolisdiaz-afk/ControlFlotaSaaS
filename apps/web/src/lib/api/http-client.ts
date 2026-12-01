@@ -382,6 +382,27 @@ export class HttpApiClient implements ApiClient {
   approveLeave: ApiClient['approveLeave'] = (id, input = {}) => this.post(`/leave-requests/${id}/approve`, input);
   rejectLeave: ApiClient['rejectLeave'] = (id, reason) => this.post(`/leave-requests/${id}/reject`, { reason });
   cancelLeave: ApiClient['cancelLeave'] = (id) => this.post(`/leave-requests/${id}/cancel`);
+
+  // --- Historial de mantenciones --------------------------------------------------------------
+  listMaintenances: ApiClient['listMaintenances'] = (filter = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(filter)) if (v !== undefined && v !== null && v !== '' && v !== false) q.set(k, String(v));
+    return this.get(`/maintenances${q.size ? `?${q}` : ''}`);
+  };
+  getMaintenance: ApiClient['getMaintenance'] = (id) => this.get(`/maintenances/${id}`);
+  openMaintenance: ApiClient['openMaintenance'] = (input) => this.post('/maintenances', input);
+  registerMaintenance: ApiClient['registerMaintenance'] = (input) => this.post('/maintenances', input);
+  completeMaintenance: ApiClient['completeMaintenance'] = (id, input) => this.post(`/maintenances/${id}/complete`, input);
+  cancelMaintenance: ApiClient['cancelMaintenance'] = (id) => this.post(`/maintenances/${id}/cancel`);
+  requestMaintenanceChange: ApiClient['requestMaintenanceChange'] = (id, input) => this.post(`/maintenances/${id}/changes`, input);
+  approveMaintenanceChange: ApiClient['approveMaintenanceChange'] = (id, changeId, note) => this.post(`/maintenances/${id}/changes/${changeId}/approve`, { note: note ?? null });
+  rejectMaintenanceChange: ApiClient['rejectMaintenanceChange'] = (id, changeId, note) => this.post(`/maintenances/${id}/changes/${changeId}/reject`, { note });
+  getVehicleHistory: ApiClient['getVehicleHistory'] = (vehicleId, range = {}) => {
+    const q = new URLSearchParams();
+    if (range.from) q.set('from', range.from);
+    if (range.to) q.set('to', range.to);
+    return this.get(`/vehicles/${vehicleId}/history${q.size ? `?${q}` : ''}`);
+  };
   getReporting: ApiClient['getReporting'] = () => this.get('/tenant/reporting');
   createApiKey: ApiClient['createApiKey'] = (input) => this.post('/tenant/reporting/keys', input);
   revokeApiKey: ApiClient['revokeApiKey'] = (id) => this.del(`/tenant/reporting/keys/${id}`);

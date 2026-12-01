@@ -30,6 +30,7 @@ import { MockExpenses } from './expenses-mock';
 import { MockRenewals } from './renewals-mock';
 import { MockPayments } from './payments-mock';
 import { MockLeaves } from './leaves-mock';
+import { MockMaintenances } from './maintenances-mock';
 import { CURRENT_TERMS_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockSubstitution, type MockUser } from './seed-data';
 import { MockSupport, platformPermissionsOf } from './support-mock';
 import { PRO_FEATURES, effectiveFeatures, type ProFeature } from '../types';
@@ -117,6 +118,16 @@ export class MockApiClient implements ApiClient {
     me: (...roles) => this.me(...roles),
     persist: () => this.persist(),
     access: (db, user) => this.accessOf(db, user),
+    today: (db, tenantId) => this.todayOf(db, tenantId),
+    audit: (db, user, entry) => this.audit(db, user, entry),
+  });
+
+  /** Historial de mantenciones del vehículo (taller, vuelta y cambios autorizados por el gerente). */
+  private readonly maintenances = new MockMaintenances({
+    me: (...roles) => this.me(...roles),
+    persist: () => this.persist(),
+    access: (db, user) => this.accessOf(db, user),
+    visibleVehicleIds: (db, user) => this.visibleVehicleIds(db, user),
     today: (db, tenantId) => this.todayOf(db, tenantId),
     audit: (db, user, entry) => this.audit(db, user, entry),
   });
@@ -934,6 +945,8 @@ export class MockApiClient implements ApiClient {
     if (patch.unitLabel !== undefined) patch.unitLabel = patch.unitLabel?.trim() || null;
     if (patch.groupId === null) patch.unitLabel = null;
     this.checkUnit(db, v.tenantId, v.id, patch.groupId !== undefined ? patch.groupId : (v.groupId ?? null), patch.unitLabel !== undefined ? patch.unitLabel : (v.unitLabel ?? null));
+    // Como la API: con una pasada por taller abierta se vuelve registrando qué se le hizo.
+    if (patch.status && patch.status !== 'IN_MAINTENANCE' && patch.status !== v.status && this.maintenances.hasOpen(db, v.id)) throw new ApiError('maintenance_open', 409);
     Object.assign(v, patch);
     if (documents) {
       // Conserva el certificado de la renovación aprobada si el documento no cambió (igual que la API).
@@ -1631,6 +1644,16 @@ export class MockApiClient implements ApiClient {
   approveLeave: ApiClient['approveLeave'] = (id, input) => this.leaves.approve(id, input);
   rejectLeave: ApiClient['rejectLeave'] = (id, reason) => this.leaves.reject(id, reason);
   cancelLeave: ApiClient['cancelLeave'] = (id) => this.leaves.cancel(id);
+  listMaintenances: ApiClient['listMaintenances'] = (filter) => this.maintenances.list(filter);
+  getMaintenance: ApiClient['getMaintenance'] = (id) => this.maintenances.get(id);
+  openMaintenance: ApiClient['openMaintenance'] = (input) => this.maintenances.open(input);
+  registerMaintenance: ApiClient['registerMaintenance'] = (input) => this.maintenances.register(input);
+  completeMaintenance: ApiClient['completeMaintenance'] = (id, input) => this.maintenances.complete(id, input);
+  cancelMaintenance: ApiClient['cancelMaintenance'] = (id) => this.maintenances.cancel(id);
+  requestMaintenanceChange: ApiClient['requestMaintenanceChange'] = (id, input) => this.maintenances.requestChange(id, input);
+  approveMaintenanceChange: ApiClient['approveMaintenanceChange'] = (id, changeId, note) => this.maintenances.approveChange(id, changeId, note);
+  rejectMaintenanceChange: ApiClient['rejectMaintenanceChange'] = (id, changeId, note) => this.maintenances.rejectChange(id, changeId, note);
+  getVehicleHistory: ApiClient['getVehicleHistory'] = (vehicleId, range) => this.maintenances.history(vehicleId, range);
 
   // --- Facturas de gastos ---------------------------------------------------------------------------
   uploadExpense: ApiClient['uploadExpense'] = (file, input) => this.expenses.upload(file, input);

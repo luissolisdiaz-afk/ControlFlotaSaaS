@@ -16,6 +16,7 @@ import type { ChecklistRules } from '@contract/daily-requirement';
 import type { DocumentRules } from '@documents/prt-rules';
 import type { ApproveRenewalInput, CreateRenewalInput, DocumentRenewal, DocumentRenewalDetail, RenewalFilter } from './renewal-types';
 import type { ApproveLeaveInput, CreateLeaveInput, LeaveExtraction, LeaveFilter, LeaveRequest } from './leave-types';
+import type { CompleteMaintenanceInput, Maintenance, MaintenanceChangeInput, MaintenanceFilter, OpenMaintenanceInput, RegisterMaintenanceInput, VehicleHistory } from './maintenance-types';
 import type { ApiKey, ApiKeyInput, CreatedApiKey, ReportingOverview } from './reporting-types';
 import type { PaymentsApi } from './payment-types';
 import type {
@@ -545,6 +546,28 @@ export interface ApiClient extends PaymentsApi {
   rejectLeave(id: UUID, reason: string): Promise<LeaveRequest>;
   /** POST /leave-requests/:id/cancel — retirar, anular o terminar hoy (vuelve antes) */
   cancelLeave(id: UUID): Promise<LeaveRequest>;
+
+  // Historial de mantenciones del vehículo -----------------------------------------------------
+  /** GET /maintenances?vehicleId=&status=&pendingChanges= (supervisor: los vehículos de su alcance) */
+  listMaintenances(filter?: MaintenanceFilter): Promise<Maintenance[]>;
+  /** GET /maintenances/:id — con la versión original y todos los cambios */
+  getMaintenance(id: UUID): Promise<Maintenance>;
+  /** POST /maintenances — "Enviar a taller": abre la pasada y deja el vehículo en taller */
+  openMaintenance(input: OpenMaintenanceInput): Promise<Maintenance>;
+  /** POST /maintenances (con returnedOn) — registra una mantención ya hecha */
+  registerMaintenance(input: RegisterMaintenanceInput): Promise<Maintenance>;
+  /** POST /maintenances/:id/complete — volvió del taller: qué se le hizo; el vehículo vuelve a operar */
+  completeMaintenance(id: UUID, input: CompleteMaintenanceInput): Promise<Maintenance>;
+  /** POST /maintenances/:id/cancel — se envió por error */
+  cancelMaintenance(id: UUID): Promise<Maintenance>;
+  /** POST /maintenances/:id/changes — motivo obligatorio; el gerente lo aplica, el supervisor lo pide */
+  requestMaintenanceChange(id: UUID, input: MaintenanceChangeInput): Promise<Maintenance>;
+  /** POST /maintenances/:id/changes/:changeId/approve (solo gerente) */
+  approveMaintenanceChange(id: UUID, changeId: UUID, note?: string | null): Promise<Maintenance>;
+  /** POST /maintenances/:id/changes/:changeId/reject (solo gerente, nota obligatoria) */
+  rejectMaintenanceChange(id: UUID, changeId: UUID, note: string): Promise<Maintenance>;
+  /** GET /vehicles/:id/history — todo lo que le ha pasado al vehículo */
+  getVehicleHistory(vehicleId: UUID, range?: { from?: string; to?: string }): Promise<VehicleHistory>;
   // --- Power BI / API de reportes (solo ADMIN) --------------------------------------------
   /** GET /tenant/reporting — función en el plan, URL OData, catálogo de tablas y claves */
   getReporting(): Promise<ReportingOverview>;

@@ -1,10 +1,12 @@
-import { Layers, MapPin, Pencil, Plus, Satellite, Trash2 } from 'lucide-react';
+import { History, Layers, MapPin, Pencil, Plus, Satellite, Trash2 } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { useAuth, useSession } from '@/auth/auth-context';
 import { Plate } from '@/components/domain/plate';
 import { VehicleStatusBadge } from '@/components/domain/status';
 import { VehicleGroupsDialog } from '@/components/domain/vehicle-groups-dialog';
+import { useMaintenanceActions } from '@/components/maintenance/use-maintenance-actions';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
@@ -79,6 +81,12 @@ export function FleetPage() {
   const vehicles = useResource(() => api.listVehicles(), []);
   const templates = useResource(() => api.listTemplates('tenant'), []);
   const [filter, setFilter] = useState<VehicleStatus | ''>('');
+  // Pasadas por taller abiertas: "Habilitar" registra la vuelta (qué se le hizo).
+  const openVisits = useResource(() => api.listMaintenances({ status: 'IN_WORKSHOP' }), []);
+  const workshop = useMaintenanceActions(() => {
+    void vehicles.reload();
+    void openVisits.reload();
+  });
   const groups = useResource(() => api.listVehicleGroups(), []);
   const [groupFilter, setGroupFilter] = useState<string>('');
   const [groupsOpen, setGroupsOpen] = useState(false);
@@ -313,12 +321,28 @@ export function FleetPage() {
                         {t('common.edit')}
                       </Button>
                     ) : null}
-                    {canWrite && v.status === 'OPERATIONAL' ? (
-                      <Button size="sm" variant="ghost" onClick={() => void setStatus(v, 'IN_MAINTENANCE')}>{t('fleet.markWorkshop')}</Button>
+                    {canWrite && (v.status === 'OPERATIONAL' || v.status === 'MAINTENANCE_REQUIRED') ? (
+                      <Button size="sm" variant="ghost" onClick={() => workshop.sendToWorkshop(v)}>{t('fleet.markWorkshop')}</Button>
                     ) : null}
                     {canWrite && (v.status === 'IN_MAINTENANCE' || v.status === 'OUT_OF_SERVICE') ? (
-                      <Button size="sm" variant="ghost" onClick={() => void setStatus(v, 'OPERATIONAL')}>{t('fleet.markOperational')}</Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          const visit = openVisits.data?.find((m) => m.vehicleId === v.id);
+                          if (visit) workshop.completeVisit(visit, v);
+                          else void setStatus(v, 'OPERATIONAL');
+                        }}
+                      >
+                        {t('fleet.markOperational')}
+                      </Button>
                     ) : null}
+                    <Button size="sm" variant="ghost" asChild>
+                      <Link to={`/company/fleet/${v.id}/history`} aria-label={t('maintenance.historyOf', { vehicle: v.identifier })}>
+                        <History aria-hidden="true" />
+                        {t('maintenance.history')}
+                      </Link>
+                    </Button>
                     {isAdmin ? (
                       <Button size="sm" variant="ghost" className="text-danger" onClick={() => setArchiveTarget(v)} aria-label={`${t('fleet.archive')} ${v.identifier}`}>
                         <Trash2 aria-hidden="true" />
@@ -497,6 +521,8 @@ export function FleetPage() {
           }}
         />
       ) : null}
+
+      {workshop.dialogs}
 
       <ConfirmDialog
         open={archiveTarget !== null}
