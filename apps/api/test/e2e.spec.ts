@@ -931,7 +931,8 @@ describe('rendición de gastos: supervisor, Admin y conductor', () => {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
   const month = today.slice(0, 7);
   // Folios únicos por ejecución: la prueba se puede repetir sobre la misma base.
-  const run = String(Date.now()).slice(-7);
+  // Sin cero inicial: el folio se lee como número y el 0 de adelante se pierde.
+  const run = String(1_000_000 + (Date.now() % 9_000_000));
   const folio = (n: number) => `${run}${n}`;
   const invoicePdf = (folio: string, items: { description: string; quantity: number; unitPrice: number }[]) =>
     buildDemoInvoicePdf({
@@ -2557,19 +2558,26 @@ describe('panel del dueño: instalación, staff, tickets, demos y cuenta', () =>
     assert.equal(back.body.isActive, false);
   });
 
-  it('tickets: el conductor pregunta, soporte responde con nota interna oculta y el gerente ve los de su empresa', async () => {
+  it('tickets: el supervisor pregunta, soporte responde con nota interna oculta y el gerente ve los de su empresa; el conductor no usa tickets', async () => {
     const driver = (await login('conductor1@transportes-andinos.example')).accessToken;
     const admin = (await login('admin@transportes-andinos.example')).accessToken;
     const sub = (await login('supervisor@transportes-andinos.example')).accessToken;
-    const opened = await api('POST', '/support/tickets', { token: driver, body: { subject: 'No puedo subir la foto del odómetro', category: 'PROBLEM', body: 'Me da error al subir la foto.' } });
+    // Los conductores no tienen soporte por tickets.
+    assert.equal((await api('POST', '/support/tickets', { token: driver, body: { subject: 'Ayuda con la app', category: 'PROBLEM', body: 'No puedo subir la foto.' } })).status, 403);
+    assert.equal((await api('GET', '/support/tickets', { token: driver })).status, 403);
+
+    const opened = await api('POST', '/support/tickets', { token: sub, body: { subject: 'No puedo subir la foto del odómetro', category: 'PROBLEM', body: 'Me da error al subir la foto.' } });
     assert.equal(opened.status, 201, JSON.stringify(opened.body));
     assert.equal(opened.body.status, 'OPEN');
     assert.ok(opened.body.number > 0);
     const id = opened.body.id;
 
-    // El supervisor no ve tickets ajenos; el gerente sí (los de su empresa).
-    assert.equal((await api('GET', `/support/tickets/${id}`, { token: sub })).status, 404);
+    // El gerente ve los de su empresa; el supervisor no ve los ajenos.
     assert.ok((await api('GET', '/support/tickets', { token: admin })).body.items.some((t: any) => t.id === id));
+    const adminTicket = await api('POST', '/support/tickets', { token: admin, body: { subject: 'Consulta de facturación', category: 'BILLING', body: '¿Cuándo vence la factura?' } });
+    assert.equal(adminTicket.status, 201);
+    assert.equal((await api('GET', `/support/tickets/${adminTicket.body.id}`, { token: sub })).status, 404);
+    assert.equal((await api('GET', `/support/tickets/${id}`, { token: driver })).status, 403);
 
     const note = await api('POST', `/support/tickets/${id}/messages`, { token: sa, body: { body: 'Revisar compresión en Android', internal: true } });
     assert.equal(note.status, 201);
@@ -2578,14 +2586,14 @@ describe('panel del dueño: instalación, staff, tickets, demos y cuenta', () =>
     assert.equal(answer.body.status, 'WAITING_CUSTOMER');
     assert.ok(answer.body.assignedTo, 'quien responde se queda con el ticket');
 
-    const seen = await api('GET', `/support/tickets/${id}`, { token: driver });
+    const seen = await api('GET', `/support/tickets/${id}`, { token: sub });
     assert.equal(seen.body.messages.length, 2, 'el cliente no ve la nota interna');
     assert.ok(seen.body.messages.every((m: any) => !m.internal));
-    assert.equal((await api('POST', `/support/tickets/${id}/messages`, { token: driver, body: { body: 'x', internal: true } })).status, 403);
+    assert.equal((await api('POST', `/support/tickets/${id}/messages`, { token: sub, body: { body: 'x', internal: true } })).status, 403);
     // El cliente responde → vuelve a la cola; puede cerrarlo, pero no reasignarlo.
-    assert.equal((await api('POST', `/support/tickets/${id}/messages`, { token: driver, body: { body: 'Ya funciona, gracias' } })).body.status, 'OPEN');
-    assert.equal((await api('PATCH', `/support/tickets/${id}`, { token: driver, body: { priority: 'URGENT' } })).status, 403);
-    const closed = await api('PATCH', `/support/tickets/${id}`, { token: driver, body: { status: 'RESOLVED' } });
+    assert.equal((await api('POST', `/support/tickets/${id}/messages`, { token: sub, body: { body: 'Ya funciona, gracias' } })).body.status, 'OPEN');
+    assert.equal((await api('PATCH', `/support/tickets/${id}`, { token: sub, body: { priority: 'URGENT' } })).status, 403);
+    const closed = await api('PATCH', `/support/tickets/${id}`, { token: sub, body: { status: 'RESOLVED' } });
     assert.equal(closed.body.status, 'RESOLVED');
     assert.ok(closed.body.closedAt);
     const list = await api('GET', '/support/tickets?status=RESOLVED', { token: sa });

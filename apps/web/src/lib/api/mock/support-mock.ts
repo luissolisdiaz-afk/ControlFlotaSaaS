@@ -27,6 +27,9 @@ export function platformPermissionsOf(u: Pick<MockUser, 'role' | 'permissions'>)
   return (u.permissions as string[]).filter((p): p is PlatformPermission => (PLATFORM_PERMISSIONS as readonly string[]).includes(p));
 }
 
+/** Los conductores no usan el soporte por tickets (como la API). */
+const TICKET_ROLES = ['SUPERADMIN', 'STAFF', 'ADMIN', 'SUBADMIN'] as const;
+
 export class MockSupport {
   constructor(private readonly ctx: Ctx) {}
 
@@ -52,7 +55,7 @@ export class MockSupport {
     return { ...p, role: u.role as StaffMember['role'], permissions: platformPermissionsOf(u) };
   }
   private async load(id: string) {
-    const { db, user } = await this.ctx.me();
+    const { db, user } = await this.ctx.me(...TICKET_ROLES);
     const x = db as DbX;
     const t = (x.tickets ?? []).find((k) => k.id === id);
     if (!t || !this.visible(user, t)) throw new ApiError('not_found', 404);
@@ -61,7 +64,7 @@ export class MockSupport {
 
   // --- Tickets -------------------------------------------------------------------------------
   listTickets: ApiClient['listTickets'] = async (f = {}) => {
-    const { db, user } = await this.ctx.me();
+    const { db, user } = await this.ctx.me(...TICKET_ROLES);
     const x = db as DbX;
     const all = (x.tickets ?? []).filter((t) => this.visible(user, t));
     const q = f.q?.toLowerCase();
@@ -80,7 +83,7 @@ export class MockSupport {
     return this.out(db, t, user);
   };
   createTicket: ApiClient['createTicket'] = async (input) => {
-    const { db, user } = await this.ctx.me();
+    const { db, user } = await this.ctx.me(...TICKET_ROLES);
     const x = db as DbX;
     x.tickets ??= [];
     x.ticketSeq = (x.ticketSeq ?? 1000) + 1;
