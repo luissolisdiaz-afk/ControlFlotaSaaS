@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DEFAULT_GPS_RULES } from '../common/serialize';
-import { boxDiagonalM, checklistDay, checklistRulesOf, DEFAULT_CHECKLIST_RULES, isoWeekday, movedToday, pendingChecklists, type PendingInput, type VehicleActivity } from './daily-requirement';
+import { vehicleOperatesOn, boxDiagonalM, checklistDay, checklistRulesOf, DEFAULT_CHECKLIST_RULES, isoWeekday, movedToday, pendingChecklists, type PendingInput, type VehicleActivity } from './daily-requirement';
 
 const SUNDAY = '2026-11-29';
 const MONDAY = '2026-11-30';
@@ -88,5 +88,27 @@ describe('checklist diario', () => {
     const sfgh = moved.find((p) => p.vehicleId === 'sfgh')!;
     assert.equal(sfgh.reason, 'ACTIVITY');
     assert.equal(sfgh.drivers[0].onLeave, true);
+  });
+
+  it('días propios del móvil: 3 días a la semana, también en modo solo actividad; feriados valen igual', () => {
+    const lmv = [1, 3, 5]; // lunes, miércoles y viernes
+    const tuesday = checklistDay(DEFAULT_CHECKLIST_RULES, '2026-12-01');
+    assert.equal(vehicleOperatesOn(tuesday, lmv), false);
+    assert.equal(vehicleOperatesOn(checklistDay(DEFAULT_CHECKLIST_RULES, MONDAY), lmv), true);
+    assert.equal(vehicleOperatesOn(tuesday, []), true); // sin días propios: los de la empresa
+    const activityOnly = checklistRulesOf({ checklistRules: { requireWhen: 'ACTIVITY_ONLY' } });
+    assert.equal(vehicleOperatesOn(checklistDay(activityOnly, MONDAY), lmv), true);
+    const holiday = checklistRulesOf({ checklistRules: { holidays: [MONDAY] } });
+    assert.equal(vehicleOperatesOn(checklistDay(holiday, MONDAY), lmv), false);
+
+    const base = input();
+    const vehicles = base.vehicles.map((v) => (v.id === 'sfgh' ? { ...v, operatingDays: lmv } : v));
+    assert.deepEqual(pendingChecklists(tuesday, { ...base, vehicles }).map((p) => p.identifier), ['RKTB-21']);
+  });
+
+  it('en taller no se pide checklist ni se avisa, aunque se mueva', () => {
+    const day = checklistDay(DEFAULT_CHECKLIST_RULES, MONDAY);
+    const out = pendingChecklists(day, input({ activity: new Map([['pzlw', 'GPS' as VehicleActivity]]) }));
+    assert.ok(!out.some((p) => p.vehicleId === 'pzlw'));
   });
 });

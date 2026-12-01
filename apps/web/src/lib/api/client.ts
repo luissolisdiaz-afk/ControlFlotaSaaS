@@ -203,6 +203,8 @@ export interface VehicleInput {
   /** Excepción a la periodicidad de revisión técnica / gases (null = según el tipo de vehículo). */
   inspectionRegime?: Vehicle['inspectionRegime'];
   emissionsRegime?: Vehicle['emissionsRegime'];
+  /** Días de operación propios (ISO, 1 = lunes). Vacío = los de la empresa. */
+  operatingDays?: number[];
   notes?: string | null;
   documents?: Omit<VehicleDocument, 'id' | 'vehicleId'>[];
 }

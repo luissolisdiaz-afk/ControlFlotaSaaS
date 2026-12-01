@@ -31,6 +31,7 @@ export interface VehicleInput {
   unitLabel: string | null;
   inspectionRegime: InspectionRegime | null;
   emissionsRegime: InspectionRegime | null;
+  operatingDays?: number[];
   notes: string | null;
   documents?: VehicleDocumentInput[];
 }

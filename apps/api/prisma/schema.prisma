@@ -664,6 +664,10 @@ model Vehicle {
   inspectionRegime InspectionRegime? @map("inspection_regime")
   emissionsRegime  InspectionRegime? @map("emissions_regime") // NULL = según tipo / igual que la técnica
 
+  // Días de operación propios (ISO, 1 = lunes … 7 = domingo). Vacío = calendario de la empresa
+  // (settings.checklistRules). Esos días se le pide el checklist; los feriados de la empresa valen igual.
+  operatingDays Int[] @default([]) @map("operating_days") @db.SmallInt
+
   // Plantilla de checklist que se usa por defecto para este vehículo.
   defaultTemplateId String? @map("default_template_id") @db.Uuid
 

@@ -13,6 +13,10 @@
  *   marcados y que no estén en la lista de feriados) también se avisa a los vehículos operativos
  *   con conductor asignado aunque todavía no se hayan movido.
  * - Modo ACTIVITY_ONLY: solo se avisa cuando hubo actividad (flotas sin calendario fijo).
+ * - Un vehículo puede tener días de operación propios (p. ej. 3 días a la semana): esos días se le
+ *   pide el checklist aunque la empresa esté en ACTIVITY_ONLY, y los demás no (salvo actividad).
+ *   Los feriados de la empresa valen también para él. Sin días propios usa los de la empresa.
+ * - Vehículo en taller (IN_MAINTENANCE): no se pide checklist ni se avisa, aunque se mueva.
  * - Conductores con vacaciones o licencia médica aprobadas para hoy: no se les pide. Si todos
  *   los conductores del vehículo están ausentes, el vehículo no aparece por calendario; si
  *   igual se movió, se avisa (alguien lo usó sin checklist) y se marca quién está ausente.
@@ -104,8 +108,14 @@ export interface PendingChecklist {
   activity: VehicleActivity | null;
 }
 
+/** ¿Se le pide hoy el checklist por calendario a este vehículo? (sin contar la actividad) */
+export function vehicleOperatesOn(day: ChecklistDay, vehicleDays?: number[] | null): boolean {
+  if (!vehicleDays?.length) return day.operating;
+  return day.reason !== 'HOLIDAY' && vehicleDays.includes(isoWeekday(day.date));
+}
+
 export interface PendingInput {
-  vehicles: { id: string; identifier: string; status: string }[];
+  vehicles: { id: string; identifier: string; status: string; operatingDays?: number[] | null }[];
   assignments: { vehicleId: string; driverId: string; driverName: string; shiftLabel: string | null }[];
   /** Vehículos que ya tienen checklist de salida hoy. */
   checked: Set<string>;
@@ -132,7 +142,7 @@ export function pendingChecklists(day: ChecklistDay, input: PendingInput): Pendi
     if (activity) {
       const marked = assigned.map((d) => (input.absent?.has(d.driverId) ? { ...d, onLeave: true } : d));
       out.push({ vehicleId: v.id, identifier: v.identifier, drivers: marked, reason: 'ACTIVITY', activity });
-    } else if (day.operating && v.status === 'OPERATIONAL' && present.length) {
+    } else if (vehicleOperatesOn(day, v.operatingDays) && v.status === 'OPERATIONAL' && present.length) {
       out.push({ vehicleId: v.id, identifier: v.identifier, drivers: present, reason: 'SCHEDULED', activity: null });
     }
   }

@@ -203,6 +203,8 @@ export class MovementMonitor implements OnModuleInit, OnApplicationShutdown {
         archivedAt: null,
         externalGpsId: { not: null },
         lastKnownAt: { gte: lookbackStart },
+        // En taller lo mueve el mecánico (pruebas de ruta): no es uso sin ruta.
+        status: { not: 'IN_MAINTENANCE' },
         trips: { none: { status: 'IN_PROGRESS' } },
       },
       select: { id: true, identifier: true },
