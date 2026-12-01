@@ -1,11 +1,12 @@
-import { History, Layers, MapPin, Pencil, Plus, Satellite, Trash2 } from 'lucide-react';
+import { FileSpreadsheet, History, Layers, MapPin, Pencil, Plus, Satellite, Trash2 } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useAuth, useSession } from '@/auth/auth-context';
 import { Plate } from '@/components/domain/plate';
 import { VehicleStatusBadge } from '@/components/domain/status';
-import { OperatingDaysField } from '@/components/domain/operating-days-field';
+import { OperatingDaysField, scheduleOf, type ScheduleValue } from '@/components/domain/operating-days-field';
+import { OperatingDatesImportDialog } from '@/components/domain/operating-dates-import-dialog';
 import { VehicleGroupsDialog } from '@/components/domain/vehicle-groups-dialog';
 import { useMaintenanceActions } from '@/components/maintenance/use-maintenance-actions';
 import { Button } from '@/components/ui/button';
@@ -62,8 +63,8 @@ interface VehicleForm {
   /** '' = según el tipo de vehículo (configuración de la empresa) */
   inspectionRegime: InspectionRegime | '';
   emissionsRegime: InspectionRegime | '';
-  /** null = calendario de la empresa; si no, días ISO propios del móvil (1 = lunes). */
-  operatingDays: number[] | null;
+  /** Días de operación: un solo modo (empresa, semanal, calendario o planilla). */
+  schedule: ScheduleValue;
   notes: string;
   documents: DocDraft[];
 }
@@ -93,6 +94,9 @@ export function FleetPage() {
   const groups = useResource(() => api.listVehicleGroups(), []);
   const [groupFilter, setGroupFilter] = useState<string>('');
   const [groupsOpen, setGroupsOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  // Vuelve a leer las fechas del móvil abierto tras una carga por planilla.
+  const [scheduleKey, setScheduleKey] = useState(0);
   const groupName = (id: string | null | undefined) => groups.data?.groups.find((g) => g.id === id)?.name ?? null;
   const [editing, setEditing] = useState<Vehicle | 'new' | null>(null);
   const [form, setForm] = useState<VehicleForm | null>(null);
@@ -119,7 +123,7 @@ export function FleetPage() {
     setEditing(v);
     setForm(
       v === 'new'
-        ? { identifier: '', brand: '', model: '', year: String(new Date().getFullYear()), type: 'PICKUP', color: '', vin: '', odometer: '0', fuelCapacity: '', externalGpsProvider: '', externalGpsId: '', defaultTemplateId: '', groupId: groupFilter && groupFilter !== 'none' ? groupFilter : '', unitLabel: '', inspectionRegime: '', emissionsRegime: '', operatingDays: null, notes: '', documents: [] }
+        ? { identifier: '', brand: '', model: '', year: String(new Date().getFullYear()), type: 'PICKUP', color: '', vin: '', odometer: '0', fuelCapacity: '', externalGpsProvider: '', externalGpsId: '', defaultTemplateId: '', groupId: groupFilter && groupFilter !== 'none' ? groupFilter : '', unitLabel: '', inspectionRegime: '', emissionsRegime: '', schedule: scheduleOf(null), notes: '', documents: [] }
         : {
             identifier: v.identifier,
             brand: v.brand,
@@ -137,7 +141,7 @@ export function FleetPage() {
             unitLabel: v.unitLabel ?? '',
             inspectionRegime: v.inspectionRegime ?? '',
             emissionsRegime: v.emissionsRegime ?? '',
-            operatingDays: v.operatingDays?.length ? [...v.operatingDays] : null,
+            schedule: scheduleOf(v),
             notes: v.notes ?? '',
             documents: v.documents.map((d) => ({ type: d.type, number: d.number ?? '', expiresAt: d.expiresAt.slice(0, 10), issuedAt: d.issuedAt })),
           },
@@ -169,7 +173,10 @@ export function FleetPage() {
       unitLabel: form.groupId ? form.unitLabel.trim() || null : null,
       inspectionRegime: form.inspectionRegime || null,
       emissionsRegime: form.emissionsRegime || null,
-      operatingDays: form.operatingDays ?? [],
+      scheduleMode: form.schedule.mode,
+      operatingDays: form.schedule.mode === 'WEEKLY' ? form.schedule.days : undefined,
+      // El calendario se envía solo si se abrió en este formulario (si no, se conserva el guardado).
+      ...(form.schedule.mode === 'CALENDAR' && form.schedule.calendar ? { calendarDates: form.schedule.calendar } : {}),
       notes: form.notes.trim() || null,
       documents: form.documents.filter((d) => d.expiresAt).map((d) => ({ type: d.type, name: null, number: d.number || null, issuedAt: d.issuedAt ?? null, expiresAt: d.expiresAt })),
     };
@@ -216,8 +223,16 @@ export function FleetPage() {
         subtitle={t('fleet.subtitle')}
         actions={
           // Dar de alta vehículos es exclusivo del Admin de la empresa.
-          isAdmin ? (
+          isAdmin || canWrite ? (
             <div className="flex flex-wrap gap-2">
+              {canWrite ? (
+                <Button variant="outline" onClick={() => setImportOpen(true)}>
+                  <FileSpreadsheet aria-hidden="true" />
+                  {t('fleet.importDays.open')}
+                </Button>
+              ) : null}
+              {isAdmin ? (
+              <>
               <Button variant="outline" onClick={() => setGroupsOpen(true)}>
                 <Layers aria-hidden="true" />
                 {t('groups.manage')}
@@ -226,6 +241,8 @@ export function FleetPage() {
                 <Plus aria-hidden="true" />
                 {t('fleet.newVehicle')}
               </Button>
+              </>
+              ) : null}
             </div>
           ) : null
         }
@@ -479,7 +496,13 @@ export function FleetPage() {
               )}
             </Field>
 
-            <OperatingDaysField value={form.operatingDays} onChange={(d) => set('operatingDays', d)} />
+            <OperatingDaysField
+              key={scheduleKey}
+              vehicleId={editing && editing !== 'new' ? editing.id : null}
+              value={form.schedule}
+              onChange={(v) => set('schedule', v)}
+              onOpenImport={editing && editing !== 'new' ? () => setImportOpen(true) : undefined}
+            />
 
             <fieldset className="sm:col-span-2 lg:col-span-3">
               <legend className="font-display text-lg font-semibold uppercase tracking-wider">{t('fleet.documents')}</legend>
@@ -525,6 +548,22 @@ export function FleetPage() {
           onChanged={() => {
             void groups.reload();
             void vehicles.reload();
+          }}
+        />
+      ) : null}
+
+      {canWrite ? (
+        <OperatingDatesImportDialog
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          vehicles={vehicles.data ?? []}
+          onDone={(r) => {
+            void vehicles.reload();
+            // Si el formulario del móvil está abierto y venía en la planilla, refleja el nuevo modo.
+            if (editing && editing !== 'new' && r.vehicles.some((v) => v.vehicleId === editing.id)) {
+              setForm((f) => (f ? { ...f, schedule: { ...f.schedule, mode: 'IMPORT' } } : f));
+              setScheduleKey((k) => k + 1);
+            }
           }}
         />
       ) : null}
