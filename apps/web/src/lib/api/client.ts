@@ -507,8 +507,8 @@ export interface ApiClient extends PaymentsApi {
   setExpenseDriverAccess(driverId: UUID, enabled: boolean): Promise<ExpenseDriverAccess>;
   /** GET /erut — el propio e-RUT y el de las personas que maneja */
   getErut(): Promise<ErutOverview>;
-  /** POST /erut (multipart: file PDF + userIds?) — vacío = el propio */
-  uploadErut(file: File, userIds?: UUID[]): Promise<ErutOverview>;
+  /** POST /erut (multipart: file PDF + userId?) — vacío = el propio. Un e-RUT por persona. */
+  uploadErut(file: File, userId?: UUID): Promise<ErutOverview>;
   /** DELETE /erut/:userId */
   deleteErut(userId: UUID): Promise<void>;
   /** DELETE /expenses/:id */

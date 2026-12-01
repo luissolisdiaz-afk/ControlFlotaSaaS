@@ -347,9 +347,9 @@ export class HttpApiClient implements ApiClient {
   listExpenseDrivers: ApiClient['listExpenseDrivers'] = () => this.get('/expenses/drivers');
   setExpenseDriverAccess: ApiClient['setExpenseDriverAccess'] = (id, enabled) => this.request('PUT', `/expenses/drivers/${id}`, { enabled });
   getErut: ApiClient['getErut'] = () => this.get('/erut');
-  uploadErut: ApiClient['uploadErut'] = (file, userIds) => {
+  uploadErut: ApiClient['uploadErut'] = (file, userId) => {
     const form = new FormData();
-    if (userIds?.length) form.append('userIds', userIds.join(','));
+    if (userId) form.append('userId', userId);
     form.append('file', file);
     return this.request('POST', '/erut', form);
   };

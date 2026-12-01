@@ -17,15 +17,10 @@ import { UploadsModule } from '../uploads/uploads.controller';
 import { erutEnabledOf } from './erut-settings';
 
 
-/** Varios destinatarios del mismo PDF (p. ej. el e-RUT de la empresa para todos los conductores). */
-const MAX_TARGETS = 200;
+/** Cada persona tiene su propio e-RUT: se sube de a uno (sin carga masiva). */
 const uploadSchema = z.object({
-  /** UUIDs separados por coma. Vacío = el propio e-RUT. */
-  userIds: z
-    .string()
-    .optional()
-    .transform((v) => [...new Set((v ?? '').split(',').map((s) => s.trim()).filter(Boolean))])
-    .pipe(z.array(uuid).max(MAX_TARGETS)),
+  /** Dueño del e-RUT. Vacío = el propio. */
+  userId: z.preprocess((v) => (v === '' ? undefined : v), uuid.optional()),
 });
 
 type ErutRow = { userId: string; createdAt: Date; uploadedBy: { firstName: string; lastName: string }; attachment: { storageKey: string; sizeBytes: number } };
@@ -99,13 +94,16 @@ export class ErutService {
     }
   }
 
-  async upload(user: TenantPrincipal, file: { buffer: Buffer }, userIds: string[]) {
+  async upload(user: TenantPrincipal, file: { buffer: Buffer }, userId?: string) {
     if (!(await this.enabled(user.tenantId))) throw new ApiError('erut_disabled', 403, 'El Admin no ha habilitado el e-RUT');
     if (sniffMime(file.buffer)?.mime !== 'application/pdf') throw new ApiError('pdf_required', 415, 'El e-RUT debe ser un PDF');
-    const targets = userIds.length ? userIds : [user.userId];
+    const targets = [userId ?? user.userId];
     await this.assertCanManage(user, targets);
+    // El e-RUT es personal: el mismo archivo no puede quedar a nombre de otra persona.
+    const sha = createHash('sha256').update(file.buffer).digest('hex');
+    const taken = await this.prisma.erutDocument.findFirst({ where: { tenantId: user.tenantId, userId: { not: targets[0] }, attachment: { sha256: sha } }, select: { id: true } });
+    if (taken) throw new ApiError('erut_belongs_to_other', 409, 'Este e-RUT ya está cargado a otra persona');
     const body = (await compressPdf(file.buffer, true)) ?? file.buffer;
-    const sha = createHash('sha256').update(body).digest('hex');
     const replaced: string[] = [];
     // Una copia por persona: cada una se reemplaza o borra sin tocar las demás.
     for (const target of targets) {
@@ -160,14 +158,14 @@ export class ErutController {
     return this.erut.overview(user);
   }
 
-  /** multipart: `file` (PDF) + `userIds?` (UUIDs separados por coma; vacío = el propio). */
+  /** multipart: `file` (PDF) + `userId?` (vacío = el propio). Un e-RUT por persona. */
   @Post()
   @Roles('ADMIN', 'SUBADMIN')
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: env().UPLOAD_MAX_BYTES, files: 1, fields: 5 } }))
   upload(@TenantUser() user: TenantPrincipal, @UploadedFile() file: Express.Multer.File | undefined, @Body() body: unknown) {
-    const { userIds } = parse(uploadSchema, body ?? {});
+    const { userId } = parse(uploadSchema, body ?? {});
     if (!file) throw new ApiError('file_required', 422);
-    return this.erut.upload(user, file, userIds);
+    return this.erut.upload(user, file, userId);
   }
 
   @Delete(':userId')

@@ -527,22 +527,23 @@ export class MockExpenses {
     };
   };
 
-  uploadErut: ApiClient['uploadErut'] = async (file, userIds) => {
+  uploadErut: ApiClient['uploadErut'] = async (file, userId) => {
     const c = await this.erutCtx();
     if (c.user.role === 'WORKER') throw new ApiError('forbidden', 403);
     if (!c.enabled) throw new ApiError('erut_disabled', 403);
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (sniff(bytes) !== 'application/pdf') throw new ApiError('pdf_required', 415);
-    const targets = userIds?.length ? userIds : [c.user.id];
-    for (const id of targets) {
-      const u = c.db.users.find((x) => x.id === id);
-      if (id !== c.user.id && (!u || !c.manages(u))) throw new ApiError('user_not_found', 404);
-    }
-    for (const id of targets) {
+    const id = userId ?? c.user.id;
+    const u = c.db.users.find((x) => x.id === id);
+    if (id !== c.user.id && (!u || !c.manages(u))) throw new ApiError('user_not_found', 404);
+    // El e-RUT es personal: el mismo archivo no puede quedar a nombre de otra persona.
+    const dataUrl = toDataUrl(bytes);
+    if (Object.entries(c.eruts).some(([owner, f]) => owner !== id && c.db.files[f.fileKey] === dataUrl)) throw new ApiError('erut_belongs_to_other', 409);
+    {
       const old = c.eruts[id];
       if (old) delete c.db.files[old.fileKey];
       const key = `erut/${crypto.randomUUID()}`;
-      c.db.files[key] = toDataUrl(bytes);
+      c.db.files[key] = dataUrl;
       c.eruts[id] = { fileKey: key, fileSizeBytes: bytes.length, uploadedByName: `${c.user.firstName} ${c.user.lastName}`, uploadedAt: new Date().toISOString() };
     }
     await this.ctx.persist();
