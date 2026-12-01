@@ -700,6 +700,14 @@ export const PRO_FEATURES = ['expenses', 'gps', 'driver_scoring', 'powerbi'] as 
 export type ProFeature = (typeof PRO_FEATURES)[number];
 
 /** ¿La empresa tiene la función Pro? */
+/** Tipos de aprobación que esperan al gerente o al supervisor (GET /approvals/pending). */
+export type ApprovalKind = 'leaves' | 'expenses' | 'renewals' | 'maintenance';
+export interface PendingApprovals {
+  total: number;
+  /** Solo los tipos con algo pendiente que esta persona puede aprobar. */
+  items: { kind: ApprovalKind; count: number }[];
+}
+
 export function hasFeature(tenant: Pick<Tenant, 'features'> | null | undefined, feature: ProFeature): boolean {
   return !!tenant?.features?.includes(feature);
 }

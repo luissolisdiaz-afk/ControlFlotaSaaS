@@ -13,6 +13,7 @@ import { auditLogEn } from './audit-log';
 import { paymentsEn } from './payments';
 import { leavesEn } from './leaves';
 import { maintenanceEn } from './maintenance';
+import { approvalsEn } from './approvals';
 
 const en: Messages = {
   ...extraEn,
@@ -23,6 +24,7 @@ const en: Messages = {
   ...vacationsEn,
   ...leavesEn,
   ...maintenanceEn,
+  ...approvalsEn,
   ...auditLogEn,
   ...opsEn,
   ...reportingEn,

@@ -165,5 +165,5 @@ export class ExpensesController {
   }
 }
 
-@Module({ imports: [UploadsModule], controllers: [ExpensesController], providers: [ExpensesService] })
+@Module({ imports: [UploadsModule], controllers: [ExpensesController], providers: [ExpensesService], exports: [ExpensesService] })
 export class ExpensesModule {}

@@ -9,7 +9,7 @@
  *
  * Al lado de cada método se indica el endpoint REST que debe exponer el Paso 3.
  */
-import type { PaymentMethod } from './types';
+import type { PaymentMethod, PendingApprovals } from './types';
 import type { AnswerMap } from '@/lib/checklist/types';
 import type { ErutOverview, ExpenseApprovePatch, ExpenseDriverAccess, ExpenseFilter, ExpenseInvoice, ExpensePatch, ExpenseSummary, ExpenseUploadInput } from './expense-types';
 import type { ChecklistRules } from '@contract/daily-requirement';
@@ -482,6 +482,8 @@ export interface ApiClient extends PaymentsApi {
   /** POST /checklist-templates/:id/archive */
   archiveTemplate(id: UUID): Promise<ChecklistTemplate>;
 
+  /** GET /approvals/pending: lo que espera la decisión de esta persona (gerente o supervisor). */
+  getPendingApprovals(): Promise<PendingApprovals>;
   /** GET /dashboard/company */
   getCompanyKpis(): Promise<CompanyKpis>;
   /** GET /alerts */

@@ -305,6 +305,7 @@ export class HttpApiClient implements ApiClient {
   cloneTemplate: ApiClient['cloneTemplate'] = (id) => this.post(`/checklist-templates/${id}/clone`);
   publishTemplate: ApiClient['publishTemplate'] = (id) => this.post(`/checklist-templates/${id}/publish`);
   archiveTemplate: ApiClient['archiveTemplate'] = (id) => this.post(`/checklist-templates/${id}/archive`);
+  getPendingApprovals: ApiClient['getPendingApprovals'] = () => this.get('/approvals/pending');
   getCompanyKpis: ApiClient['getCompanyKpis'] = () => this.get('/dashboard/company');
   listAlerts: ApiClient['listAlerts'] = (filter) => {
     const qs = filter?.status?.length ? `?status=${filter.status.join(',')}` : '';

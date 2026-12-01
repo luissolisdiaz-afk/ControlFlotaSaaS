@@ -2375,9 +2375,16 @@ describe('vacaciones y licencias médicas de conductores y supervisores', () => 
     assert.deepEqual(inbox.body.map((l: any) => l.id), [req.body.id]);
     assert.equal(inbox.body[0].canReview, true);
     assert.equal((await api('GET', '/dashboard/company', { token: sup })).body.pendingLeaves, 1);
+    // Aviso "Por aprobar" (panel y barra lateral): el supervisor lo ve; el conductor no tiene acceso.
+    const pendingSup = await api('GET', '/approvals/pending', { token: sup });
+    assert.equal(pendingSup.status, 200, JSON.stringify(pendingSup.body));
+    assert.equal(pendingSup.body.items.find((i: any) => i.kind === 'leaves')?.count, 1);
+    assert.equal(pendingSup.body.total, pendingSup.body.items.reduce((s: number, i: any) => s + i.count, 0));
+    assert.equal((await api('GET', '/approvals/pending', { token: w1 })).status, 403);
 
     const ok = await api('POST', `/leave-requests/${req.body.id}/approve`, { token: sup, body: { note: 'Buen viaje' } });
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal((await api('GET', '/approvals/pending', { token: sup })).body.items.find((i: any) => i.kind === 'leaves'), undefined, 'aprobada, ya no aparece por aprobar');
     assert.deepEqual([ok.body.status, ok.body.phase, ok.body.reviewNote], ['APPROVED', 'ONGOING', 'Buen viaje']);
     assert.equal((await api('POST', `/leave-requests/${req.body.id}/approve`, { token: admin, body: {} })).body.code, 'leave_not_pending');
     assert.ok(/\[leave_decided\]/.test(logs), 'avisa al conductor por correo');
