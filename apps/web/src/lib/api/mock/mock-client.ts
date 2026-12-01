@@ -748,7 +748,14 @@ export class MockApiClient implements ApiClient {
       if (patch.permissions !== undefined || patch.vehicleScope !== undefined || patch.driverScope !== undefined || patch.groupScope !== undefined) throw new ApiError('forbidden', 403);
     }
     const before = { permissions: target.permissions, vehicleScope: target.vehicleScope, driverScope: target.driverScope, groupScope: target.groupScope };
-    Object.assign(target, patch, patch.email ? { email: patch.email.trim().toLowerCase() } : {});
+    // El supervisor puede cambiar el correo de sus conductores; el suyo solo lo cambia el gerente.
+    const newEmail = patch.email?.trim().toLowerCase();
+    const previousEmail = target.email;
+    if (newEmail && newEmail !== previousEmail && db.users.some((u) => u.id !== target.id && u.email === newEmail)) throw new ApiError('email_taken', 409);
+    Object.assign(target, patch, newEmail ? { email: newEmail } : {});
+    if (newEmail && newEmail !== previousEmail) {
+      this.audit(db, user, { action: 'user.email_changed', entityType: 'user', entityId: target.id, data: { name: `${target.firstName} ${target.lastName}`, before: previousEmail, after: newEmail } });
+    }
     if (target.role !== 'SUBADMIN') {
       target.permissions = null;
       target.vehicleScope = null;

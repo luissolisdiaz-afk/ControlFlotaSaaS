@@ -10,6 +10,7 @@ export const AUDIT_ACTIONS = [
   'substitution.ended_early',
   'user.created',
   'user.scope_changed',
+  'user.email_changed',
   'document_renewal.approved',
   'document_renewal.rejected',
   'vehicle_group.created',
