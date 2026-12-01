@@ -508,6 +508,14 @@ describe('motor de checklists', () => {
     const bad = await api('PATCH', '/tenant', { token: admin, body: { checklistRules: { operatingDays: [8] } } });
     assert.equal(bad.status, 422);
     await api('PATCH', '/tenant', { token: admin, body: { checklistRules: { requireWhen: 'OPERATING_DAYS', holidays: [] } } });
+    // Días de operación propios del móvil (vacío = los de la empresa).
+    const own = await api('PATCH', `/vehicles/${SEED_IDS.vehicles.navara}`, { token: admin, body: { operatingDays: [5, 1, 3, 3] } });
+    assert.equal(own.status, 200, JSON.stringify(own.body));
+    assert.deepEqual(own.body.operatingDays, [1, 3, 5]);
+    const badDays = await api('PATCH', `/vehicles/${SEED_IDS.vehicles.navara}`, { token: admin, body: { operatingDays: [0] } });
+    assert.equal(badDays.status, 422);
+    const back = await api('PATCH', `/vehicles/${SEED_IDS.vehicles.navara}`, { token: admin, body: { operatingDays: [] } });
+    assert.deepEqual(back.body.operatingDays, []);
 
     const resolved = await api('PATCH', `/alerts/${res.body.alert.id}`, { token: admin, body: { status: 'RESOLVED', resolutionNotes: 'Pastillas cambiadas' } });
     assert.equal(resolved.status, 200);

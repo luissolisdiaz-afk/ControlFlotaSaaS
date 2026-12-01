@@ -362,6 +362,8 @@ export interface Vehicle {
   inspectionRegime?: InspectionRegime | null;
   /** null = según el tipo / igual que la revisión técnica. */
   emissionsRegime?: InspectionRegime | null;
+  /** Días de operación propios (ISO, 1 = lunes). Vacío = los de la empresa. */
+  operatingDays?: number[];
   notes: string | null;
   archivedAt: ISODate | null;
   documents: VehicleDocument[];

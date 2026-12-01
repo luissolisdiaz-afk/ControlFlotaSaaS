@@ -45,7 +45,7 @@ export class DashboardService {
     const todayKey = localDateIn(tenant.timezone, now);
     const todayDate = new Date(`${todayKey}T00:00:00Z`);
     const [vehicles, preTripsToday, assignments, criticalAlertsOpen, documents, licenses, tripsToday, pendingRenewals, pendingLeaves, onLeave] = await Promise.all([
-      this.prisma.vehicle.findMany({ where: vehicleWhere, select: { id: true, identifier: true, status: true } }),
+      this.prisma.vehicle.findMany({ where: vehicleWhere, select: { id: true, identifier: true, status: true, operatingDays: true } }),
       this.prisma.checklistSubmission.findMany({
         where: { tenantId: user.tenantId, vehicleId: scope, kind: 'PRE_TRIP', startedAt: { gte: todayStart } },
         select: { vehicleId: true },

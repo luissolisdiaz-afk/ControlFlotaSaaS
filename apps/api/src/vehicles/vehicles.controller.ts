@@ -34,6 +34,8 @@ const vehicleSchema = z.object({
   /** Excepción a la periodicidad de revisión técnica / gases de la empresa (null = según el tipo). */
   inspectionRegime: z.nativeEnum(InspectionRegime).nullish().transform((v) => v ?? null),
   emissionsRegime: z.nativeEnum(InspectionRegime).nullish().transform((v) => v ?? null),
+  /** Días de operación propios (ISO, 1 = lunes). Vacío = los de la empresa. */
+  operatingDays: z.array(z.number().int().min(1).max(7)).max(7).optional().transform((v) => (v ? [...new Set(v)].sort((a, b) => a - b) : v)),
   notes: optionalText(2000),
   documents: z.array(documentSchema).max(30).optional(),
 });

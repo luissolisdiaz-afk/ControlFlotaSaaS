@@ -186,6 +186,7 @@ export function serializeVehicle(v: Vehicle & { documents?: VehicleDocument[] })
     unitLabel: v.unitLabel,
     inspectionRegime: v.inspectionRegime,
     emissionsRegime: v.emissionsRegime,
+    operatingDays: v.operatingDays,
     notes: v.notes,
     archivedAt: iso(v.archivedAt),
     documents: (v.documents ?? []).map(serializeDocument),

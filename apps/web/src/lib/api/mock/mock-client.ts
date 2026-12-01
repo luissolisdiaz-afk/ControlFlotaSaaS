@@ -927,6 +927,7 @@ export class MockApiClient implements ApiClient {
       unitLabel: input.groupId ? input.unitLabel?.trim() || null : null,
       inspectionRegime: input.inspectionRegime ?? null,
       emissionsRegime: input.emissionsRegime ?? null,
+      operatingDays: [...new Set(input.operatingDays ?? [])].sort((a, b) => a - b),
       notes: input.notes ?? null,
       archivedAt: null,
       documents: documents.map((d) => ({ ...d, id: uuid(), vehicleId: id })),

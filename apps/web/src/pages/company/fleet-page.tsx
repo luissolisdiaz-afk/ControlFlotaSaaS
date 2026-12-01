@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { useAuth, useSession } from '@/auth/auth-context';
 import { Plate } from '@/components/domain/plate';
 import { VehicleStatusBadge } from '@/components/domain/status';
+import { OperatingDaysField } from '@/components/domain/operating-days-field';
 import { VehicleGroupsDialog } from '@/components/domain/vehicle-groups-dialog';
 import { useMaintenanceActions } from '@/components/maintenance/use-maintenance-actions';
 import { Button } from '@/components/ui/button';
@@ -61,6 +62,8 @@ interface VehicleForm {
   /** '' = según el tipo de vehículo (configuración de la empresa) */
   inspectionRegime: InspectionRegime | '';
   emissionsRegime: InspectionRegime | '';
+  /** null = calendario de la empresa; si no, días ISO propios del móvil (1 = lunes). */
+  operatingDays: number[] | null;
   notes: string;
   documents: DocDraft[];
 }
@@ -116,7 +119,7 @@ export function FleetPage() {
     setEditing(v);
     setForm(
       v === 'new'
-        ? { identifier: '', brand: '', model: '', year: String(new Date().getFullYear()), type: 'PICKUP', color: '', vin: '', odometer: '0', fuelCapacity: '', externalGpsProvider: '', externalGpsId: '', defaultTemplateId: '', groupId: groupFilter && groupFilter !== 'none' ? groupFilter : '', unitLabel: '', inspectionRegime: '', emissionsRegime: '', notes: '', documents: [] }
+        ? { identifier: '', brand: '', model: '', year: String(new Date().getFullYear()), type: 'PICKUP', color: '', vin: '', odometer: '0', fuelCapacity: '', externalGpsProvider: '', externalGpsId: '', defaultTemplateId: '', groupId: groupFilter && groupFilter !== 'none' ? groupFilter : '', unitLabel: '', inspectionRegime: '', emissionsRegime: '', operatingDays: null, notes: '', documents: [] }
         : {
             identifier: v.identifier,
             brand: v.brand,
@@ -134,6 +137,7 @@ export function FleetPage() {
             unitLabel: v.unitLabel ?? '',
             inspectionRegime: v.inspectionRegime ?? '',
             emissionsRegime: v.emissionsRegime ?? '',
+            operatingDays: v.operatingDays?.length ? [...v.operatingDays] : null,
             notes: v.notes ?? '',
             documents: v.documents.map((d) => ({ type: d.type, number: d.number ?? '', expiresAt: d.expiresAt.slice(0, 10), issuedAt: d.issuedAt })),
           },
@@ -165,6 +169,7 @@ export function FleetPage() {
       unitLabel: form.groupId ? form.unitLabel.trim() || null : null,
       inspectionRegime: form.inspectionRegime || null,
       emissionsRegime: form.emissionsRegime || null,
+      operatingDays: form.operatingDays ?? [],
       notes: form.notes.trim() || null,
       documents: form.documents.filter((d) => d.expiresAt).map((d) => ({ type: d.type, name: null, number: d.number || null, issuedAt: d.issuedAt ?? null, expiresAt: d.expiresAt })),
     };
@@ -473,6 +478,8 @@ export function FleetPage() {
                 </Select>
               )}
             </Field>
+
+            <OperatingDaysField value={form.operatingDays} onChange={(d) => set('operatingDays', d)} />
 
             <fieldset className="sm:col-span-2 lg:col-span-3">
               <legend className="font-display text-lg font-semibold uppercase tracking-wider">{t('fleet.documents')}</legend>
