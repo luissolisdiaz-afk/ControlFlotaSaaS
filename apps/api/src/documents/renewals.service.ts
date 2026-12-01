@@ -288,6 +288,8 @@ export class RenewalsService {
   }
 
   pendingCount(p: TenantPrincipal) {
+    // Solo cuenta lo que esta persona puede revisar: el supervisor necesita documents.review.
+    if (!RenewalsService.canReview(p)) return Promise.resolve(0);
     return this.prisma.vehicleDocumentRenewal.count({ where: { tenantId: p.tenantId, vehicleId: vehicleFilter(p), status: 'PENDING' } });
   }
 }

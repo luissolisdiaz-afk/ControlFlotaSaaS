@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth, useSession } from '@/auth/auth-context';
+import { ApprovalsBadge, PendingApprovalsProvider, useApprovalsMenuHint } from '@/components/approvals/pending-approvals';
 import { Logo } from '@/components/domain/logo';
 import { Button } from '@/components/ui/button';
 import { api, hasFeature, type AuthSession, type PlatformPermission, type ProFeature, type SubadminPermission, type UserRole } from '@/lib/api';
@@ -73,6 +74,14 @@ const NAV: NavItem[] = [
  * en móvil, con Escape para cerrar y foco gestionado), franja de sincronización y pie legal.
  */
 export function AppShell() {
+  return (
+    <PendingApprovalsProvider>
+      <Shell />
+    </PendingApprovalsProvider>
+  );
+}
+
+function Shell() {
   const { t, i18n } = useTranslation();
   const { logout, can, canPlatform } = useAuth();
   const session = useSession();
@@ -80,6 +89,7 @@ export function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const approvalsHint = useApprovalsMenuHint();
 
   const suspended = session.tenant?.status === 'SUSPENDED';
   const items = NAV.filter(
@@ -180,6 +190,7 @@ export function AppShell() {
           <span className="block truncate text-xs text-on-asphalt-muted">{roleLine}</span>
         </span>
       </Link>
+      <ApprovalsBadge onNavigate={() => setMenuOpen(false)} />
       <Button
         variant="nav"
         size="icon"
@@ -211,10 +222,14 @@ export function AppShell() {
           size="icon"
           aria-expanded={menuOpen}
           aria-controls="app-sidebar"
-          aria-label={menuOpen ? t('common.closeMenu') : t('common.openMenu')}
+          aria-label={menuOpen ? t('common.closeMenu') : (approvalsHint ?? t('common.openMenu'))}
           onClick={() => setMenuOpen((o) => !o)}
+          className="relative"
         >
           {menuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
+          {!menuOpen && approvalsHint ? (
+            <span aria-hidden="true" data-testid="approvals-menu-dot" className="absolute right-1.5 top-1.5 size-2.5 rounded-full bg-danger ring-2 ring-asphalt" />
+          ) : null}
         </Button>
       </header>
 

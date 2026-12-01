@@ -212,6 +212,12 @@ export class MockExpenses {
     return { db, user, tenant, all: d.expenses, mine, viewer };
   }
 
+  /** Las que la persona conectada debe aprobar (aviso "Por aprobar"). */
+  async pendingCount(): Promise<number> {
+    const s = await this.session('ADMIN', 'SUBADMIN');
+    return s.all.filter((e) => e.tenantId === s.user.tenantId && canApproveExpense(s.viewer, this.refOf(e))).length;
+  }
+
   private refOf(e: MockExpense): ExpenseRef {
     return { uploadedById: e.uploadedById, uploaderRole: e.uploadedByRole ?? 'SUBADMIN', reviewStatus: e.reviewStatus };
   }

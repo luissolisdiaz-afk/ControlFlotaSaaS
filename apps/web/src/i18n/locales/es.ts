@@ -13,6 +13,7 @@ import { auditLogEs } from './audit-log';
 import { paymentsEs } from './payments';
 import { leavesEs } from './leaves';
 import { maintenanceEs } from './maintenance';
+import { approvalsEs } from './approvals';
 
 const es = {
   ...extraEs,
@@ -23,6 +24,7 @@ const es = {
   ...vacationsEs,
   ...leavesEs,
   ...maintenanceEs,
+  ...approvalsEs,
   ...auditLogEs,
   ...opsEs,
   ...reportingEs,

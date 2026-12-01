@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AlertsModule } from './alerts/alerts.controller';
+import { ApprovalsModule } from './approvals/approvals.controller';
 import { AuditModule } from './audit/audit.service';
 import { RenewalsModule } from './documents/renewals.controller';
 import { AssignmentsModule } from './assignments/assignments.controller';
@@ -66,6 +67,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     SubmissionsModule,
     TripsModule,
     DashboardModule,
+    ApprovalsModule,
     GpsModule,
     ExpensesModule,
     ErutModule,

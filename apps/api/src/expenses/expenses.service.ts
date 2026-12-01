@@ -215,6 +215,12 @@ export class ExpensesService {
     return { id: { in: [] } };
   }
 
+  /** Rendiciones que esta persona debe aprobar ahora (aviso "Por aprobar" del panel y de la barra lateral). */
+  pendingCount(user: TenantPrincipal): Promise<number> {
+    if (user.role !== 'ADMIN' && user.role !== 'SUBADMIN') return Promise.resolve(0);
+    return this.prisma.expenseInvoice.count({ where: { AND: [{ tenantId: user.tenantId }, this.approvableWhere(user)] } });
+  }
+
   /** Valida el vehículo y devuelve su grupo (NULL si no tiene vehículo o grupo). El conductor, solo los que tiene asignados. */
   private async assertVehicle(user: TenantPrincipal, vehicleId: string | null | undefined): Promise<string | null> {
     if (!vehicleId) return null;

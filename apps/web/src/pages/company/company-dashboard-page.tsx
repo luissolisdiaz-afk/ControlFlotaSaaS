@@ -1,8 +1,9 @@
-import { AlertOctagon, ArrowRight, CalendarClock, CalendarHeart, CheckCircle2, ClipboardCheck, Clock, FileBadge, Route, Truck, Wrench } from 'lucide-react';
-import { lazy, Suspense } from 'react';
+import { AlertOctagon, ArrowRight, CalendarClock, CalendarHeart, CheckCircle2, ClipboardCheck, Clock, Route, Truck, Wrench } from 'lucide-react';
+import { lazy, Suspense, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { useAuth, useSession } from '@/auth/auth-context';
+import { APPROVALS_ANCHOR, PendingApprovalsCard, usePendingApprovals } from '@/components/approvals/pending-approvals';
 import { Kpi } from '@/components/domain/kpi';
 import { SpendCard } from '@/components/expenses/spend-card';
 import { Plate } from '@/components/domain/plate';
@@ -39,6 +40,20 @@ export function CompanyDashboardPage() {
   };
 
   const { can } = useAuth();
+  // El aviso de la barra lateral lleva a /company#por-aprobar: llevar la vista y el foco a la tarjeta.
+  const { hash } = useLocation();
+  const approvals = usePendingApprovals();
+  const approvalsReady = !!approvals.data?.items.length && !!kpis.data;
+  useEffect(() => {
+    if (hash !== `#${APPROVALS_ANCHOR}` || !approvalsReady) return;
+    // Después del foco que la estructura pone en <main> al cambiar de página.
+    const id = requestAnimationFrame(() => {
+      const el = document.getElementById(APPROVALS_ANCHOR);
+      el?.scrollIntoView({ block: 'start' });
+      el?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [hash, approvalsReady]);
   const isSupervisor = session.user.role === 'SUBADMIN';
   const k = kpis.data;
 
@@ -158,19 +173,8 @@ export function CompanyDashboardPage() {
             />
           </dl>
 
-          {k.pendingRenewals ? (
-            <Link to="/company/documents" className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border-2 border-info bg-info-soft px-4 py-3 font-semibold text-info no-underline hover:underline">
-              <FileBadge aria-hidden="true" className="size-5" />
-              {t('documents.dashboard.pending', { count: k.pendingRenewals })}
-            </Link>
-          ) : null}
-
-          {k.pendingLeaves ? (
-            <Link to="/company/leaves" className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border-2 border-warn bg-warn-soft px-4 py-3 font-semibold text-warn no-underline hover:underline">
-              <CalendarHeart aria-hidden="true" className="size-5" />
-              {t('leaves.dashboardPending', { count: k.pendingLeaves })}
-            </Link>
-          ) : null}
+          {/* "Por aprobar": vacaciones y licencias, gastos, renovaciones y cambios a mantenciones. */}
+          <PendingApprovalsCard />
 
           {k.driversOnLeave?.length ? (
             <section aria-labelledby="on-leave-title" className="mt-4 rounded-lg border border-line bg-surface px-4 py-3">

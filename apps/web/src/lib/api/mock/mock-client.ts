@@ -33,7 +33,7 @@ import { MockLeaves } from './leaves-mock';
 import { MockMaintenances } from './maintenances-mock';
 import { CURRENT_TERMS_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockSubstitution, type MockUser } from './seed-data';
 import { MockSupport, platformPermissionsOf } from './support-mock';
-import { PRO_FEATURES, effectiveFeatures, type ProFeature } from '../types';
+import { PRO_FEATURES, effectiveFeatures, hasFeature, type ApprovalKind, type ProFeature } from '../types';
 
 /** Datos demo guardados antes de `plan.features`: lo que traía cada plan. */
 const DEFAULT_PLAN_FEATURES: Record<string, string[]> = { professional: [...PRO_FEATURES], enterprise: [...PRO_FEATURES] };
@@ -1329,6 +1329,19 @@ export class MockApiClient implements ApiClient {
     t.status = 'ARCHIVED';
     await this.persist();
     return clone(t);
+  };
+
+  getPendingApprovals: ApiClient['getPendingApprovals'] = async () => {
+    const { db, user } = await this.me('ADMIN', 'SUBADMIN');
+    const tenant = this.withFeatures(db, this.tenantOf(db, user));
+    const counts: Record<ApprovalKind, number> = {
+      leaves: this.leaves.pendingCount(db, user),
+      expenses: hasFeature(tenant, 'expenses') ? await this.expenses.pendingCount() : 0,
+      renewals: await this.renewals.pendingCount(db, user),
+      maintenance: this.maintenances.pendingCount(db, user),
+    };
+    const items = (Object.keys(counts) as ApprovalKind[]).filter((k) => counts[k] > 0).map((kind) => ({ kind, count: counts[kind] }));
+    return { total: items.reduce((s, i) => s + i.count, 0), items };
   };
 
   getCompanyKpis: ApiClient['getCompanyKpis'] = async () => {

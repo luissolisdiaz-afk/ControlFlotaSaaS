@@ -158,6 +158,8 @@ export class MockRenewals {
   }
 
   async pendingCount(db: MockDb, user: MockUser): Promise<number> {
+    // Igual que la API: el supervisor solo cuenta si tiene el permiso de revisar documentos.
+    if (user.role === 'SUBADMIN' && !this.ctx.permissions(db, user).includes('documents.review')) return 0;
     const ids = this.ctx.visibleVehicleIds(db, user);
     return this.ensure(db).filter((r) => r.tenantId === user.tenantId && r.status === 'PENDING' && ids.has(r.vehicleId)).length;
   }
