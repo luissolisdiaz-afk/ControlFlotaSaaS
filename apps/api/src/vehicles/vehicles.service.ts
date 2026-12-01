@@ -146,6 +146,10 @@ export class VehiclesService {
       ]);
       if (inRoute) throw conflict('trip_in_progress');
       if (status === 'OPERATIONAL' && blocking) throw conflict('vehicle_has_blocking_alerts', 'Resuelve las fallas críticas antes de habilitar el vehículo');
+      // Con una pasada por taller abierta, se vuelve registrando qué se le hizo (POST /maintenances/:id/complete).
+      if (status !== 'IN_MAINTENANCE' && (await this.prisma.vehicleMaintenance.count({ where: { tenantId: actor.tenantId, vehicleId: id, status: 'IN_WORKSHOP' } }))) {
+        throw conflict('maintenance_open', 'Registra la vuelta del taller para habilitar el vehículo');
+      }
     }
     if (data.currentOdometerKm !== undefined && data.currentOdometerKm < vehicle.currentOdometerKm) {
       throw unprocessable('odometer_below_last');
