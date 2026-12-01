@@ -1,8 +1,6 @@
 # Política de Cookies de ControlFlota
 
-**Versión:** 2026-11-25 · **Vigente desde:** [FECHA DE LANZAMIENTO]
-
-> ⚠️ **Borrador para revisión legal.** Ver [README](README.md).
+**Versión:** V1 · **Vigente desde:** 2026-11-25
 
 ## 1. Qué son
 
@@ -26,9 +24,10 @@ preguntarte.
 
 | Nombre | Finalidad | Duración | Tipo |
 |---|---|---|---|
-| `cf_refresh` | Mantener tu sesión iniciada de forma segura (HttpOnly, Secure, SameSite). | 30 días | Propia |
+| `cf_session` (almacenamiento local) | Mantener tu sesión iniciada de forma segura. | Hasta que cierres sesión | Propia |
 | `cf_consent` | Recordar tu elección sobre cookies (un identificador aleatorio, la versión de esta Política y tus opciones). | 12 meses | Propia |
 | `cf_locale` (almacenamiento local) | Recordar tu idioma. | Persistente | Propia |
+| `cf_last_fix` (almacenamiento local) | Recordar la última ubicación obtenida al hacer un checklist, para no esperar al GPS si la señal tarda. Se queda en tu dispositivo. | Persistente | Propia |
 
 La app móvil guarda en el teléfono los checklists pendientes de sincronizar y la
 sesión; es almacenamiento necesario para que funcione sin conexión.
@@ -57,4 +56,4 @@ categorías de analítica y marketing quedan rechazadas automáticamente.
 ## 6. Más información
 
 Ver la [Política de Privacidad](politica-de-privacidad.md) o escríbenos a
-**[privacidad@dominio]**.
+**{{CORREO_PRIVACIDAD}}**.

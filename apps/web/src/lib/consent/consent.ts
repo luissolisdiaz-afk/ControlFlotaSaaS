@@ -13,7 +13,7 @@ import type { CookieConsentChoice } from '@/lib/api/types';
  *   docs/compliance/auditoria-sdks.md).
  */
 
-export const COOKIE_POLICY_VERSION = '2026-11-25';
+export const COOKIE_POLICY_VERSION = 'V1';
 export const CONSENT_COOKIE = 'cf_consent';
 const MAX_AGE_S = 365 * 24 * 3600;
 

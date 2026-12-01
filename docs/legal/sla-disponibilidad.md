@@ -1,10 +1,6 @@
 # Acuerdo de Nivel de Servicio (SLA) de ControlFlota
 
-**Versión:** 2026-11-25 · **Vigente desde:** [FECHA DE LANZAMIENTO]
-
-> ⚠️ **Borrador para revisión legal y comercial.** Los porcentajes y créditos están
-> calculados para la infraestructura actual (un servidor en Contabo, EE. UU.); ver la
-> justificación interna en [docs/compliance/sla-justificacion.md](../compliance/sla-justificacion.md).
+**Versión:** V1 · **Vigente desde:** 2026-11-25
 
 ## 1. Compromiso de disponibilidad
 
@@ -24,12 +20,12 @@ recibe respuesta en 30 segundos durante 3 minutos seguidos o más.
 ## 2. Qué no cuenta como indisponibilidad
 
 - **Mantenimiento programado** avisado con al menos **72 horas** de anticipación, en la
-  ventana de **domingo de 02:00 a 05:00 (hora del Este de EE. UU., America/New_York)**,
+  ventana de **domingo de 03:00 a 06:00, hora de Chile continental (America/Santiago)**,
   hasta 4 horas por mes.
 - Mantenimiento de emergencia por una vulnerabilidad de seguridad crítica (lo
   avisaremos apenas sea posible).
 - Fallas de internet, del dispositivo o de la red del Cliente.
-- Servicios de terceros que el Cliente conecta (proveedores de GPS, webhooks, n8n,
+- Servicios de terceros que el Cliente conecta (proveedores de GPS, Power BI, webhooks, n8n,
   Zapier, WhatsApp), y la entrega final de correos por parte de los proveedores de
   correo del destinatario.
 - Suspensiones por falta de pago o por incumplir los Términos.
@@ -55,7 +51,7 @@ mensual de ese mes:
 | Menor a 99,0 % y hasta 95,0 % | 25 % |
 | Menor a 95,0 % | 50 % |
 
-- El Cliente debe pedirlo en los 30 días siguientes al fin del mes a [soporte@dominio].
+- El Cliente debe pedirlo en los 30 días siguientes al fin del mes a {{CORREO_SOPORTE}}.
 - El crédito se descuenta en la siguiente factura; no se paga en efectivo.
 - Los créditos son la única compensación por no cumplir este SLA, salvo lo que
   disponga la ley aplicable.
@@ -79,8 +75,8 @@ Las pruebas de restauración se realizan al menos una vez por trimestre.
 | Alta | Una función principal no funciona | 1 día hábil |
 | Normal | Consultas, errores menores | 2 días hábiles |
 
-Canal: [soporte@dominio]. Horario hábil: lunes a viernes de 09:00 a 18:00, hora de Chile continental (America/Santiago), excepto feriados legales en Chile.
+Canal: tickets de soporte dentro de la plataforma o {{CORREO_SOPORTE}}. Horario hábil: lunes a viernes de 09:00 a 18:00, hora de Chile continental (America/Santiago), excepto feriados legales en Chile.
 
 ## 7. Estado del servicio
 
-Publicamos el estado en tiempo real y el historial de incidentes en [URL DE ESTADO].
+Avisamos los incidentes que afecten el Servicio por correo a los administradores del Cliente.
