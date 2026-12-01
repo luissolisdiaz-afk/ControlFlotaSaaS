@@ -1,5 +1,6 @@
 import type { AuditAction } from '@audit/audit-actions';
 import { checklistDay, checklistRulesOf, MAX_HOLIDAYS, pendingChecklists, type VehicleActivity } from '@contract/daily-requirement';
+import { addDays, MAX_CALENDAR_DATES, MAX_FUTURE_DAYS, planImport, resolveScheduleMode, type ImportRowStatus } from '@contract/operating-dates';
 import { iterateQuestions, templateSchema } from '@/lib/checklist/types';
 import { evaluateSubmission, validateAnswers } from '@/lib/checklist/rules';
 import { kv } from '@/lib/storage';
@@ -928,15 +929,62 @@ export class MockApiClient implements ApiClient {
       inspectionRegime: input.inspectionRegime ?? null,
       emissionsRegime: input.emissionsRegime ?? null,
       operatingDays: [...new Set(input.operatingDays ?? [])].sort((a, b) => a - b),
+      scheduleMode: resolveScheduleMode(input) ?? 'COMPANY',
       notes: input.notes ?? null,
       archivedAt: null,
       documents: documents.map((d) => ({ ...d, id: uuid(), vehicleId: id })),
     };
+    if (input.calendarDates) this.replaceCalendar(db, tenant.id, id, input.calendarDates);
     db.vehicles.push(v);
     await this.persist();
     return clone(v);
   };
-  updateVehicle: ApiClient['updateVehicle'] = async (id, { documents, ...patch }) => {
+  /** Igual que la API: reemplaza las fechas futuras del calendario personalizado. */
+  private replaceCalendar(db: MockDb, tenantId: string, vehicleId: string, dates: string[]): void {
+    const today = this.todayOf(db, tenantId);
+    const limit = addDays(today, MAX_FUTURE_DAYS);
+    const valid = [...new Set(dates)].filter((d) => d >= today && d <= limit).sort();
+    if (valid.length > MAX_CALENDAR_DATES) throw new ApiError('too_many_dates', 422);
+    db.operatingDates = (db.operatingDates ?? []).filter((d) => !(d.vehicleId === vehicleId && d.source === 'CALENDAR' && d.date >= today));
+    db.operatingDates.push(...valid.map((date) => ({ tenantId, vehicleId, source: 'CALENDAR' as const, date })));
+  }
+  getVehicleOperatingDates: ApiClient['getVehicleOperatingDates'] = async (id) => {
+    const { db, user } = await this.me('ADMIN', 'SUBADMIN');
+    const v = this.vehicleOf(db, user, id);
+    const today = this.todayOf(db, v.tenantId);
+    const from = addDays(today, -62);
+    const of = (s: 'CALENDAR' | 'IMPORT') => (db.operatingDates ?? []).filter((d) => d.vehicleId === id && d.source === s && d.date >= from).map((d) => d.date).sort();
+    return { vehicleId: id, scheduleMode: v.scheduleMode ?? 'COMPANY', today, calendar: of('CALENDAR'), import: of('IMPORT') };
+  };
+  importOperatingDates: ApiClient['importOperatingDates'] = async ({ rows, dryRun, replace = true, date1904 = false }) => {
+    const { db, user } = await this.me('ADMIN', 'SUBADMIN');
+    this.requirePermission(db, user, 'vehicles.write');
+    const visible = this.visibleVehicleIds(db, user);
+    const vehicles = db.vehicles.filter((v) => visible.has(v.id) && !v.archivedAt);
+    const today = this.todayOf(db, user.tenantId!);
+    const plan = planImport(rows, vehicles, today, { date1904 });
+    const counts = { OK: 0, DUPLICATE: 0, INVALID_DATE: 0, MISSING_PLATE: 0, UNKNOWN_PLATE: 0, PAST_DATE: 0, TOO_FAR: 0 } as Record<ImportRowStatus, number>;
+    for (const r of plan.rows) counts[r.status]++;
+    const summary = [...plan.byVehicle.entries()]
+      .map(([vehicleId, dates]) => {
+        const v = vehicles.find((x) => x.id === vehicleId)!;
+        return { vehicleId, identifier: v.identifier, dates: [...dates].sort(), previousMode: v.scheduleMode ?? ('COMPANY' as const) };
+      })
+      .sort((a, b) => a.identifier.localeCompare(b.identifier));
+    const result = { dryRun, today, from: plan.from, to: plan.to, counts, vehicles: summary, problems: plan.rows.filter((r) => r.status !== 'OK').slice(0, 1000) };
+    if (dryRun || !summary.length) return { ...result, applied: false };
+    let list = db.operatingDates ?? [];
+    for (const s of summary) {
+      if (replace) list = list.filter((d) => !(d.vehicleId === s.vehicleId && d.source === 'IMPORT' && d.date >= plan.from! && d.date <= plan.to!));
+      for (const date of s.dates) if (!list.some((d) => d.vehicleId === s.vehicleId && d.source === 'IMPORT' && d.date === date)) list.push({ tenantId: user.tenantId!, vehicleId: s.vehicleId, source: 'IMPORT', date });
+      db.vehicles.find((v) => v.id === s.vehicleId)!.scheduleMode = 'IMPORT';
+    }
+    db.operatingDates = list;
+    this.audit(db, user, { action: 'vehicle.operating_dates_imported', entityType: 'vehicle', entityId: summary.length === 1 ? summary[0]!.vehicleId : null, data: { vehicles: summary.length, dates: counts.OK, from: plan.from, to: plan.to } });
+    await this.persist();
+    return { ...result, applied: true };
+  };
+  updateVehicle: ApiClient['updateVehicle'] = async (id, { documents, calendarDates, ...patch }) => {
     const { db, user } = await this.me('ADMIN', 'SUBADMIN');
     this.requirePermission(db, user, patch.status && Object.keys(patch).length === 1 ? 'maintenance.close' : 'vehicles.write');
     const v = this.vehicleOf(db, user, id);
@@ -948,7 +996,11 @@ export class MockApiClient implements ApiClient {
     this.checkUnit(db, v.tenantId, v.id, patch.groupId !== undefined ? patch.groupId : (v.groupId ?? null), patch.unitLabel !== undefined ? patch.unitLabel : (v.unitLabel ?? null));
     // Como la API: con una pasada por taller abierta se vuelve registrando qué se le hizo.
     if (patch.status && patch.status !== 'IN_MAINTENANCE' && patch.status !== v.status && this.maintenances.hasOpen(db, v.id)) throw new ApiError('maintenance_open', 409);
+    const mode = resolveScheduleMode(patch, v);
+    delete patch.scheduleMode;
     Object.assign(v, patch);
+    if (mode) v.scheduleMode = mode;
+    if (calendarDates) this.replaceCalendar(db, v.tenantId, v.id, calendarDates);
     if (documents) {
       // Conserva el certificado de la renovación aprobada si el documento no cambió (igual que la API).
       const prev = v.documents;
@@ -1364,9 +1416,10 @@ export class MockApiClient implements ApiClient {
       return u ? `${u.firstName} ${u.lastName}` : '—';
     };
     const onLeave = this.leaves.onLeave(db, tenant.id, todayKey).filter((l) => db.users.find((u) => u.id === l.userId)?.role === 'WORKER' && this.canSeeDriver(db, user, l.userId));
+    const datesToday = new Set((db.operatingDates ?? []).filter((d) => d.date === todayKey).map((d) => `${d.vehicleId}:${d.source}`));
     const pendingToday = pendingChecklists(day, {
       absent: new Set(onLeave.map((l) => l.userId)),
-      vehicles,
+      vehicles: vehicles.map((v) => ({ ...v, scheduledToday: datesToday.has(`${v.id}:${v.scheduleMode}`) })),
       assignments: db.assignments
         .filter((a) => ids.has(a.vehicleId) && !a.unassignedAt && db.users.find((u) => u.id === a.driverId)?.isActive !== false)
         .map((a) => ({ vehicleId: a.vehicleId, driverId: a.driverId, driverName: nameOf(a.driverId), shiftLabel: a.shiftLabel })),

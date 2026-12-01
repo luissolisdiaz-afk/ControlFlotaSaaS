@@ -290,6 +290,8 @@ export class HttpApiClient implements ApiClient {
   createVehicle: ApiClient['createVehicle'] = (input) => this.post('/vehicles', input);
   updateVehicle: ApiClient['updateVehicle'] = (id, patch) => this.patch(`/vehicles/${id}`, patch);
   archiveVehicle: ApiClient['archiveVehicle'] = (id) => this.del(`/vehicles/${id}`);
+  getVehicleOperatingDates: ApiClient['getVehicleOperatingDates'] = (id) => this.get(`/vehicles/${id}/operating-dates`);
+  importOperatingDates: ApiClient['importOperatingDates'] = (input) => this.post('/vehicles/operating-dates/import', input);
   listVehicleGroups: ApiClient['listVehicleGroups'] = () => this.get('/vehicle-groups');
   createVehicleGroup: ApiClient['createVehicleGroup'] = (input) => this.post('/vehicle-groups', input);
   updateVehicleGroup: ApiClient['updateVehicleGroup'] = (id, patch) => this.patch(`/vehicle-groups/${id}`, patch);

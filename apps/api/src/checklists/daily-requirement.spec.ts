@@ -111,4 +111,22 @@ describe('checklist diario', () => {
     const out = pendingChecklists(day, input({ activity: new Map([['pzlw', 'GPS' as VehicleActivity]]) }));
     assert.ok(!out.some((p) => p.vehicleId === 'pzlw'));
   });
+
+  it('un solo modo por móvil: calendario y planilla usan solo sus fechas, aunque sea feriado', () => {
+    const holiday = checklistDay(checklistRulesOf({ checklistRules: { holidays: [MONDAY] } }), MONDAY);
+    const sunday = checklistDay(DEFAULT_CHECKLIST_RULES, SUNDAY);
+    for (const mode of ['CALENDAR', 'IMPORT']) {
+      assert.equal(vehicleOperatesOn(holiday, { scheduleMode: mode, scheduledToday: true }), true);
+      assert.equal(vehicleOperatesOn(sunday, { scheduleMode: mode, scheduledToday: true }), true);
+      // Día hábil de la empresa sin fecha marcada: no se pide.
+      assert.equal(vehicleOperatesOn(checklistDay(DEFAULT_CHECKLIST_RULES, MONDAY), { scheduleMode: mode, scheduledToday: false, operatingDays: [1] }), false);
+    }
+    // Semanal ignora las fechas; empresa ignora los días propios guardados.
+    assert.equal(vehicleOperatesOn(sunday, { scheduleMode: 'WEEKLY', operatingDays: [1], scheduledToday: true }), false);
+    assert.equal(vehicleOperatesOn(checklistDay(DEFAULT_CHECKLIST_RULES, '2026-12-01'), { scheduleMode: 'COMPANY', operatingDays: [1] }), true);
+
+    const base = input();
+    const vehicles = base.vehicles.map((v) => (v.id === 'sfgh' ? { ...v, scheduleMode: 'CALENDAR', scheduledToday: true } : { ...v, scheduleMode: 'IMPORT', scheduledToday: false }));
+    assert.deepEqual(pendingChecklists(sunday, { ...base, vehicles }).map((p) => p.identifier), ['SFGH-58']);
+  });
 });

@@ -44,8 +44,8 @@ export class DashboardService {
 
     const todayKey = localDateIn(tenant.timezone, now);
     const todayDate = new Date(`${todayKey}T00:00:00Z`);
-    const [vehicles, preTripsToday, assignments, criticalAlertsOpen, documents, licenses, tripsToday, pendingRenewals, pendingLeaves, onLeave] = await Promise.all([
-      this.prisma.vehicle.findMany({ where: vehicleWhere, select: { id: true, identifier: true, status: true, operatingDays: true } }),
+    const [rawVehicles, preTripsToday, assignments, criticalAlertsOpen, documents, licenses, tripsToday, pendingRenewals, pendingLeaves, onLeave, datesToday] = await Promise.all([
+      this.prisma.vehicle.findMany({ where: vehicleWhere, select: { id: true, identifier: true, status: true, operatingDays: true, scheduleMode: true } }),
       this.prisma.checklistSubmission.findMany({
         where: { tenantId: user.tenantId, vehicleId: scope, kind: 'PRE_TRIP', startedAt: { gte: todayStart } },
         select: { vehicleId: true },
@@ -84,7 +84,11 @@ export class DashboardService {
         orderBy: { endsOn: 'asc' },
         take: 200,
       }),
+      // Fechas de hoy del calendario personalizado o de la planilla (cada móvil usa las de su modo).
+      this.prisma.vehicleOperatingDate.findMany({ where: { tenantId: user.tenantId, date: todayDate, vehicle: vehicleWhere }, select: { vehicleId: true, source: true } }),
     ]);
+    const todaySet = new Set(datesToday.map((d) => `${d.vehicleId}:${d.source}`));
+    const vehicles = rawVehicles.map((v) => ({ ...v, scheduledToday: todaySet.has(`${v.id}:${v.scheduleMode}`) }));
 
     const visible = new Set(vehicles.map((v) => v.id));
     const checked = new Set(preTripsToday.map((s) => s.vehicleId));

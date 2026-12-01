@@ -412,6 +412,36 @@ enum TrafficFineStatus {
   @@map("traffic_fine_status")
 }
 
+/// Cómo se decide qué días se pide el checklist a un vehículo (uno a la vez).
+enum VehicleScheduleMode {
+  COMPANY // Días y feriados de la empresa
+  WEEKLY // Días fijos de la semana propios (vehicles.operating_days)
+  CALENDAR // Fechas marcadas a mano en el calendario
+  IMPORT // Fechas cargadas desde una planilla (fecha + patente)
+}
+
+enum OperatingDateSource {
+  CALENDAR
+  IMPORT
+}
+
+/// Fecha concreta en que un vehículo debe hacer el checklist (modos CALENDAR e IMPORT).
+model VehicleOperatingDate {
+  tenantId    String              @map("tenant_id") @db.Uuid
+  vehicleId   String              @map("vehicle_id") @db.Uuid
+  source      OperatingDateSource
+  date        DateTime            @db.Date // Fecha local de la empresa
+  createdById String?             @map("created_by_id") @db.Uuid
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vehicle Vehicle @relation(fields: [vehicleId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@id([vehicleId, source, date])
+  @@index([tenantId, date])
+  @@map("vehicle_operating_dates")
+}
+
 model Tenant {
   id          String       @id @default(uuid(7)) @db.Uuid
   name        String       @db.VarChar(160)
@@ -475,6 +505,7 @@ model Tenant {
 
   users                User[]
   vehicles             Vehicle[]
+  vehicleOperatingDates VehicleOperatingDate[]
   vehicleDocuments     VehicleDocument[]
   vehicleAssignments   VehicleAssignment[]
   checklistTemplates   ChecklistTemplate[]
@@ -672,6 +703,9 @@ model Vehicle {
   // Días de operación propios (ISO, 1 = lunes … 7 = domingo). Vacío = calendario de la empresa
   // (settings.checklistRules). Esos días se le pide el checklist; los feriados de la empresa valen igual.
   operatingDays Int[] @default([]) @map("operating_days") @db.SmallInt
+  // Un solo modo activo: empresa, días fijos por semana (operatingDays), calendario personalizado
+  // o planilla Excel (fechas en vehicle_operating_dates, cada modo con sus propias fechas).
+  scheduleMode  VehicleScheduleMode @default(COMPANY) @map("schedule_mode")
 
   // Plantilla de checklist que se usa por defecto para este vehículo.
   defaultTemplateId String? @map("default_template_id") @db.Uuid
@@ -704,6 +738,7 @@ model Vehicle {
   drivingEvents     DrivingEvent[]
   trafficFines      TrafficFine[]
   maintenances      VehicleMaintenance[]
+  operatingDates    VehicleOperatingDate[]
 
   @@unique([id, tenantId])
   @@unique([tenantId, identifier])

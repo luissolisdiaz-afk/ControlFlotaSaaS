@@ -1,9 +1,10 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { InspectionRegime, VehicleDocumentType, VehicleStatus, VehicleType } from '@prisma/client';
+import { InspectionRegime, VehicleDocumentType, VehicleScheduleMode, VehicleStatus, VehicleType } from '@prisma/client';
 import { z } from 'zod';
 import { RequirePermission, Roles, TenantUser } from '../common/decorators';
 import type { TenantPrincipal } from '../common/principal';
 import { dateOnly, optionalText, parse } from '../common/zod';
+import { MAX_CALENDAR_DATES } from '../checklists/operating-dates';
 import { VehiclesService } from './vehicles.service';
 
 const documentSchema = z.object({
@@ -36,6 +37,13 @@ const vehicleSchema = z.object({
   emissionsRegime: z.nativeEnum(InspectionRegime).nullish().transform((v) => v ?? null),
   /** Días de operación propios (ISO, 1 = lunes). Vacío = los de la empresa. */
   operatingDays: z.array(z.number().int().min(1).max(7)).max(7).optional().transform((v) => (v ? [...new Set(v)].sort((a, b) => a - b) : v)),
+  /**
+   * Un solo modo activo: empresa, días fijos por semana, calendario o planilla. Si no se envía y
+   * llegan `operatingDays`, se deduce como antes (con días = semanal, vacío = empresa).
+   */
+  scheduleMode: z.nativeEnum(VehicleScheduleMode).optional(),
+  /** Modo CALENDAR: fechas `YYYY-MM-DD` desde hoy; reemplazan las futuras del calendario. */
+  calendarDates: z.array(dateOnly).max(MAX_CALENDAR_DATES).optional(),
   notes: optionalText(2000),
   documents: z.array(documentSchema).max(30).optional(),
 });
