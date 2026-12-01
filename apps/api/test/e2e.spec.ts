@@ -1048,6 +1048,29 @@ describe('rendición de gastos: supervisor, Admin y conductor', () => {
     assert.deepEqual([txt.status, txt.body.code], [415, 'file_type_not_allowed']);
   });
 
+  it('gasto "Otro": hay que escribir qué es, y se ve en el detalle', async () => {
+    const noDetail = await send(sup, PNG, { category: 'OTHER' }, 'image/png');
+    assert.deepEqual([noDetail.status, noDetail.body.code], [422, 'category_detail_required']);
+    const res = await send(sup, PNG, { category: 'OTHER', categoryDetail: '  Estacionamiento aeropuerto  ' }, 'image/png');
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.deepEqual([res.body.category, res.body.categoryDetail], ['OTHER', 'Estacionamiento aeropuerto']);
+    try {
+      // Vaciar el detalle con "Otro": no.
+      const empty = await api('PATCH', `/expenses/${res.body.id}`, { token: sup, body: { categoryDetail: '' } });
+      assert.deepEqual([empty.status, empty.body.code], [422, 'category_detail_required']);
+      // Otra categoría: el detalle se borra. Volver a "Otro" sin detalle: no.
+      const fuel = await api('PATCH', `/expenses/${res.body.id}`, { token: sup, body: { category: 'FUEL', categoryDetail: 'se ignora' } });
+      assert.deepEqual([fuel.status, fuel.body.categoryDetail], [200, null]);
+      const back = await api('PATCH', `/expenses/${res.body.id}`, { token: sup, body: { category: 'OTHER' } });
+      assert.equal(back.body.code, 'category_detail_required');
+      const ok = await api('PATCH', `/expenses/${res.body.id}`, { token: sup, body: { category: 'OTHER', categoryDetail: 'Colación' } });
+      assert.deepEqual([ok.status, ok.body.categoryDetail], [200, 'Colación']);
+      assert.equal((await api('GET', `/expenses/${res.body.id}`, { token: sup })).body.categoryDetail, 'Colación');
+    } finally {
+      await api('DELETE', `/expenses/${res.body.id}`, { token: sup });
+    }
+  });
+
   it('el conductor rinde gastos solo si su supervisor lo habilita, y el supervisor los aprueba', async () => {
     const worker = (await login('conductor1@transportes-andinos.example')).accessToken;
     const w1 = SEED_IDS.users.worker1;
@@ -1089,6 +1112,12 @@ describe('rendición de gastos: supervisor, Admin y conductor', () => {
       assert.deepEqual([ok.body.reviewStatus, ok.body.notes], ['CONFIRMED', 'Revisado por supervisor']);
       assert.equal((await api('DELETE', `/expenses/${photo.body.id}`, { token: worker })).body.code, 'expense_locked');
       assert.ok((await api('GET', '/expenses', { token: worker })).body.some((x: any) => x.id === photo.body.id));
+      // Historial "Mis gastos": todas las mías de todos los meses, con estado y quién la aprobó.
+      const history = await api('GET', '/expenses?mine=true', { token: worker });
+      const item = history.body.find((x: any) => x.id === photo.body.id);
+      assert.deepEqual([item?.reviewStatus, typeof item?.reviewedByName, history.body.every((x: any) => x.uploadedById === w1)], ['CONFIRMED', 'string', true]);
+      const supHistory = await api('GET', '/expenses?mine=true', { token: sup });
+      assert.ok(supHistory.body.every((x: any) => x.uploadedById === SEED_IDS.users.subadmin), JSON.stringify(supHistory.body.map((x: any) => x.uploadedById)));
     } finally {
       await api('PUT', `/expenses/drivers/${w1}`, { token: sup, body: { enabled: false } });
     }
@@ -2015,7 +2044,7 @@ describe('grupos de vehículos por cliente final (B2B)', () => {
     assert.equal(withVehicle.status, 201, JSON.stringify(withVehicle.body));
     assert.deepEqual([withVehicle.body.groupId, withVehicle.body.groupName], [SEED_IDS.groups.minera, 'Minera Los Andes']);
     // Gasto general (sin vehículo) imputado a mano a un cliente.
-    const general = await send(adm, `${run}72`, { category: 'OTHER', groupId: SEED_IDS.groups.pedrito });
+    const general = await send(adm, `${run}72`, { category: 'OTHER', categoryDetail: 'Estacionamiento', groupId: SEED_IDS.groups.pedrito });
     assert.equal(general.status, 201, JSON.stringify(general.body));
     assert.equal(general.body.groupId, SEED_IDS.groups.pedrito);
     for (const e of [withVehicle.body, general.body]) {

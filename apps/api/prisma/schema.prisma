@@ -1359,6 +1359,8 @@ model ExpenseInvoice {
   attachmentId String  @map("attachment_id") @db.Uuid // El PDF o la foto
 
   category       ExpenseCategory
+  // Qué es el gasto cuando category = OTHER (obligatorio en ese caso; CHECK en la migración).
+  categoryDetail String?             @map("category_detail") @db.VarChar(120)
   documentType   ExpenseDocumentType @default(FACTURA) @map("document_type")
   documentNumber String?             @map("document_number") @db.VarChar(20) // Folio
   supplierName   String?             @map("supplier_name") @db.VarChar(200)

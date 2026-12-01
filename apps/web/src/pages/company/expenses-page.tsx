@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSession } from '@/auth/auth-context';
 import { DriversAccessCard } from '@/components/expenses/drivers-access-card';
-import { BreakdownList, ExpenseBars, openStoredFile, ReviewBadge, saveBlob, useExpenseError, useMoney } from '@/components/expenses/expense-ui';
+import { BreakdownList, ExpenseBars, openStoredFile, ReviewBadge, saveBlob, useCategoryLabel, useExpenseError, useMoney } from '@/components/expenses/expense-ui';
+import { MyExpensesHistory } from '@/components/expenses/my-expenses';
 import { ReviewExpenseDialog } from '@/components/expenses/review-dialog';
 import { UploadExpensesDialog } from '@/components/expenses/upload-dialog';
 import { Kpi } from '@/components/domain/kpi';
@@ -34,6 +35,7 @@ export function ExpensesPage() {
   const session = useSession();
   const toast = useToast();
   const errorOf = useExpenseError();
+  const categoryLabel = useCategoryLabel();
   const isAdmin = session.user.role === 'ADMIN';
   const [month, setMonth] = useState(() => thisMonth(session.tenant?.timezone));
   const [person, setPerson] = useState('');
@@ -51,6 +53,8 @@ export function ExpensesPage() {
   const [editing, setEditing] = useState<ExpenseInvoice | null>(null);
   const [deleting, setDeleting] = useState<ExpenseInvoice | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Recarga "Mis gastos" del supervisor. */
+  const [mineKey, setMineKey] = useState(0);
 
   const filters = { uploadedById: person || undefined, groupId: group || undefined, supervisorId: supervisor || undefined, vehicleId: unit || undefined };
   const summary = useResource(() => api.getExpenseSummary({ month, ...filters }), [month, person, group, supervisor, unit]);
@@ -65,6 +69,7 @@ export function ExpensesPage() {
   const reload = () => {
     void summary.reload();
     void list.reload();
+    setMineKey((k) => k + 1);
   };
 
   const s = summary.data;
@@ -231,6 +236,18 @@ export function ExpensesPage() {
             </Button>
           </span>
         </Callout>
+      ) : null}
+
+      {!isAdmin ? (
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle>{t('rendicion.myHistoryTitle')}</CardTitle>
+          </CardHeader>
+          <CardBody>
+            <p className="mb-3 text-sm text-ink-muted">{t('rendicion.myHistoryHint')}</p>
+            <MyExpensesHistory refreshKey={mineKey} onOpen={setEditing} onDelete={setDeleting} />
+          </CardBody>
+        </Card>
       ) : null}
 
       {!s || !m ? (
@@ -400,7 +417,7 @@ export function ExpensesPage() {
                       {e.vehicleIdentifier ? <Plate size="sm">{e.vehicleIdentifier}</Plate> : <span className="text-sm text-ink-muted">{t('expenses.general')}</span>}
                       {e.groupName ? <span className="block text-xs text-ink-muted">{e.groupName}</span> : null}
                     </Td>
-                    <Td className="whitespace-nowrap">{t(`expenses.category_.${e.category}`)}</Td>
+                    <Td className="whitespace-nowrap">{categoryLabel(e)}</Td>
                     <Td className="text-right tabular">{money(e.netAmount)}</Td>
                     <Td className="text-right tabular">{money(e.taxAmount)}</Td>
                     <Td className="text-right font-semibold tabular">

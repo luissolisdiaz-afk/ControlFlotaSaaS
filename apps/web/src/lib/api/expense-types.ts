@@ -25,6 +25,8 @@ export interface ExpenseInvoice {
   uploadedByName: string;
   uploadedByRole?: 'ADMIN' | 'SUBADMIN' | 'WORKER';
   category: ExpenseCategory;
+  /** Qué es el gasto cuando category = OTHER. */
+  categoryDetail?: string | null;
   documentType: ExpenseDocumentType;
   documentNumber: string | null;
   supplierName: string | null;
@@ -114,6 +116,8 @@ export interface ErutOverview {
 
 export interface ExpenseUploadInput {
   category: ExpenseCategory;
+  /** Obligatorio cuando category = OTHER. */
+  categoryDetail?: string | null;
   vehicleId: UUID | null;
   /** Solo para un gasto sin vehículo: cliente final / grupo al que se imputa. */
   groupId?: UUID | null;
@@ -126,6 +130,7 @@ export type ExpensePatch = Partial<
     | 'vehicleId'
     | 'groupId'
     | 'category'
+    | 'categoryDetail'
     | 'documentType'
     | 'documentNumber'
     | 'supplierName'
@@ -153,4 +158,6 @@ export interface ExpenseFilter {
   status?: ExpenseReviewStatus;
   /** Solo las que puedo aprobar. */
   approvable?: boolean;
+  /** Solo las que subí yo; sin `month`, el historial de todos los meses (las más recientes primero). */
+  mine?: boolean;
 }
