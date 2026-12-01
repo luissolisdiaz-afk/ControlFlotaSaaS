@@ -153,9 +153,11 @@ export class UsersService {
     if (actor.role === 'SUBADMIN') {
       if (target.role !== 'WORKER' || !canSeeDriver(actor, target.id)) throw notFound();
       if ((patch.role && patch.role !== 'WORKER') || patch.isActive !== undefined) throw forbidden();
-      // El correo es el usuario de acceso: solo lo cambian el gerente (Admin) y el dueño de la plataforma.
-      if (patch.email !== undefined && patch.email.trim().toLowerCase() !== target.email) throw new ApiError('email_change_not_allowed', 403, 'Solo el administrador puede cambiar el correo');
+      // Sí puede cambiar el correo de los conductores de su alcance. Su propio correo
+      // nunca pasa por aquí (no es WORKER): solo el gerente (Admin) se lo cambia.
     }
+    const newEmail = patch.email?.trim().toLowerCase();
+    const emailChanged = newEmail !== undefined && newEmail !== target.email;
 
     const scope = await this.scopeData(actor, patch.role ?? target.role, { permissions, vehicleScope, driverScope, groupScope });
     const reactivating = patch.isActive === true && !target.isActive;
@@ -181,6 +183,12 @@ export class UsersService {
         });
         const before = { permissions: target.permissions, vehicleScope: target.vehicleScope, driverScope: target.driverScope, groupScope: target.groupScope } as ScopeInput;
         await this.auditScope(actor, saved, before, { permissions, vehicleScope, driverScope, groupScope }, tx);
+        if (emailChanged) {
+          await this.audit.log(
+            { tenantId: actor.tenantId, actorId: actor.userId, action: 'user.email_changed', entityType: 'user', entityId: id, data: { name: `${saved.firstName} ${saved.lastName}`, before: target.email, after: saved.email } },
+            tx,
+          );
+        }
         return saved;
       });
       if (patch.isActive === false) await this.tokens.revokeAllForUser(id);

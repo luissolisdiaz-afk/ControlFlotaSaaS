@@ -606,7 +606,7 @@ describe('portal de pago: la empresa sube el comprobante y el dueño lo confirma
     form.append('file', file, 'comprobante.png');
     return form;
   };
-  const today = () => new Date().toISOString().slice(0, 10);
+  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
 
   before(async () => {
     sa = (await login('superadmin@controlflota.example')).accessToken;
@@ -2655,10 +2655,43 @@ describe('panel del dueño: instalación, staff, tickets, demos y cuenta', () =>
     assert.equal(mail.status, 403);
     assert.equal(mail.body.code, 'email_change_not_allowed');
 
-    // El supervisor tampoco cambia el correo de un conductor; el gerente sí.
-    const sub = (await login('supervisor@transportes-andinos.example')).accessToken;
-    const subMail = await api('PATCH', `/users/${SEED_IDS.users.worker2}`, { token: sub, body: { email: 'otro@conductor.example' } });
-    assert.equal(subMail.status, 403);
+    // El supervisor no cambia su propio correo (ni por Mi cuenta ni por Usuarios): solo el gerente.
+    const supLogin = await login('supervisor@transportes-andinos.example');
+    const sub = supLogin.accessToken;
+    const supId = supLogin.user.id as string;
+    const ownMail = await api('PATCH', '/auth/me', { token: sub, body: { email: 'yo@supervisor.example', currentPassword: PASSWORD } });
+    assert.equal(ownMail.status, 403);
+    assert.equal(ownMail.body.code, 'email_change_not_allowed');
+    const ownViaUsers = await api('PATCH', `/users/${supId}`, { token: sub, body: { email: 'yo@supervisor.example' } });
+    assert.ok([403, 404].includes(ownViaUsers.status), `status ${ownViaUsers.status}`);
+    const supStill = await prisma.user.findUniqueOrThrow({ where: { id: supId } });
+    assert.equal(supStill.email, 'supervisor@transportes-andinos.example');
+
+    // El supervisor sí cambia el correo de un conductor de su alcance (con permiso de editar usuarios),
+    // pero no el de uno fuera de su alcance. Queda en la auditoría.
+    const adminTok = (await login('admin@transportes-andinos.example')).accessToken;
+    const grant = await api('PATCH', `/users/${supId}`, { token: adminTok, body: { driverScope: [SEED_IDS.users.worker2], permissions: ['users.write'] } });
+    assert.equal(grant.status, 200, JSON.stringify(grant.body));
+    const outOfScope = await api('PATCH', `/users/${SEED_IDS.users.worker1}`, { token: sub, body: { email: 'fuera@conductor.example' } });
+    assert.equal(outOfScope.status, 404);
+    const subMail = await api('PATCH', `/users/${SEED_IDS.users.worker2}`, { token: sub, body: { email: 'Otro@Conductor.example' } });
+    assert.equal(subMail.status, 200, JSON.stringify(subMail.body));
+    assert.equal(subMail.body.email, 'otro@conductor.example');
+    const logged = await prisma.auditLog.findFirst({ where: { action: 'user.email_changed', entityId: SEED_IDS.users.worker2, actorId: supId }, orderBy: { createdAt: 'desc' } });
+    assert.ok(logged, 'falta el registro de auditoría');
+    // El correo de otro usuario no se puede repetir.
+    const dup = await api('PATCH', `/users/${SEED_IDS.users.worker2}`, { token: sub, body: { email: 'admin@transportes-andinos.example' } });
+    assert.equal(dup.status, 409);
+
+    await api('PATCH', `/users/${supId}`, { token: adminTok, body: { driverScope: null, permissions: null } });
+
+    // El gerente cambia el correo del supervisor y el de los conductores.
+    const supByAdmin = await api('PATCH', `/users/${supId}`, { token: adminTok, body: { email: 'supervisor2@transportes-andinos.example' } });
+    assert.equal(supByAdmin.status, 200, JSON.stringify(supByAdmin.body));
+    assert.equal(supByAdmin.body.email, 'supervisor2@transportes-andinos.example');
+    const drvByAdmin = await api('PATCH', `/users/${SEED_IDS.users.worker2}`, { token: adminTok, body: { email: 'conductor2@transportes-andinos.example' } });
+    assert.equal(drvByAdmin.status, 200, JSON.stringify(drvByAdmin.body));
+    await prisma.user.update({ where: { id: supId }, data: { email: 'supervisor@transportes-andinos.example' } });
 
     // El gerente cambia su propio correo confirmando su contraseña.
     const admin = (await login('admin@transportes-andinos.example')).accessToken;
