@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth, useSession } from '@/auth/auth-context';
-import { LanguageSelect } from '@/components/domain/language-select';
 import { Logo } from '@/components/domain/logo';
 import { Button } from '@/components/ui/button';
 import { api, hasFeature, type AuthSession, type PlatformPermission, type ProFeature, type SubadminPermission, type UserRole } from '@/lib/api';
@@ -151,18 +150,44 @@ export function AppShell() {
     </nav>
   );
 
+  // Pie compacto: una sola fila con la persona (enlace a Preferencias, donde se cambia el
+  // idioma) y Cerrar sesión como botón de ícono. Así la navegación conserva el alto.
+  const userName = fullName(session.user);
+  const roleLine = [t(`enums.role.${session.user.role}`), session.tenant?.name].filter(Boolean).join(' · ');
+  const initials = userName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('');
   const sidebarBottom = (
-    <div className="flex flex-col gap-3 border-t border-asphalt-3 bg-asphalt-2 px-4 py-4">
-      <p className="text-sm text-on-asphalt-muted">
-        {t('common.signedInAs', { name: fullName(session.user) })}
-        <br />
-        <span className="font-semibold text-on-asphalt">{t(`enums.role.${session.user.role}`)}</span>
-        {session.tenant ? <span className="block truncate">{session.tenant.name}</span> : null}
-      </p>
-      <LanguageSelect onDark />
-      <Button variant="nav" className="justify-start border border-asphalt-3" onClick={() => void logout()}>
+    <div className="flex items-center gap-2 border-t border-asphalt-3 bg-asphalt-2 px-3 py-2">
+      <Link
+        to="/preferences"
+        title={`${userName} · ${roleLine}`}
+        className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1 no-underline text-on-asphalt hover:bg-asphalt-3"
+      >
+        <span
+          aria-hidden="true"
+          className="flex size-9 shrink-0 items-center justify-center rounded-full bg-signal text-sm font-bold text-on-signal"
+        >
+          {initials}
+        </span>
+        <span className="min-w-0 leading-tight">
+          <span className="sr-only">{t('common.signedInAs', { name: '' })}</span>
+          <span className="block truncate text-sm font-semibold">{userName}</span>
+          <span className="block truncate text-xs text-on-asphalt-muted">{roleLine}</span>
+        </span>
+      </Link>
+      <Button
+        variant="nav"
+        size="icon"
+        className="shrink-0"
+        aria-label={t('common.logout')}
+        title={t('common.logout')}
+        onClick={() => void logout()}
+      >
         <LogOut aria-hidden="true" />
-        {t('common.logout')}
       </Button>
     </div>
   );
