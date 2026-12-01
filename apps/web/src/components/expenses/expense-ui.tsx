@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Table, Td, Th, Tr } from '@/components/ui/table';
 import { useErrorMessage } from '@/hooks/use-error-message';
-import { api, ApiError, type ExpenseReviewStatus, type ExpenseTotals } from '@/lib/api';
+import { api, ApiError, type ExpenseCategory, type ExpenseReviewStatus, type ExpenseTotals } from '@/lib/api';
 import { formatMoney, formatMonth } from '@/lib/format';
 
 /** Mensaje de error con los códigos propios de gastos primero. */
@@ -25,6 +25,13 @@ const STATUS_TONE = { PENDING_REVIEW: 'warn', SUBMITTED: 'info', CONFIRMED: 'ok'
 export function ReviewBadge({ status }: { status: ExpenseReviewStatus }) {
   const { t } = useTranslation();
   return <Badge tone={STATUS_TONE[status]}>{t(`expenses.statusLabel.${status}`)}</Badge>;
+}
+
+/** Categoría para mostrar: "Otro: <qué es>" cuando se escribió el detalle. */
+export function useCategoryLabel() {
+  const { t } = useTranslation();
+  return (e: { category: ExpenseCategory; categoryDetail?: string | null }) =>
+    e.category === 'OTHER' && e.categoryDetail ? `${t('expenses.category_.OTHER')}: ${e.categoryDetail}` : t(`expenses.category_.${e.category}`);
 }
 
 /** Abre el PDF o la foto en otra pestaña (en modo demo los data: URL se pasan a blob). */

@@ -29,6 +29,7 @@ type Form = {
   documentNumber: string;
   issueDate: string;
   category: ExpenseCategory;
+  categoryDetail: string;
   vehicleId: string;
   notes: string;
 } & Record<AmountField, string>;
@@ -40,6 +41,7 @@ const toForm = (e: ExpenseInvoice): Form => ({
   documentNumber: e.documentNumber ?? '',
   issueDate: e.issueDate ?? '',
   category: e.category,
+  categoryDetail: e.categoryDetail ?? '',
   vehicleId: e.vehicleId ?? '',
   notes: e.notes ?? '',
   ...(Object.fromEntries(AMOUNTS.map((f) => [f, e[f] == null ? '' : String(e[f])])) as Record<AmountField, string>),
@@ -114,6 +116,7 @@ export function ReviewExpenseDialog({
     documentNumber: form.documentNumber.trim() || null,
     issueDate: form.issueDate || null,
     category: form.category,
+    categoryDetail: form.category === 'OTHER' ? form.categoryDetail.trim() || null : null,
     vehicleId: form.vehicleId || null,
     notes: form.notes.trim() || null,
     ...Object.fromEntries(AMOUNTS.map((f) => [f, val(f)])),
@@ -264,6 +267,11 @@ export function ReviewExpenseDialog({
               </Select>
             )}
           </Field>
+          {form.category === 'OTHER' ? (
+            <Field label={t('expenses.categoryDetail')} hint={t('expenses.categoryDetailHint')} required>
+              {(p) => <Input {...p} value={form.categoryDetail} maxLength={120} required onChange={(e) => set('categoryDetail', e.target.value)} />}
+            </Field>
+          ) : null}
           <Field label={t('expenses.vehicle')}>
             {(p) => (
               <Select {...p} value={form.vehicleId} onChange={(e) => set('vehicleId', e.target.value)}>

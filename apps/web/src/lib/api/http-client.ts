@@ -325,6 +325,7 @@ export class HttpApiClient implements ApiClient {
   uploadExpense: ApiClient['uploadExpense'] = (file, input) => {
     const form = new FormData();
     form.append('category', input.category);
+    if (input.category === 'OTHER' && input.categoryDetail) form.append('categoryDetail', input.categoryDetail);
     if (input.vehicleId) form.append('vehicleId', input.vehicleId);
     else if (input.groupId) form.append('groupId', input.groupId);
     if (input.notes) form.append('notes', input.notes);

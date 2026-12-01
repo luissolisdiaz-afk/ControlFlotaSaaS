@@ -32,6 +32,8 @@ export function UploadExpensesDialog({
   const [vehicleId, setVehicleId] = useState('');
   const [groupId, setGroupId] = useState('');
   const [category, setCategory] = useState<ExpenseCategory>('MAINTENANCE');
+  /** Qué es el gasto cuando la categoría es "Otro" (obligatorio). */
+  const [categoryDetail, setCategoryDetail] = useState('');
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -49,12 +51,13 @@ export function UploadExpensesDialog({
       setFileError(t('expenses.onlyPdf'));
       return;
     }
+    if (category === 'OTHER' && !categoryDetail.trim()) return;
     const done: ExpenseInvoice[] = [];
     const failed: string[] = [];
     for (const [i, f] of files.entries()) {
       setProgress({ current: i + 1, total: files.length });
       try {
-        done.push(await api.uploadExpense(f, { category, vehicleId: vehicleId || null, groupId: vehicleId ? null : groupId || null }));
+        done.push(await api.uploadExpense(f, { category, categoryDetail: category === 'OTHER' ? categoryDetail.trim() : null, vehicleId: vehicleId || null, groupId: vehicleId ? null : groupId || null }));
       } catch (err) {
         failed.push(t('expenses.uploadFailed', { file: f.name, error: errorOf(err) }));
       }
@@ -120,6 +123,11 @@ export function UploadExpensesDialog({
               </Select>
             )}
           </Field>
+          {category === 'OTHER' ? (
+            <Field label={t('expenses.categoryDetail')} hint={t('expenses.categoryDetailHint')} required>
+              {(p) => <Input {...p} value={categoryDetail} maxLength={120} required onChange={(e) => setCategoryDetail(e.target.value)} />}
+            </Field>
+          ) : null}
           <Field label={t('expenses.vehicle')} hint={t('expenses.vehicleHint')}>
             {(p) => (
               <Select {...p} value={vehicleId} onChange={(e) => setVehicleId(e.target.value)}>

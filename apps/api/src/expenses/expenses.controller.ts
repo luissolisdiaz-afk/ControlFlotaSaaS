@@ -18,6 +18,8 @@ const amount = z.number().min(0).max(999_999_999_999).nullable().optional();
 
 const uploadSchema = z.object({
   category: z.enum(CATEGORIES),
+  /** Qué es el gasto: obligatorio cuando category = OTHER. */
+  categoryDetail: optionalText(120),
   vehicleId: z.preprocess((v) => (v === '' ? null : v), uuid.nullish()).transform((v) => v ?? null),
   /** Cliente final / grupo de un gasto sin vehículo (con vehículo se usa el grupo del vehículo). */
   groupId: z.preprocess((v) => (v === '' ? null : v), uuid.nullish()).transform((v) => v ?? null),
@@ -29,6 +31,7 @@ const updateSchema = z
     vehicleId: uuid.nullable().optional(),
     groupId: uuid.nullable().optional(),
     category: z.enum(CATEGORIES).optional(),
+    categoryDetail: optionalText(120).optional(),
     documentType: z.enum(DOC_TYPES).optional(),
     documentNumber: z.string().trim().regex(/^\d{1,20}$/, 'Solo números').nullable().optional(),
     supplierName: optionalText(200).optional(),
@@ -57,6 +60,8 @@ const listSchema = z.object({
   status: z.enum(['PENDING_REVIEW', 'SUBMITTED', 'CONFIRMED', 'REJECTED']).optional(),
   /** true = solo las que quien consulta puede aprobar ahora. */
   approvable: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  /** true = solo las mías, de todos los meses si no viene `month` (historial con su estado). */
+  mine: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 
@@ -85,7 +90,7 @@ const accessSchema = z.object({ enabled: z.boolean() }).strict();
 export class ExpensesController {
   constructor(private readonly expenses: ExpensesService) {}
 
-  /** multipart: `file` (PDF o foto) + `category` + `vehicleId?` + `notes?` → borrador (del PDF se leen los montos). */
+  /** multipart: `file` (PDF o foto) + `category` + `categoryDetail?` (obligatorio con OTHER) + `vehicleId?` + `notes?` → borrador (del PDF se leen los montos). */
   @Post()
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: env().UPLOAD_MAX_BYTES, files: 1, fields: 10 } }))
   upload(@TenantUser() user: TenantPrincipal, @UploadedFile() file: Express.Multer.File | undefined, @Body() body: unknown) {

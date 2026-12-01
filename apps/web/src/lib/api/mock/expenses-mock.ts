@@ -26,6 +26,14 @@ interface Ctx {
 }
 
 const AMOUNTS: AmountField[] = ['netAmount', 'exemptAmount', 'taxAmount', 'otherTaxesAmount', 'totalAmount'];
+
+/** Igual que la API: con "Otro" hay que escribir qué es; con otra categoría no se guarda detalle. */
+function categoryDetailOf(category: ExpenseCategory, detail: string | null | undefined): string | null {
+  if (category !== 'OTHER') return null;
+  const d = detail?.trim().slice(0, 120);
+  if (!d) throw new ApiError('category_detail_required', 422);
+  return d;
+}
 const clone = <T>(v: T): T => structuredClone(v);
 
 let pdfjsPromise: Promise<PdfJsLike> | null = null;
@@ -247,6 +255,7 @@ export class MockExpenses {
     if (mime === 'image/heic') throw new ApiError('heic_not_supported', 415);
     if (!mime) throw new ApiError('file_type_not_allowed', 415);
     const isPdf = mime === 'application/pdf';
+    const categoryDetail = categoryDetailOf(input.category, input.categoryDetail);
     this.checkVehicle(s, input.vehicleId);
     const hash = await sha256(bytes);
     const same = s.all.find((e) => e.tenantId === s.user.tenantId && e.sha256 === hash);
@@ -281,6 +290,7 @@ export class MockExpenses {
       uploadedByName: `${s.user.firstName} ${s.user.lastName}`,
       uploadedByRole: s.user.role as 'ADMIN' | 'SUBADMIN' | 'WORKER',
       category: input.category,
+      categoryDetail,
       documentType: ex.documentType,
       documentNumber: ex.documentNumber,
       supplierName: ex.supplierName,
@@ -327,9 +337,10 @@ export class MockExpenses {
           (!filter.groupId || (e.groupId ?? 'none') === filter.groupId) &&
           (!filter.uploadedById || s.user.role === 'WORKER' || e.uploadedById === filter.uploadedById) &&
           (!filter.status || e.reviewStatus === filter.status) &&
-          (!filter.approvable || canApproveExpense(s.viewer, this.refOf(e))),
+          (!filter.approvable || canApproveExpense(s.viewer, this.refOf(e))) &&
+          (!filter.mine || e.uploadedById === s.user.id),
       )
-      .sort((a, b) => (b.issueDate ?? '9999').localeCompare(a.issueDate ?? '9999') || b.createdAt.localeCompare(a.createdAt))
+      .sort((a, b) => (filter.mine && !filter.month ? b.createdAt.localeCompare(a.createdAt) : 0) || (b.issueDate ?? '9999').localeCompare(a.issueDate ?? '9999') || b.createdAt.localeCompare(a.createdAt))
       .map((e) => this.publicOf(e, s.db, s.viewer));
   };
 
@@ -441,6 +452,9 @@ export class MockExpenses {
     for (const k of ['category', 'documentType', 'documentNumber', 'supplierName', 'supplierTaxId', 'issueDate', 'notes'] as const) {
       if (patch[k] !== undefined) (next as unknown as Record<string, unknown>)[k] = patch[k] === '' ? null : patch[k];
     }
+    if (patch.category !== undefined || patch.categoryDetail !== undefined) {
+      next.categoryDetail = categoryDetailOf(next.category, patch.categoryDetail !== undefined ? patch.categoryDetail : e.categoryDetail);
+    } else if (patch.confirm) categoryDetailOf(e.category, e.categoryDetail);
     for (const f of AMOUNTS) if (patch[f] !== undefined) next[f] = patch[f] == null ? null : roundTo(patch[f]!, s.tenant.countryCode === 'CL' ? 0 : 2);
     next.manuallyEdited = AMOUNTS.some((f) => (next[f] ?? null) !== (e.readValues[f] ?? null));
     if (patch.confirm || e.reviewStatus === 'CONFIRMED') this.assertComplete(next);
@@ -586,7 +600,7 @@ export class MockExpenses {
         files.push({ name, data: Uint8Array.from(bin, (c) => c.charCodeAt(0)) });
       }
       csv.push(
-        [e.issueDate, e.supplierName, e.supplierTaxId, e.documentType, e.documentNumber, e.vehicleIdentifier, e.groupName, e.category, e.netAmount, e.exemptAmount, e.taxAmount, e.otherTaxesAmount, e.totalAmount, ({ PENDING_REVIEW: 'Borrador', SUBMITTED: 'Por aprobar', CONFIRMED: 'Aprobada', REJECTED: 'Rechazada' } as const)[e.reviewStatus], e.uploadedByName, name]
+        [e.issueDate, e.supplierName, e.supplierTaxId, e.documentType, e.documentNumber, e.vehicleIdentifier, e.groupName, e.category === 'OTHER' && e.categoryDetail ? `OTHER: ${e.categoryDetail}` : e.category, e.netAmount, e.exemptAmount, e.taxAmount, e.otherTaxesAmount, e.totalAmount, ({ PENDING_REVIEW: 'Borrador', SUBMITTED: 'Por aprobar', CONFIRMED: 'Aprobada', REJECTED: 'Rechazada' } as const)[e.reviewStatus], e.uploadedByName, name]
           .map((v) => (v == null ? '' : String(v).replace(/;/g, ',')))
           .join(';'),
       );

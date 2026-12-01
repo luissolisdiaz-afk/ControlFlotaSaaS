@@ -35,8 +35,22 @@ const DOCTYPE_ES: Record<ExpenseDocumentType, string> = {
 
 const STATUS_ES: Record<ExpenseReviewStatus, string> = { PENDING_REVIEW: 'Borrador', SUBMITTED: 'Por aprobar', CONFIRMED: 'Aprobada', REJECTED: 'Rechazada' };
 
+/** Categoría para mostrar: "Otro: <detalle>" cuando lo hay. */
+export function categoryLabelEs(category: ExpenseCategory, detail: string | null) {
+  return category === 'OTHER' && detail ? `${CATEGORY_ES.OTHER}: ${detail}` : CATEGORY_ES[category];
+}
+
+/** Con "Otro" hay que escribir qué es; con otra categoría no se guarda detalle. */
+function resolveCategoryDetail(category: ExpenseCategory, detail: string | null | undefined): string | null {
+  if (category !== 'OTHER') return null;
+  if (!detail) throw unprocessable('category_detail_required', [{ path: ['categoryDetail'], message: 'Escribe qué es el gasto' }], 'Escribe qué es el gasto');
+  return detail;
+}
+
 export interface UploadInput {
   category: ExpenseCategory;
+  /** Obligatorio cuando category = OTHER. */
+  categoryDetail?: string | null;
   vehicleId: string | null;
   /** Solo para gastos sin vehículo; con vehículo se usa el grupo del vehículo. */
   groupId?: string | null;
@@ -48,6 +62,7 @@ export interface UpdateInput {
   /** Cliente final / grupo al que se imputa. Si cambia el vehículo y no viene, se toma el del vehículo. */
   groupId?: string | null;
   category?: ExpenseCategory;
+  categoryDetail?: string | null;
   documentType?: ExpenseDocumentType;
   documentNumber?: string | null;
   supplierName?: string | null;
@@ -77,6 +92,8 @@ export interface ListFilter {
   status?: 'PENDING_REVIEW' | 'SUBMITTED' | 'CONFIRMED' | 'REJECTED';
   /** Solo las que esta persona puede aprobar ahora. */
   approvable?: boolean;
+  /** Solo las que subió quien consulta (historial: las más recientes primero). */
+  mine?: boolean;
   limit: number;
 }
 
@@ -105,6 +122,7 @@ export function serializeExpense(e: Row, viewer?: ExpenseViewer) {
     uploadedByName: `${e.uploadedBy.firstName} ${e.uploadedBy.lastName}`,
     uploadedByRole: e.uploadedBy.role,
     category: e.category,
+    categoryDetail: e.categoryDetail,
     documentType: e.documentType,
     documentNumber: e.documentNumber,
     supplierName: e.supplierName,
@@ -266,6 +284,7 @@ export class ExpensesService {
     if (!isPdf && !(mime && IMAGE_MIMES.includes(mime))) {
       throw new ApiError(mime === 'image/heic' ? 'heic_not_supported' : 'file_type_not_allowed', 415, 'Sube un PDF o una foto JPG o PNG');
     }
+    const categoryDetail = resolveCategoryDetail(input.category, input.categoryDetail);
     const vehicleGroup = await this.assertVehicle(user, input.vehicleId);
     if (!input.vehicleId) await this.assertGroup(user, input.groupId);
     const groupId = input.vehicleId ? vehicleGroup : (input.groupId ?? null);
@@ -315,6 +334,7 @@ export class ExpensesService {
             uploadedById: user.userId,
             attachmentId: att.id,
             category: input.category,
+            categoryDetail,
             documentType: ex?.documentType ?? 'FACTURA',
             documentNumber: ex?.documentNumber?.slice(0, 20) ?? null,
             supplierName: ex?.supplierName?.slice(0, 200) ?? null,
@@ -356,6 +376,7 @@ export class ExpensesService {
       f.uploadedById && user.role !== 'WORKER' ? { uploadedById: f.uploadedById } : {},
       f.status ? { reviewStatus: f.status } : {},
       f.approvable ? this.approvableWhere(user) : {},
+      f.mine ? { uploadedById: user.userId } : {},
     ];
     if (f.month) {
       const range = monthRange(f.month);
@@ -365,7 +386,7 @@ export class ExpensesService {
     const rows = await this.prisma.expenseInvoice.findMany({
       where: { tenantId: user.tenantId, AND: and },
       include,
-      orderBy: f.approvable ? [{ submittedAt: 'asc' }] : [{ issueDate: { sort: 'desc', nulls: 'first' } }, { createdAt: 'desc' }],
+      orderBy: f.approvable ? [{ submittedAt: 'asc' }] : f.mine && !f.month ? [{ createdAt: 'desc' }] : [{ issueDate: { sort: 'desc', nulls: 'first' } }, { createdAt: 'desc' }],
       take: f.limit,
     });
     return rows.map((r) => serializeExpense(r, user));
@@ -401,6 +422,11 @@ export class ExpensesService {
     if (input.groupId !== undefined) data.groupId = input.groupId;
     else if (input.vehicleId !== undefined && input.vehicleId !== current.vehicleId) data.groupId = vehicleGroup ?? null;
     set('category', input.category);
+    if (input.category !== undefined || input.categoryDetail !== undefined) {
+      data.categoryDetail = resolveCategoryDetail(input.category ?? current.category, input.categoryDetail !== undefined ? input.categoryDetail : current.categoryDetail);
+    } else if (input.confirm && current.category === 'OTHER') {
+      resolveCategoryDetail(current.category, current.categoryDetail);
+    }
     set('documentType', input.documentType);
     set('documentNumber', input.documentNumber);
     set('supplierName', input.supplierName);
@@ -674,7 +700,7 @@ export class ExpensesService {
         };
         csv.push(
           [
-            date, e.supplierName, e.supplierTaxId, DOCTYPE_ES[e.documentType], e.documentNumber, e.vehicle?.identifier, e.group?.name, CATEGORY_ES[e.category],
+            date, e.supplierName, e.supplierTaxId, DOCTYPE_ES[e.documentType], e.documentNumber, e.vehicle?.identifier, e.group?.name, categoryLabelEs(e.category, e.categoryDetail),
             num(e.netAmount), num(e.exemptAmount), num(e.taxAmount), num(e.otherTaxesAmount), num(e.totalAmount),
             STATUS_ES[e.reviewStatus], `${e.uploadedBy.firstName} ${e.uploadedBy.lastName}`, name,
           ].map(cell).join(';'),
