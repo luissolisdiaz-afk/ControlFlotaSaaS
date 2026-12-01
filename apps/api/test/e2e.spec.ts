@@ -2799,3 +2799,166 @@ describe('funciones Pro: el plan las trae y el dueño las activa o desactiva por
     }
   });
 });
+
+describe('historial de mantenciones: taller, vuelta y cambios autorizados por el gerente', () => {
+  const run = String(Date.now()).slice(-6);
+  let adm: string;
+  let sub: string;
+  let vehicleId: string;
+  let otherVehicleId: string;
+  let saved: { permissions: Prisma.JsonValue; vehicleScope: Prisma.JsonValue; groupScope: Prisma.JsonValue; driverScope: Prisma.JsonValue };
+  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+  const daysAgo = (n: number) => new Date(Date.parse(`${today()}T12:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+
+  before(async () => {
+    adm = (await login('admin@transportes-andinos.example')).accessToken;
+    const mk = (identifier: string) =>
+      prisma.vehicle.create({ data: { tenantId: SEED_IDS.tenant, identifier, brand: 'Toyota', model: 'Hilux', year: 2022, type: 'PICKUP', currentOdometerKm: 50_000 } });
+    vehicleId = (await mk(`MT${run}`)).id;
+    otherVehicleId = (await mk(`MX${run}`)).id;
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: SEED_IDS.users.subadmin }, select: { permissions: true, vehicleScope: true, groupScope: true, driverScope: true } });
+    saved = u;
+    // Supervisor con permiso de editar vehículos, acotado a uno solo.
+    await prisma.user.update({ where: { id: SEED_IDS.users.subadmin }, data: { permissions: ['vehicles.write', 'dashboard.view'], vehicleScope: [vehicleId], groupScope: Prisma.DbNull } });
+    sub = (await login('supervisor@transportes-andinos.example')).accessToken;
+  });
+
+  after(async () => {
+    await prisma.user.update({
+      where: { id: SEED_IDS.users.subadmin },
+      data: {
+        permissions: saved.permissions ?? Prisma.DbNull,
+        vehicleScope: saved.vehicleScope ?? Prisma.DbNull,
+        groupScope: saved.groupScope ?? Prisma.DbNull,
+        driverScope: saved.driverScope ?? Prisma.DbNull,
+      },
+    });
+  });
+
+  it('enviar a taller deja el vehículo en taller y al volver se registra qué se le hizo', async () => {
+    const sent = await api('POST', '/maintenances', { token: sub, body: { vehicleId, sentOn: daysAgo(2), reason: 'Ruido en frenos', kind: 'CORRECTIVE' } });
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    assert.equal(sent.body.status, 'IN_WORKSHOP');
+    assert.equal(sent.body.days, 3);
+    assert.equal((await api('GET', `/vehicles/${vehicleId}`, { token: adm })).body.status, 'IN_MAINTENANCE');
+    // Una sola pasada abierta por vehículo.
+    const again = await api('POST', '/maintenances', { token: adm, body: { vehicleId, sentOn: today() } });
+    assert.equal(again.status, 409);
+    assert.equal(again.body.code, 'maintenance_already_open');
+    // No se habilita "a mano" sin registrar la vuelta.
+    const manual = await api('PATCH', `/vehicles/${vehicleId}`, { token: adm, body: { status: 'OPERATIONAL' } });
+    assert.equal(manual.status, 409);
+    assert.equal(manual.body.code, 'maintenance_open');
+    // Fuera de su alcance no ve ni registra.
+    assert.equal((await api('POST', '/maintenances', { token: sub, body: { vehicleId: otherVehicleId, sentOn: today() } })).status, 404);
+
+    const noDesc = await api('POST', `/maintenances/${sent.body.id}/complete`, { token: sub, body: { returnedOn: today(), description: '' } });
+    assert.equal(noDesc.status, 422);
+    const before = await api('POST', `/maintenances/${sent.body.id}/complete`, { token: sub, body: { returnedOn: daysAgo(5), description: 'Cambio de pastillas' } });
+    assert.equal(before.body.code, 'returned_before_sent');
+
+    const photo = await upload(sub);
+    const doc = await upload(sub);
+    const done = await api('POST', `/maintenances/${sent.body.id}/complete`, {
+      token: sub,
+      body: { returnedOn: today(), description: 'Cambio de pastillas y discos delanteros', workshop: 'Taller Los Andes', cost: 185_000, odometerKm: 51_200, fileKeys: [photo, doc] },
+    });
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.equal(done.body.status, 'COMPLETED');
+    assert.equal(done.body.files.length, 2);
+    assert.equal(done.body.cost, 185000);
+    assert.equal(done.body.original.description, 'Cambio de pastillas y discos delanteros');
+    const v = (await api('GET', `/vehicles/${vehicleId}`, { token: adm })).body;
+    assert.equal(v.status, 'OPERATIONAL');
+    assert.equal(v.currentOdometerKm, 51_200);
+    // El mismo archivo no sirve para otra mantención.
+    const reuse = await api('POST', '/maintenances', { token: adm, body: { vehicleId, sentOn: daysAgo(40), returnedOn: daysAgo(39), description: 'x x x', fileKeys: [photo] } });
+    assert.equal(reuse.status, 422);
+  });
+
+  it('una mantención pasada se registra completa y el historial junta todo lo del vehículo', async () => {
+    const past = await api('POST', '/maintenances', { token: adm, body: { vehicleId, sentOn: daysAgo(90), returnedOn: daysAgo(88), description: 'Mantención 40.000 km', cost: 210_000, workshop: 'Concesionario' } });
+    assert.equal(past.status, 201, JSON.stringify(past.body));
+    assert.equal(past.body.status, 'COMPLETED');
+    const future = await api('POST', '/maintenances', { token: adm, body: { vehicleId, sentOn: today(), returnedOn: '2999-01-01', description: 'xxx' } });
+    assert.equal(future.body.code, 'date_in_future');
+
+    const h = await api('GET', `/vehicles/${vehicleId}/history`, { token: sub });
+    assert.equal(h.status, 200, JSON.stringify(h.body));
+    assert.equal(h.body.summary.maintenances, 2);
+    assert.equal(h.body.summary.totalCost, 395_000);
+    const types = h.body.events.map((e: any) => e.type);
+    assert.deepEqual(types.filter((t: string) => t === 'MAINTENANCE').length, 2);
+    // Más reciente primero.
+    assert.equal(h.body.events[0].maintenance.description, 'Cambio de pastillas y discos delanteros');
+    assert.equal((await api('GET', `/vehicles/${otherVehicleId}/history`, { token: sub })).status, 404);
+    assert.equal((await api('GET', `/vehicles/${otherVehicleId}/history`, { token: adm })).status, 200);
+    const list = await api('GET', `/maintenances?vehicleId=${vehicleId}`, { token: sub });
+    assert.equal(list.body.length, 2);
+  });
+
+  it('modificar una completada: el supervisor pide con motivo y solo el gerente autoriza; queda la versión original', async () => {
+    const [m] = (await api('GET', `/maintenances?vehicleId=${vehicleId}&status=COMPLETED`, { token: sub })).body.filter((x: any) => x.workshop === 'Taller Los Andes');
+    const noReason = await api('POST', `/maintenances/${m.id}/changes`, { token: sub, body: { reason: '', changes: { cost: 190_000 } } });
+    assert.equal(noReason.status, 422);
+    const nothing = await api('POST', `/maintenances/${m.id}/changes`, { token: sub, body: { reason: 'Sin cambios reales', changes: { cost: 185_000 } } });
+    assert.equal(nothing.body.code, 'no_changes');
+
+    const extra = await upload(sub);
+    const req = await api('POST', `/maintenances/${m.id}/changes`, { token: sub, body: { reason: 'La factura final salió más cara', changes: { cost: 199_990 }, addFileKeys: [extra] } });
+    assert.equal(req.status, 200, JSON.stringify(req.body));
+    assert.equal(req.body.cost, 185000, 'no cambia hasta que el gerente apruebe');
+    assert.equal(req.body.pendingChange.status, 'PENDING');
+    assert.deepEqual(req.body.pendingChange.previous, { cost: 185000 });
+    assert.deepEqual(req.body.pendingChange.next, { cost: 199990 });
+    const second = await api('POST', `/maintenances/${m.id}/changes`, { token: sub, body: { reason: 'Otro cambio más', changes: { workshop: 'Otro' } } });
+    assert.equal(second.status, 409);
+    assert.equal(second.body.code, 'change_already_pending');
+    // El supervisor no aprueba.
+    assert.equal((await api('POST', `/maintenances/${m.id}/changes/${req.body.pendingChange.id}/approve`, { token: sub, body: {} })).status, 403);
+
+    const pending = await api('GET', '/maintenances?pendingChanges=true', { token: adm });
+    assert.ok(pending.body.some((x: any) => x.id === m.id && x.canReview));
+    const ok = await api('POST', `/maintenances/${m.id}/changes/${req.body.pendingChange.id}/approve`, { token: adm, body: { note: 'Revisada la factura' } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.cost, 199990);
+    assert.equal(ok.body.version, 2);
+    assert.equal(ok.body.edited, true);
+    assert.equal(ok.body.files.length, 3);
+    assert.equal(ok.body.files.filter((f: any) => f.addedLater).length, 1);
+    assert.equal(ok.body.original.cost, 185000, 'la versión original se conserva');
+    assert.equal(ok.body.pendingChange, null);
+
+    // El gerente modifica directo, también con motivo; rechazar exige nota.
+    const direct = await api('POST', `/maintenances/${m.id}/changes`, { token: adm, body: { reason: 'El taller corrigió la fecha', changes: { returnedOn: daysAgo(1) } } });
+    assert.equal(direct.status, 200, JSON.stringify(direct.body));
+    assert.equal(direct.body.returnedOn, daysAgo(1));
+    assert.equal(direct.body.changes.length, 2);
+    assert.ok(direct.body.changes.every((c: any) => c.status === 'APPROVED'));
+
+    const req2 = await api('POST', `/maintenances/${m.id}/changes`, { token: sub, body: { reason: 'Corregir el taller', changes: { workshop: 'Taller Andes Ltda.' } } });
+    const noNote = await api('POST', `/maintenances/${m.id}/changes/${req2.body.pendingChange.id}/reject`, { token: adm, body: { note: '' } });
+    assert.equal(noNote.status, 422);
+    const rejected = await api('POST', `/maintenances/${m.id}/changes/${req2.body.pendingChange.id}/reject`, { token: adm, body: { note: 'El nombre estaba bien' } });
+    assert.equal(rejected.status, 200);
+    assert.equal(rejected.body.workshop, 'Taller Los Andes');
+    assert.equal(rejected.body.changes.at(-1).status, 'REJECTED');
+
+    // Todo queda en auditoría con antes, después, quién y motivo.
+    const audit = await api('GET', `/audit-logs?entityType=maintenance&entityId=${m.id}`, { token: adm });
+    const actions = audit.body.map((a: any) => a.action);
+    for (const a of ['maintenance.sent_to_workshop', 'maintenance.completed', 'maintenance.change_requested', 'maintenance.changed', 'maintenance.change_rejected']) assert.ok(actions.includes(a), a);
+    const changed = audit.body.find((a: any) => a.action === 'maintenance.changed' && a.data.next.cost);
+    assert.deepEqual([changed.data.previous.cost, changed.data.next.cost, changed.data.reason], [185000, 199990, 'La factura final salió más cara']);
+  });
+
+  it('enviado por error: se anula y el vehículo vuelve a operar', async () => {
+    const sent = await api('POST', '/maintenances', { token: adm, body: { vehicleId: otherVehicleId, sentOn: today() } });
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    const c = await api('POST', `/maintenances/${sent.body.id}/cancel`, { token: adm });
+    assert.equal(c.body.status, 'CANCELLED');
+    assert.equal((await api('GET', `/vehicles/${otherVehicleId}`, { token: adm })).body.status, 'OPERATIONAL');
+    // Una anulada o abierta no se "modifica" por el flujo de cambios.
+    assert.equal((await api('POST', `/maintenances/${sent.body.id}/changes`, { token: adm, body: { reason: 'Prueba de cambio', changes: { workshop: 'X' } } })).status, 409);
+  });
+});

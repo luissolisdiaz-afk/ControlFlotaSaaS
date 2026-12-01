@@ -12,6 +12,7 @@ import { opsPt } from './platform-ops';
 import { auditLogPt } from './audit-log';
 import { paymentsPt } from './payments';
 import { leavesPt } from './leaves';
+import { maintenancePt } from './maintenance';
 
 const pt: Messages = {
   ...extraPt,
@@ -21,6 +22,7 @@ const pt: Messages = {
   ...documentsPt,
   ...vacationsPt,
   ...leavesPt,
+  ...maintenancePt,
   ...auditLogPt,
   ...opsPt,
   ...reportingPt,

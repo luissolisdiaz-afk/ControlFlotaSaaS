@@ -25,6 +25,8 @@ const TemplateBuilderPage = lazy(async () => ({ default: (await import('@/pages/
 const CompanyDashboardPage = named(() => import('@/pages/company/company-dashboard-page'), 'CompanyDashboardPage');
 const AlertsPage = named(() => import('@/pages/company/alerts-page'), 'AlertsPage');
 const FleetPage = named(() => import('@/pages/company/fleet-page'), 'FleetPage');
+const VehicleHistoryPage = named(() => import('@/pages/company/vehicle-history-page'), 'VehicleHistoryPage');
+const MaintenancePage = named(() => import('@/pages/company/maintenance-page'), 'MaintenancePage');
 const AssignmentsPage = named(() => import('@/pages/company/assignments-page'), 'AssignmentsPage');
 const UsersPage = named(() => import('@/pages/company/users-page'), 'UsersPage');
 const AuditPage = named(() => import('@/pages/company/audit-page'), 'AuditPage');
@@ -102,6 +104,8 @@ export function App() {
                   <Route path="/company" element={guard(company, <CompanyDashboardPage />)} />
                   <Route path="/company/alerts" element={guard(company, <AlertsPage />)} />
                   <Route path="/company/fleet" element={guard(company, <FleetPage />)} />
+                  <Route path="/company/fleet/:id/history" element={guard(company, <VehicleHistoryPage />)} />
+                  <Route path="/company/maintenance" element={guard(company, <MaintenancePage />)} />
                   <Route path="/company/assignments" element={guard(company, <AssignmentsPage />)} />
                   <Route path="/company/users" element={guard(company, <UsersPage />)} />
                   <Route path="/company/templates" element={guard(company, <TemplatesPage scope="tenant" />)} />

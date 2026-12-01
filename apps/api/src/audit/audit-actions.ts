@@ -43,6 +43,15 @@ export const AUDIT_ACTIONS = [
   'user.expenses_disabled',
   'erut.uploaded',
   'erut.removed',
+  'maintenance.sent_to_workshop',
+  'maintenance.completed',
+  'maintenance.registered',
+  'maintenance.cancelled',
+  /** Un supervisor pidió modificar una mantención completada (espera al gerente). */
+  'maintenance.change_requested',
+  /** Se modificó una mantención completada (la autorizó el gerente); guarda antes, después y motivo. */
+  'maintenance.changed',
+  'maintenance.change_rejected',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -52,3 +61,6 @@ export const SUBSTITUTION_ENTITY = 'substitution';
 
 /** Tipo de entidad de las vacaciones y licencias médicas de conductores y supervisores. */
 export const LEAVE_ENTITY = 'leave';
+
+/** Tipo de entidad de las mantenciones del vehículo (historial). */
+export const MAINTENANCE_ENTITY = 'maintenance';

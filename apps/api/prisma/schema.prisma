@@ -493,6 +493,7 @@ model Tenant {
   erutDocuments        ErutDocument[]
   documentRenewals     VehicleDocumentRenewal[]
   substitutions        SupervisorSubstitution[]
+  vehicleMaintenances  VehicleMaintenance[]
   leaveRequests        LeaveRequest[]
   auditLogs            AuditLog[]
   drivingEvents        DrivingEvent[]
@@ -603,6 +604,10 @@ model User {
   leaveRequestsSubmitted       LeaveRequest[]             @relation("LeaveSubmitter")
   leaveRequestsReviewed        LeaveRequest[]             @relation("LeaveReviewer")
   leaveRequestsCancelled       LeaveRequest[]             @relation("LeaveCanceller")
+  maintenancesCreated          VehicleMaintenance[]       @relation("MaintenanceCreatedBy")
+  maintenancesCompleted        VehicleMaintenance[]       @relation("MaintenanceCompletedBy")
+  maintenanceChangesRequested  VehicleMaintenanceChange[] @relation("MaintenanceChangeRequester")
+  maintenanceChangesReviewed   VehicleMaintenanceChange[] @relation("MaintenanceChangeReviewer")
   erut                         ErutDocument?              @relation("ErutOwner")
   erutsUploaded                ErutDocument[]             @relation("ErutUploader")
 
@@ -694,6 +699,7 @@ model Vehicle {
   documentRenewals  VehicleDocumentRenewal[]
   drivingEvents     DrivingEvent[]
   trafficFines      TrafficFine[]
+  maintenances      VehicleMaintenance[]
 
   @@unique([id, tenantId])
   @@unique([tenantId, identifier])
@@ -1023,6 +1029,7 @@ model Attachment {
   renewalFile    VehicleDocumentRenewalFile?
   paymentProof   PaymentProof?
   leaveRequest   LeaveRequest?
+  maintenanceFile VehicleMaintenanceFile?
   erut           ErutDocument?
 
   @@unique([id, tenantId])
@@ -1981,4 +1988,121 @@ model SummaryDelivery {
 
   @@unique([tenantId, recipientHash, periodKey])
   @@map("summary_deliveries")
+}
+
+// -----------------------------------------------------------------------------
+// Historial de mantenciones del vehículo (2026-12-01)
+// -----------------------------------------------------------------------------
+
+enum MaintenanceStatus {
+  IN_WORKSHOP // Enviado a taller, aún no vuelve
+  COMPLETED // Volvió: se registró qué se le hizo
+  CANCELLED // Se envió por error y se anuló antes de volver
+
+  @@map("maintenance_status")
+}
+
+enum MaintenanceKind {
+  PREVENTIVE // Mantención programada (por km o tiempo)
+  CORRECTIVE // Reparación de una falla
+  OTHER
+
+  @@map("maintenance_kind")
+}
+
+enum MaintenanceChangeStatus {
+  PENDING // Pedido por un supervisor, espera al gerente
+  APPROVED // Aplicado (el gerente lo aprobó o lo hizo él mismo)
+  REJECTED
+
+  @@map("maintenance_change_status")
+}
+
+/// Una pasada por taller. Mientras está IN_WORKSHOP se puede completar; una vez COMPLETED,
+/// cualquier cambio pasa por vehicle_maintenance_changes (autoriza el gerente, con motivo).
+model VehicleMaintenance {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  tenantId    String            @map("tenant_id") @db.Uuid
+  vehicleId   String            @map("vehicle_id") @db.Uuid
+  status      MaintenanceStatus @default(IN_WORKSHOP)
+  kind        MaintenanceKind   @default(PREVENTIVE)
+  reason      String?           @db.VarChar(500) // Motivo de ingreso al taller
+  description String?           @db.VarChar(4000) // Qué se le hizo (obligatorio al completar)
+  workshop    String?           @db.VarChar(160) // Taller o mecánico
+  sentOn      DateTime          @map("sent_on") @db.Date
+  returnedOn  DateTime?         @map("returned_on") @db.Date
+  odometerKm  Int?              @map("odometer_km")
+  cost        Decimal?          @db.Decimal(14, 2)
+  currency    String            @default("CLP") @db.Char(3)
+  // Cambia con cada modificación aprobada: una solicitud hecha sobre otra versión no se aplica.
+  version     Int               @default(1)
+  // Versión original tal como quedó al completarse (los campos editables). NULL mientras está en taller.
+  original    Json?             @db.JsonB
+
+  createdById   String?   @map("created_by_id") @db.Uuid
+  completedById String?   @map("completed_by_id") @db.Uuid
+  completedAt   DateTime? @map("completed_at") @db.Timestamptz(3)
+  cancelledAt   DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant      Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  vehicle     Vehicle                    @relation(fields: [vehicleId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  createdBy   User?                      @relation("MaintenanceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  completedBy User?                      @relation("MaintenanceCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
+  files       VehicleMaintenanceFile[]
+  changes     VehicleMaintenanceChange[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId, vehicleId, sentOn])
+  @@index([tenantId, status])
+  @@map("vehicle_maintenances")
+}
+
+/// Adjuntos (fotos del trabajo, factura o informe del taller). Un archivo sirve a una sola mantención.
+/// No se quitan: la evidencia queda aunque la mantención se modifique.
+model VehicleMaintenanceFile {
+  maintenanceId String   @map("maintenance_id") @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  attachmentId  String   @map("attachment_id") @db.Uuid
+  position      Int      @db.SmallInt
+  // Agregado por una modificación (NULL = venía en el registro original).
+  changeId      String?  @map("change_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  maintenance VehicleMaintenance @relation(fields: [maintenanceId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  attachment  Attachment         @relation(fields: [attachmentId, tenantId], references: [id, tenantId], onDelete: Restrict)
+
+  @@id([maintenanceId, position])
+  @@unique([attachmentId, tenantId])
+  @@map("vehicle_maintenance_files")
+}
+
+/// Modificación de una mantención ya completada. Solo se inserta y se resuelve una vez:
+/// guarda los valores anteriores y nuevos de los campos cambiados, quién la pidió, el motivo
+/// (obligatorio) y quién la autorizó. Como máximo una PENDING por mantención (índice parcial).
+model VehicleMaintenanceChange {
+  id            String                  @id @default(uuid(7)) @db.Uuid
+  tenantId      String                  @map("tenant_id") @db.Uuid
+  maintenanceId String                  @map("maintenance_id") @db.Uuid
+  status        MaintenanceChangeStatus @default(PENDING)
+  reason        String                  @db.VarChar(500)
+  baseVersion   Int                     @map("base_version") // Versión de la mantención sobre la que se pidió
+  previous      Json                    @db.JsonB // { campo: valor anterior }
+  next          Json                    @db.JsonB // { campo: valor nuevo }
+  addFileKeys   String[]                @default([]) @map("add_file_keys") // Archivos que se agregan al aprobar
+
+  requestedById String?   @map("requested_by_id") @db.Uuid
+  reviewedById  String?   @map("reviewed_by_id") @db.Uuid
+  reviewedAt    DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  reviewNote    String?   @map("review_note") @db.VarChar(500)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  maintenance VehicleMaintenance @relation(fields: [maintenanceId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  requestedBy User?              @relation("MaintenanceChangeRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  reviewedBy  User?              @relation("MaintenanceChangeReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status])
+  @@index([maintenanceId, createdAt])
+  @@map("vehicle_maintenance_changes")
 }

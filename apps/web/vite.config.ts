@@ -27,6 +27,7 @@ export default defineConfig({
       '@audit': fileURLToPath(new URL('../api/src/audit', import.meta.url)),
       // Vacaciones y licencias médicas: reglas y lectura de la licencia en PDF
       '@leaves': fileURLToPath(new URL('../api/src/leaves', import.meta.url)),
+      '@maintenance': fileURLToPath(new URL('../api/src/maintenances', import.meta.url)),
     },
   },
   server: {

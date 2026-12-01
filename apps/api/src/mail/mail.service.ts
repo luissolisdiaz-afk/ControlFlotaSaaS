@@ -20,6 +20,8 @@ export interface MailMessage {
     | 'ticket_update'
     | 'leave_requested'
     | 'leave_decided'
+    | 'maintenance_change_requested'
+    | 'maintenance_change_decided'
     | 'periodic_summary';
   link?: string;
   text?: string;
@@ -38,6 +40,8 @@ const INTRO: Record<MailMessage['template'], string> = {
   ticket_update: 'Hay novedades en un ticket de soporte de ControlFlota:',
   leave_requested: 'Hay una solicitud de vacaciones o licencia médica esperando tu aprobación:',
   leave_decided: 'Se revisó tu solicitud de vacaciones o licencia médica:',
+  maintenance_change_requested: 'Un supervisor pidió modificar una mantención ya registrada. Solo tú puedes autorizarlo:',
+  maintenance_change_decided: 'Se revisó el cambio que pediste en una mantención:',
   periodic_summary: '',
   smtp_test: 'Este es un correo de prueba de ControlFlota. Si lo recibiste, el servidor SMTP está bien configurado.',
 };

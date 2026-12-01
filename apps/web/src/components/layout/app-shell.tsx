@@ -1,4 +1,4 @@
-import { AlertTriangle, Award, BarChart3, Building2, CalendarClock, CalendarHeart, ClipboardCheck, ClipboardList, CreditCard, FileBadge, FileSearch, Gauge, IdCard, History, LifeBuoy, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Users2, Wallet, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Award, BarChart3, Building2, CalendarClock, CalendarHeart, ClipboardCheck, ClipboardList, CreditCard, FileBadge, FileSearch, Gauge, IdCard, History, LifeBuoy, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Users2, Wallet, Wrench, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router';
@@ -43,6 +43,7 @@ const NAV: NavItem[] = [
   { to: '/company/kpis', label: 'kpis.navOwn', icon: Target, roles: ['SUBADMIN'] },
   { to: '/company/alerts', label: 'nav.alerts', icon: AlertTriangle, roles: ['ADMIN', 'SUBADMIN'], permission: 'alerts.manage' },
   { to: '/company/fleet', label: 'nav.fleet', icon: Truck, roles: ['ADMIN', 'SUBADMIN'] },
+  { to: '/company/maintenance', label: 'maintenance.nav', icon: Wrench, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/assignments', label: 'nav.assignments', icon: UserCog, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/users', label: 'nav.users', icon: Users, roles: ['ADMIN', 'SUBADMIN'], permission: 'users.write' },
   { to: '/company/leaves', label: 'leaves.nav', icon: CalendarHeart, roles: ['ADMIN', 'SUBADMIN'] },
