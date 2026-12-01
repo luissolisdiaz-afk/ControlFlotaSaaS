@@ -47,6 +47,10 @@ export const SEED_IDS = {
     /** Privacidad 2026-11-27: conservación de 6 meses, igual que los Términos. */
     privacyV2: '019a0000-0000-7000-8000-000000000605',
     cookies: '019a0000-0000-7000-8000-000000000603',
+    /** V1: textos aprobados por el abogado, con los datos de la empresa y solo ley chilena. */
+    termsV1: '019a0000-0000-7000-8000-000000000606',
+    privacyV1: '019a0000-0000-7000-8000-000000000607',
+    cookiesV1: '019a0000-0000-7000-8000-000000000608',
   },
   plans: {
     standard: '019a0000-0000-7000-8000-000000000701',

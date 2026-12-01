@@ -5,6 +5,10 @@
  *
  * `legal_documents` es inmutable (trigger): si cambias el texto de un documento debes
  * subir su `version` aquí; el seed falla si el hash guardado no coincide.
+ *
+ * Los textos usan marcadores {{CLAVE}} (razón social, RUT, domicilio, correos) que se
+ * completan con docs/legal/datos-empresa.json. El hash se calcula del texto ya completado,
+ * así que cambiar un dato de la empresa también exige publicar una versión nueva.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -18,16 +22,42 @@ const LEGAL_DIR = join(__dirname, '..', '..', '..', '..', 'docs', 'legal');
  * docs/legal/versiones/<archivo>.<versión>.md (su hash no puede cambiar) y se agrega una
  * fila nueva con id propio; la API toma como vigente la de `effectiveAt` más reciente.
  */
+/**
+ * `effectiveAt` ordena las versiones en la base (la vigente es la más reciente). Las V1
+ * se publicaron en el sistema el 2026-12-01, después de los borradores 2026-11-27; la
+ * fecha "Vigente desde" que muestra el texto es la del texto aprobado (2026-11-25).
+ */
+const TERMS = { type: LegalDocumentType.TERMS_OF_SERVICE, title: 'Términos y Condiciones', url: '/legal/terminos' } as const;
+const PRIVACY = { type: LegalDocumentType.PRIVACY_POLICY, title: 'Política de Privacidad', url: '/legal/privacidad' } as const;
+const COOKIES = { type: LegalDocumentType.COOKIE_POLICY, title: 'Política de Cookies', url: '/legal/cookies' } as const;
 const DOCUMENTS = [
-  { id: SEED_IDS.legal.terms, type: LegalDocumentType.TERMS_OF_SERVICE, version: '2026-11-25', file: 'versiones/terminos-y-condiciones.2026-11-25.md', title: 'Términos y Condiciones', url: '/legal/terminos' },
-  { id: SEED_IDS.legal.termsV2, type: LegalDocumentType.TERMS_OF_SERVICE, version: '2026-11-27', file: 'terminos-y-condiciones.md', title: 'Términos y Condiciones', url: '/legal/terminos' },
-  { id: SEED_IDS.legal.privacy, type: LegalDocumentType.PRIVACY_POLICY, version: '2026-11-25', file: 'versiones/politica-de-privacidad.2026-11-25.md', title: 'Política de Privacidad', url: '/legal/privacidad' },
-  { id: SEED_IDS.legal.privacyV2, type: LegalDocumentType.PRIVACY_POLICY, version: '2026-11-27', file: 'politica-de-privacidad.md', title: 'Política de Privacidad', url: '/legal/privacidad' },
-  { id: SEED_IDS.legal.cookies, type: LegalDocumentType.COOKIE_POLICY, version: '2026-11-25', file: 'politica-de-cookies.md', title: 'Política de Cookies', url: '/legal/cookies' },
+  { ...TERMS, id: SEED_IDS.legal.terms, version: '2026-11-25', effectiveAt: '2026-11-25', file: 'versiones/terminos-y-condiciones.2026-11-25.md' },
+  { ...TERMS, id: SEED_IDS.legal.termsV2, version: '2026-11-27', effectiveAt: '2026-11-27', file: 'versiones/terminos-y-condiciones.2026-11-27.md' },
+  { ...TERMS, id: SEED_IDS.legal.termsV1, version: 'V1', effectiveAt: '2026-12-01', file: 'terminos-y-condiciones.md' },
+  { ...PRIVACY, id: SEED_IDS.legal.privacy, version: '2026-11-25', effectiveAt: '2026-11-25', file: 'versiones/politica-de-privacidad.2026-11-25.md' },
+  { ...PRIVACY, id: SEED_IDS.legal.privacyV2, version: '2026-11-27', effectiveAt: '2026-11-27', file: 'versiones/politica-de-privacidad.2026-11-27.md' },
+  { ...PRIVACY, id: SEED_IDS.legal.privacyV1, version: 'V1', effectiveAt: '2026-12-01', file: 'politica-de-privacidad.md' },
+  { ...COOKIES, id: SEED_IDS.legal.cookies, version: '2026-11-25', effectiveAt: '2026-11-25', file: 'versiones/politica-de-cookies.2026-11-25.md' },
+  { ...COOKIES, id: SEED_IDS.legal.cookiesV1, version: 'V1', effectiveAt: '2026-12-01', file: 'politica-de-cookies.md' },
 ] as const;
 
+/** Datos de la empresa para los marcadores {{CLAVE}} de los textos legales. */
+function companyData(): Record<string, string> {
+  return JSON.parse(readFileSync(join(LEGAL_DIR, 'datos-empresa.json'), 'utf8')) as Record<string, string>;
+}
+
+/** Texto legal tal como se publica: con los marcadores {{CLAVE}} completados. */
+export function legalText(file: string): string {
+  const data = companyData();
+  return readFileSync(join(LEGAL_DIR, file), 'utf8').replace(/\{\{([A-Z_]+)\}\}/g, (_, key: string) => {
+    const value = data[key];
+    if (typeof value !== 'string') throw new Error(`docs/legal/datos-empresa.json no tiene ${key} (usado en ${file})`);
+    return value;
+  });
+}
+
 export function sha256OfLegalFile(file: string): string {
-  return createHash('sha256').update(readFileSync(join(LEGAL_DIR, file))).digest('hex');
+  return createHash('sha256').update(legalText(file), 'utf8').digest('hex');
 }
 
 /** Publica los textos legales vigentes (sin usuarios): lo usa también la instalación en producción. */
@@ -41,7 +71,7 @@ export async function seedLegalDocuments(prisma: PrismaClient): Promise<void> {
     url: `${d.url}/${d.version}`,
     contentSha256: sha256OfLegalFile(d.file),
     requiresReacceptance: d.type !== LegalDocumentType.COOKIE_POLICY,
-    effectiveAt: new Date(`${d.version}T00:00:00Z`),
+    effectiveAt: new Date(`${d.effectiveAt}T00:00:00Z`),
   }));
   // createMany + skipDuplicates: nunca hace UPDATE (la tabla es inmutable).
   await prisma.legalDocument.createMany({ data: rows, skipDuplicates: true });
@@ -68,8 +98,8 @@ export async function seedLegal(prisma: PrismaClient): Promise<void> {
   const tenantUsers = [admin, subadmin, worker1, worker2];
   const acceptances: Prisma.LegalAcceptanceCreateManyInput[] = [];
   const acceptedDocs = DOCUMENTS.filter((d) => d.type !== LegalDocumentType.COOKIE_POLICY);
-  for (const { id: documentId, version } of acceptedDocs) {
-    const acceptedAt = new Date(`${version}T00:00:00Z`);
+  for (const { id: documentId, effectiveAt } of acceptedDocs) {
+    const acceptedAt = new Date(`${effectiveAt}T00:00:00Z`);
     acceptances.push({
       userId: SEED_IDS.users.superadmin,
       tenantId: null,

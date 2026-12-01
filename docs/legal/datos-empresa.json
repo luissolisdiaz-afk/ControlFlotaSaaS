@@ -1,0 +1,11 @@
+{
+  "_comentario": "Datos de la empresa que se insertan en los textos legales donde aparece {{CLAVE}}. Cambiar un valor cambia el texto aceptado: hay que publicar una versión nueva en apps/api/prisma/seed/legal.ts (el seed avisa si se olvida).",
+  "RAZON_SOCIAL": "[RAZÓN SOCIAL POR DEFINIR]",
+  "RUT": "78.175.001-8",
+  "DOMICILIO": "Eulogia Sánchez 065, Providencia, Región Metropolitana, Chile",
+  "CORREO_PRIVACIDAD": "[correo de privacidad por definir]",
+  "CORREO_SOPORTE": "[correo de soporte por definir]",
+  "CORREO_LEGAL": "[correo legal por definir]",
+  "PROVEEDOR_CORREO": "[proveedor de correo SMTP por definir]",
+  "UBICACION_CORREO": "[país por definir]"
+}
