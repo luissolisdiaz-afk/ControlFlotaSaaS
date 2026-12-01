@@ -606,7 +606,8 @@ describe('portal de pago: la empresa sube el comprobante y el dueño lo confirma
     form.append('file', file, 'comprobante.png');
     return form;
   };
-  const today = () => new Date().toISOString().slice(0, 10);
+  // Fecha de hoy en Chile (la API compara con la zona horaria de la empresa; en UTC ya puede ser mañana).
+  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
 
   before(async () => {
     sa = (await login('superadmin@controlflota.example')).accessToken;
@@ -1110,16 +1111,19 @@ describe('rendición de gastos: supervisor, Admin y conductor', () => {
     assert.equal((await api('GET', `/expenses/${mine.body.id}`, { token: adm })).status, 404);
   });
 
-  it('e-RUT: lo habilita el Admin, el supervisor carga el suyo y el de sus conductores, el conductor lo ve', async () => {
+  it('e-RUT: lo habilita el Admin, cada persona tiene el suyo (sin carga masiva) y el conductor lo ve', async () => {
     const worker = (await login('conductor1@transportes-andinos.example')).accessToken;
     const w1 = SEED_IDS.users.worker1;
-    const sendErut = (token: string, file: Buffer | Uint8Array, userIds?: string) => {
+    const sendErut = (token: string, file: Buffer | Uint8Array, userId?: string) => {
       const form = new FormData();
-      if (userIds) form.append('userIds', userIds);
+      if (userId) form.append('userId', userId);
       form.append('file', new Blob([file], { type: 'application/pdf' }), 'erut.pdf');
       return api('POST', '/erut', { token, form });
     };
-    const erutPdf = buildSimplePdf([{ x: 60, y: 760, text: 'e-RUT Transportes Andinos SpA' }, { x: 60, y: 740, text: `76.123.456-7 ${run}` }]);
+    // Cada persona tiene su propio e-RUT (un PDF distinto).
+    const erutOf = (who: string) => buildSimplePdf([{ x: 60, y: 760, text: `e-RUT ${who}` }, { x: 60, y: 740, text: `76.123.456-7 ${run}` }]);
+    const erutPdf = erutOf('supervisor');
+    const driverPdf = erutOf('conductor 1');
     assert.equal((await api('GET', '/erut', { token: adm })).body.enabled, false);
     assert.equal((await sendErut(adm, erutPdf)).body.code, 'erut_disabled');
     await api('PATCH', '/tenant', { token: adm, body: { erutEnabled: true } });
@@ -1131,7 +1135,11 @@ describe('rendición de gastos: supervisor, Admin y conductor', () => {
       assert.ok(own.body.people.every((p: any) => p.role === 'WORKER'));
       // El supervisor no carga el del Admin; sí el de su conductor.
       assert.equal((await sendErut(sup, erutPdf, SEED_IDS.users.admin)).status, 404);
-      const forDriver = await sendErut(sup, erutPdf, w1);
+      // El e-RUT del supervisor no se puede cargar a otra persona, ni varios a la vez.
+      const shared = await sendErut(sup, erutPdf, w1);
+      assert.deepEqual([shared.status, shared.body.code], [409, 'erut_belongs_to_other']);
+      assert.equal((await sendErut(sup, driverPdf, `${w1},${SEED_IDS.users.worker2}`)).status, 422);
+      const forDriver = await sendErut(sup, driverPdf, w1);
       assert.ok(forDriver.body.people.find((p: any) => p.userId === w1)?.erut, JSON.stringify(forDriver.body));
       assert.equal((await sendErut(sup, PNG, w1)).status, 415);
       assert.equal((await sendErut(worker, erutPdf)).status, 403);
@@ -1142,7 +1150,7 @@ describe('rendición de gastos: supervisor, Admin y conductor', () => {
       const url = await api('GET', `/uploads/${encodeURIComponent(mine.body.mine.fileKey)}/url`, { token: worker });
       assert.equal(url.status, 200, JSON.stringify(url.body));
       // Reemplazar deja uno solo; el Admin ve a todos.
-      await sendErut(adm, erutPdf, w1);
+      assert.equal((await sendErut(adm, driverPdf, w1)).status, 201);
       const all = await api('GET', '/erut', { token: adm });
       assert.ok(all.body.people.some((p: any) => p.role === 'SUBADMIN' && p.erut));
       assert.equal((await api('DELETE', `/erut/${w1}`, { token: sup })).status, 204);

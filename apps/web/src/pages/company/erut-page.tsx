@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/dialog';
-import { Checkbox } from '@/components/ui/input';
 import { PageHeader, Spinner } from '@/components/ui/misc';
 import { Table, Td, Th, Tr } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
@@ -57,7 +56,6 @@ export function ErutPage() {
   const role = session.user.role;
   const data = useResource(() => api.getErut(), []);
   const [busy, setBusy] = useState(false);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [removing, setRemoving] = useState<{ userId: string; name: string } | null>(null);
 
   const errorOf = (e: unknown) => (e instanceof ApiError && i18n.exists(`erut.errors.${e.code}`) ? t(`erut.errors.${e.code}` as 'erut.errors.pdf_required') : generic(e));
@@ -76,12 +74,12 @@ export function ErutPage() {
       setBusy(false);
     }
   };
-  const upload = (file: File, userIds?: string[]) => {
+  const upload = (file: File, userId?: string) => {
     if (!isPdf(file)) {
       toast(t('erut.onlyPdf'), 'danger');
       return;
     }
-    void act(() => api.uploadErut(file, userIds), userIds && userIds.length > 1 ? t('erut.uploadedMany', { count: userIds.length }) : t('erut.uploaded')).then(() => setSelected(new Set()));
+    void act(() => api.uploadErut(file, userId), t('erut.uploaded'));
   };
   const setEnabled = (enabled: boolean) =>
     act(async () => setTenant(await api.updateTenantSettings({ erutEnabled: enabled })), enabled ? t('erut.enabledToast') : t('erut.disabledToast'));
@@ -109,7 +107,6 @@ export function ErutPage() {
   }
 
   const people = d.people;
-  const missing = people.filter((p) => !p.erut).map((p) => p.userId);
 
   return (
     <>
@@ -158,23 +155,10 @@ export function ErutPage() {
               <p className="text-sm text-ink-muted">{t('erut.peopleEmpty')}</p>
             ) : (
               <>
-                <div className="mb-4 rounded-lg border border-line p-3">
-                  <p className="font-semibold">{t('erut.bulkTitle')}</p>
-                  <p className="mb-2 text-sm text-ink-muted">{t('erut.bulkHelp')}</p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button size="sm" variant="ghost" disabled={!missing.length} onClick={() => setSelected(new Set(missing))}>
-                      {t('erut.bulkSelectMissing')}
-                    </Button>
-                    <span className="text-sm">{t('erut.bulkSelected', { count: selected.size })}</span>
-                    <PdfPicker label={t('erut.bulkUpload')} variant="primary" disabled={busy || !selected.size} onFile={(f) => upload(f, [...selected])} />
-                  </div>
-                </div>
+                <p className="mb-3 text-sm text-ink-muted">{t('erut.onePerPerson')}</p>
                 <Table label={role === 'ADMIN' ? t('erut.peopleAdmin') : t('erut.peopleSupervisor')}>
                   <thead>
                     <tr>
-                      <Th>
-                        <span className="sr-only">{t('erut.bulkTitle')}</span>
-                      </Th>
                       <Th>{t('erut.person')}</Th>
                       <Th>{t('erut.role')}</Th>
                       <Th>{t('erut.status')}</Th>
@@ -186,20 +170,6 @@ export function ErutPage() {
                   <tbody>
                     {people.map((p) => (
                       <Tr key={p.userId}>
-                        <Td>
-                          <Checkbox
-                            aria-label={p.name}
-                            checked={selected.has(p.userId)}
-                            onChange={(e) =>
-                              setSelected((s) => {
-                                const n = new Set(s);
-                                if (e.target.checked) n.add(p.userId);
-                                else n.delete(p.userId);
-                                return n;
-                              })
-                            }
-                          />
-                        </Td>
                         <Td className="font-semibold">{p.name}</Td>
                         <Td>{roleLabel(p.role)}</Td>
                         <Td>
@@ -214,7 +184,7 @@ export function ErutPage() {
                         </Td>
                         <Td>
                           <span className="flex justify-end gap-1">
-                            <PdfPicker label={p.erut ? t('erut.replace') : t('erut.upload')} disabled={busy} onFile={(f) => upload(f, [p.userId])} />
+                            <PdfPicker label={p.erut ? t('erut.replace') : t('erut.upload')} disabled={busy} onFile={(f) => upload(f, p.userId)} />
                             {p.erut ? (
                               <Button size="icon" variant="ghost" aria-label={`${t('erut.remove')}: ${p.name}`} onClick={() => setRemoving({ userId: p.userId, name: p.name })}>
                                 <Trash2 aria-hidden="true" />
