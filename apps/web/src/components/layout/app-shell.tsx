@@ -63,7 +63,7 @@ const NAV: NavItem[] = [
   { to: '/driver/leaves', label: 'leaves.nav', icon: CalendarHeart, roles: ['WORKER'] },
   { to: '/driver/expenses', label: 'rendicion.driverNav', icon: Wallet, roles: ['WORKER'], when: (s) => !!s.user.expensesEnabled, feature: 'expenses' },
   { to: '/driver/erut', label: 'erut.nav', icon: IdCard, roles: ['WORKER'], when: erutOn, feature: 'expenses' },
-  { to: '/support', label: 'ops.nav.support', icon: LifeBuoy, roles: ['ADMIN', 'SUBADMIN', 'WORKER'] },
+  { to: '/support', label: 'ops.nav.support', icon: LifeBuoy, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/preferences', label: 'nav.preferences', icon: SlidersHorizontal, roles: ['SUPERADMIN', 'STAFF', 'ADMIN', 'SUBADMIN', 'WORKER'] },
 ];
 
@@ -246,7 +246,7 @@ export function AppShell() {
               <p className="font-semibold">
                 {demoLeft === 0 ? t('ops.demoBannerZero') : t('ops.demoBanner', { count: demoLeft, date: formatDate(demoEnds, i18n.language) })}
               </p>
-              <Link to="/support" className="font-semibold">{t('ops.demoBannerCta')}</Link>
+              {session.user.role !== 'WORKER' ? <Link to="/support" className="font-semibold">{t('ops.demoBannerCta')}</Link> : null}
             </div>
           ) : null}
           {session.access?.coveringFor.length ? (

@@ -9,7 +9,7 @@ import { Spinner } from '@/components/ui/misc';
 import { ToastProvider } from '@/components/ui/toast';
 import { LoginPage } from '@/pages/auth/login-page';
 import { NotFoundPage } from '@/pages/not-found-page';
-import type { PlatformPermission } from '@/lib/api';
+import type { PlatformPermission, UserRole } from '@/lib/api';
 
 // División de código por área: el conductor no descarga el código del Superadmin y viceversa.
 const named = <T extends Record<string, unknown>, K extends keyof T>(loader: () => Promise<T>, key: K) =>
@@ -55,6 +55,7 @@ const LicensesPage = named(() => import('@/pages/legal/licenses-page'), 'License
 const UnsubscribePage = named(() => import('@/pages/public/unsubscribe-page'), 'UnsubscribePage');
 
 const company = ['ADMIN', 'SUBADMIN'] as const;
+const SUPPORT_ROLES: UserRole[] = ['SUPERADMIN', 'STAFF', 'ADMIN', 'SUBADMIN'];
 const guard = (roles: readonly ('SUPERADMIN' | 'ADMIN' | 'SUBADMIN' | 'WORKER')[], el: ReactNode, platform?: PlatformPermission) => (
   <RequireRole roles={[...roles]} platform={platform}>
     {el}
@@ -92,8 +93,9 @@ export function App() {
                   <Route path="/platform/tenants" element={guard(['SUPERADMIN'], <TenantsPage />, 'tenants.view')} />
                   <Route path="/platform/billing" element={guard(['SUPERADMIN'], <BillingPage />, 'billing.view')} />
                   <Route path="/platform/team" element={guard(['SUPERADMIN'], <StaffPage />)} />
-                  <Route path="/support" element={<SupportPage />} />
-                  <Route path="/support/:id" element={<TicketPage />} />
+                  {/* Soporte por tickets: gerente, supervisores y la plataforma (los conductores no). */}
+                  <Route path="/support" element={<RequireRole roles={SUPPORT_ROLES}><SupportPage /></RequireRole>} />
+                  <Route path="/support/:id" element={<RequireRole roles={SUPPORT_ROLES}><TicketPage /></RequireRole>} />
                   <Route path="/platform/settings" element={guard(['SUPERADMIN'], <PlatformSettingsPage />)} />
                   <Route path="/platform/templates" element={guard(['SUPERADMIN'], <TemplatesPage scope="global" />)} />
                   <Route path="/platform/templates/:id" element={guard(['SUPERADMIN'], <TemplateBuilderPage scope="global" />)} />

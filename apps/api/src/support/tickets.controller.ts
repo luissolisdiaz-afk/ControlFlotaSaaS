@@ -231,33 +231,39 @@ export class TicketsService {
   }
 }
 
+/** Los conductores no usan el soporte por tickets (decisión de Luis): lo usan el gerente, los supervisores y la plataforma. */
+function noDrivers(user: Principal): Principal {
+  if (user.role === 'WORKER') throw new ApiError('forbidden', 403, 'El soporte por tickets es para el gerente y los supervisores');
+  return user;
+}
+
 @Controller('support')
 export class TicketsController {
   constructor(private readonly tickets: TicketsService) {}
 
   @Get('tickets')
   list(@CurrentUser() user: Principal, @Query() query: unknown) {
-    return this.tickets.list(user, parse(listSchema, query));
+    return this.tickets.list(noDrivers(user), parse(listSchema, query));
   }
 
   @Post('tickets')
   create(@CurrentUser() user: Principal, @Body() input: unknown) {
-    return this.tickets.create(user, parse(createSchema, input));
+    return this.tickets.create(noDrivers(user), parse(createSchema, input));
   }
 
   @Get('tickets/:id')
   get(@CurrentUser() user: Principal, @Param('id', ParseUUIDPipe) id: string) {
-    return this.tickets.get(user, id);
+    return this.tickets.get(noDrivers(user), id);
   }
 
   @Post('tickets/:id/messages')
   reply(@CurrentUser() user: Principal, @Param('id', ParseUUIDPipe) id: string, @Body() input: unknown) {
-    return this.tickets.reply(user, id, parse(replySchema, input));
+    return this.tickets.reply(noDrivers(user), id, parse(replySchema, input));
   }
 
   @Patch('tickets/:id')
   update(@CurrentUser() user: Principal, @Param('id', ParseUUIDPipe) id: string, @Body() input: unknown) {
-    return this.tickets.update(user, id, parse(patchSchema, input));
+    return this.tickets.update(noDrivers(user), id, parse(patchSchema, input));
   }
 
   @Get('agents')
