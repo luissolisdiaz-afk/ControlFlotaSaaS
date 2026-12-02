@@ -52,6 +52,8 @@ export const AUDIT_ACTIONS = [
   /** Se modificó una mantención completada (la autorizó el gerente); guarda antes, después y motivo. */
   'maintenance.changed',
   'maintenance.change_rejected',
+  /** Se cargaron días de operación desde una planilla (fecha + patente). */
+  'vehicle.operating_dates_imported',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

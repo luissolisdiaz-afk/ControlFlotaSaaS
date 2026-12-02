@@ -516,6 +516,61 @@ describe('motor de checklists', () => {
     assert.equal(badDays.status, 422);
     const back = await api('PATCH', `/vehicles/${SEED_IDS.vehicles.navara}`, { token: admin, body: { operatingDays: [] } });
     assert.deepEqual(back.body.operatingDays, []);
+    assert.equal(own.body.scheduleMode, 'WEEKLY');
+    assert.equal(back.body.scheduleMode, 'COMPANY');
+
+    // Calendario personalizado y planilla: un solo modo por móvil, cada uno con sus fechas.
+    const navara = SEED_IDS.vehicles.navara;
+    await api('PATCH', '/tenant', { token: admin, body: { checklistRules: { requireWhen: 'OPERATING_DAYS', operatingDays: [1, 2, 3, 4, 5, 6, 7], holidays: [] } } });
+    const scheduled = async () => {
+      const k = await api('GET', '/dashboard/company', { token: admin });
+      return k.body.pendingToday.some((p: { vehicleId: string; reason: string }) => p.vehicleId === navara && p.reason === 'SCHEDULED');
+    };
+    const eligible = await scheduled(); // con la empresa operando todos los días
+    const { today } = (await api('GET', `/vehicles/${navara}/operating-dates`, { token: admin })).body;
+    const plus = (n: number) => new Date(Date.parse(`${today}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    const dmy = (d: string) => d.split('-').reverse().join('-');
+    const cal = await api('PATCH', `/vehicles/${navara}`, { token: admin, body: { scheduleMode: 'CALENDAR', calendarDates: [plus(1), plus(3), '2020-01-01'] } });
+    assert.equal(cal.status, 200, JSON.stringify(cal.body));
+    assert.equal(cal.body.scheduleMode, 'CALENDAR');
+    assert.deepEqual((await api('GET', `/vehicles/${navara}/operating-dates`, { token: admin })).body.calendar, [plus(1), plus(3)]);
+    assert.equal(await scheduled(), false); // hoy no está marcado
+    await api('PATCH', `/vehicles/${navara}`, { token: admin, body: { calendarDates: [today, plus(1)] } });
+    // Feriado de la empresa: la fecha marcada en el calendario manda igual.
+    await api('PATCH', '/tenant', { token: admin, body: { checklistRules: { holidays: [today] } } });
+    assert.equal(await scheduled(), eligible);
+    // Enviar operatingDays (cliente antiguo) no saca al móvil del calendario.
+    assert.equal((await api('PATCH', `/vehicles/${navara}`, { token: admin, body: { operatingDays: [1] } })).body.scheduleMode, 'CALENDAR');
+
+    const rows = [
+      { row: 1, date: 'Fecha', plate: 'Patente' },
+      { row: 2, date: dmy(plus(2)), plate: 'sfgh 58' },
+      { row: 3, date: '31-02-2026', plate: 'SFGH-58' },
+      { row: 4, date: plus(2), plate: 'NO-EXISTE' },
+      { row: 5, date: plus(4), plate: 'SFGH58' },
+    ];
+    assert.equal((await api('POST', '/vehicles/operating-dates/import', { token: worker, body: { rows } })).status, 403);
+    const preview = await api('POST', '/vehicles/operating-dates/import', { token: admin, body: { rows } });
+    assert.equal(preview.status, 200, JSON.stringify(preview.body));
+    assert.equal(preview.body.applied, false);
+    assert.equal(preview.body.counts.OK, 2);
+    assert.equal(preview.body.counts.INVALID_DATE, 2);
+    assert.equal(preview.body.counts.UNKNOWN_PLATE, 1);
+    assert.deepEqual(preview.body.vehicles, [{ vehicleId: navara, identifier: 'SFGH-58', dates: [plus(2), plus(4)], previousMode: 'CALENDAR' }]);
+    assert.equal((await prisma.vehicle.findUniqueOrThrow({ where: { id: navara } })).scheduleMode, 'CALENDAR');
+    const applied = await api('POST', '/vehicles/operating-dates/import', { token: admin, body: { rows, dryRun: false } });
+    assert.equal(applied.body.applied, true);
+    const after = (await api('GET', `/vehicles/${navara}/operating-dates`, { token: admin })).body;
+    assert.equal(after.scheduleMode, 'IMPORT');
+    assert.deepEqual(after.import, [plus(2), plus(4)]);
+    assert.deepEqual(after.calendar, [today, plus(1)]); // se conservan aparte, sin mezclarse
+    assert.equal(await scheduled(), false); // en modo planilla, hoy no viene en la planilla
+    // Volver a subir un periodo reemplaza las fechas de ese periodo; fuera de él se conservan.
+    await api('POST', '/vehicles/operating-dates/import', { token: admin, body: { rows: [{ row: 2, date: plus(3), plate: 'SFGH-58' }, { row: 3, date: plus(5), plate: 'SFGH-58' }], dryRun: false } });
+    assert.deepEqual((await api('GET', `/vehicles/${navara}/operating-dates`, { token: admin })).body.import, [plus(2), plus(3), plus(5)]);
+    assert.ok(await prisma.auditLog.findFirst({ where: { action: 'vehicle.operating_dates_imported', tenantId: SEED_IDS.tenant } }));
+    await api('PATCH', `/vehicles/${navara}`, { token: admin, body: { scheduleMode: 'COMPANY' } });
+    await api('PATCH', '/tenant', { token: admin, body: { checklistRules: { operatingDays: [1, 2, 3, 4, 5, 6], holidays: [] } } });
 
     const resolved = await api('PATCH', `/alerts/${res.body.alert.id}`, { token: admin, body: { status: 'RESOLVED', resolutionNotes: 'Pastillas cambiadas' } });
     assert.equal(resolved.status, 200);

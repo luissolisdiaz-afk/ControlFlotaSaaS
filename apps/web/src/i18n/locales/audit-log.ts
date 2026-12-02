@@ -55,6 +55,7 @@ export const auditLogEs = {
       'maintenance.change_requested': 'Pidió modificar una mantención del vehículo {{vehicle}}. Motivo: {{reason}}',
       'maintenance.changed': 'Modificó una mantención del vehículo {{vehicle}}. Motivo: {{reason}}',
       'maintenance.change_rejected': 'Rechazó el cambio a una mantención del vehículo {{vehicle}}: {{note}}',
+      'vehicle.operating_dates_imported': 'Cargó días de operación desde planilla: {{dates}} fechas para {{vehicles}} móviles ({{from}} a {{to}})',
     },
   },
 };
@@ -110,6 +111,7 @@ export const auditLogEn: AuditLogMessages = {
       'maintenance.change_requested': 'Requested a change to a maintenance of vehicle {{vehicle}}. Reason: {{reason}}',
       'maintenance.changed': 'Changed a maintenance of vehicle {{vehicle}}. Reason: {{reason}}',
       'maintenance.change_rejected': 'Rejected the change to a maintenance of vehicle {{vehicle}}: {{note}}',
+      'vehicle.operating_dates_imported': 'Uploaded operating days from a spreadsheet: {{dates}} dates for {{vehicles}} vehicles ({{from}} to {{to}})',
     },
   },
 };
@@ -163,6 +165,7 @@ export const auditLogPt: AuditLogMessages = {
       'maintenance.change_requested': 'Pediu para alterar uma manutenção do veículo {{vehicle}}. Motivo: {{reason}}',
       'maintenance.changed': 'Alterou uma manutenção do veículo {{vehicle}}. Motivo: {{reason}}',
       'maintenance.change_rejected': 'Recusou a alteração de uma manutenção do veículo {{vehicle}}: {{note}}',
+      'vehicle.operating_dates_imported': 'Carregou dias de operação de uma planilha: {{dates}} datas para {{vehicles}} veículos ({{from}} a {{to}})',
     },
   },
 };

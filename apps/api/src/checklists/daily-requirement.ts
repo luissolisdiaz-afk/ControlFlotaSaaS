@@ -16,6 +16,8 @@
  * - Un vehículo puede tener días de operación propios (p. ej. 3 días a la semana): esos días se le
  *   pide el checklist aunque la empresa esté en ACTIVITY_ONLY, y los demás no (salvo actividad).
  *   Los feriados de la empresa valen también para él. Sin días propios usa los de la empresa.
+ * - O bien fechas concretas (calendario personalizado o planilla Excel, ver `operating-dates.ts`):
+ *   se le pide solo esas fechas, aunque sean feriado de la empresa. Un modo activo por móvil.
  * - Vehículo en taller (IN_MAINTENANCE): no se pide checklist ni se avisa, aunque se mueva.
  * - Conductores con vacaciones o licencia médica aprobadas para hoy: no se les pide. Si todos
  *   los conductores del vehículo están ausentes, el vehículo no aparece por calendario; si
@@ -108,14 +110,26 @@ export interface PendingChecklist {
   activity: VehicleActivity | null;
 }
 
+/** Calendario de un vehículo (un solo modo activo, ver `operating-dates.ts`). */
+export interface VehicleSchedule {
+  scheduleMode?: string | null;
+  operatingDays?: number[] | null;
+  /** Solo modos CALENDAR / IMPORT: hoy está entre sus fechas (del origen de su modo). */
+  scheduledToday?: boolean;
+}
+
 /** ¿Se le pide hoy el checklist por calendario a este vehículo? (sin contar la actividad) */
-export function vehicleOperatesOn(day: ChecklistDay, vehicleDays?: number[] | null): boolean {
-  if (!vehicleDays?.length) return day.operating;
-  return day.reason !== 'HOLIDAY' && vehicleDays.includes(isoWeekday(day.date));
+export function vehicleOperatesOn(day: ChecklistDay, vehicle?: VehicleSchedule | number[] | null): boolean {
+  const v: VehicleSchedule = Array.isArray(vehicle) ? { operatingDays: vehicle } : (vehicle ?? {});
+  const mode = v.scheduleMode ?? (v.operatingDays?.length ? 'WEEKLY' : 'COMPANY');
+  // Fechas elegidas por el cliente: mandan aunque sea feriado de la empresa.
+  if (mode === 'CALENDAR' || mode === 'IMPORT') return !!v.scheduledToday;
+  if (mode === 'WEEKLY' && v.operatingDays?.length) return day.reason !== 'HOLIDAY' && v.operatingDays.includes(isoWeekday(day.date));
+  return day.operating;
 }
 
 export interface PendingInput {
-  vehicles: { id: string; identifier: string; status: string; operatingDays?: number[] | null }[];
+  vehicles: ({ id: string; identifier: string; status: string } & VehicleSchedule)[];
   assignments: { vehicleId: string; driverId: string; driverName: string; shiftLabel: string | null }[];
   /** Vehículos que ya tienen checklist de salida hoy. */
   checked: Set<string>;
@@ -142,7 +156,7 @@ export function pendingChecklists(day: ChecklistDay, input: PendingInput): Pendi
     if (activity) {
       const marked = assigned.map((d) => (input.absent?.has(d.driverId) ? { ...d, onLeave: true } : d));
       out.push({ vehicleId: v.id, identifier: v.identifier, drivers: marked, reason: 'ACTIVITY', activity });
-    } else if (vehicleOperatesOn(day, v.operatingDays) && v.status === 'OPERATIONAL' && present.length) {
+    } else if (vehicleOperatesOn(day, v) && v.status === 'OPERATIONAL' && present.length) {
       out.push({ vehicleId: v.id, identifier: v.identifier, drivers: present, reason: 'SCHEDULED', activity: null });
     }
   }

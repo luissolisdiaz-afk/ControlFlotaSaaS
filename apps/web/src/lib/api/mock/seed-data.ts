@@ -80,6 +80,8 @@ export interface MockDb {
   auditLogs: (AuditLogEntry & { tenantId: string })[];
   /** Grupos B2B (cliente final / zona). Opcional: las demos guardadas antes no lo traen. */
   vehicleGroups?: (VehicleGroup & { tenantId: string })[];
+  /** Fechas del calendario personalizado y de la planilla por vehículo. Opcional (demos antiguas). */
+  operatingDates?: { tenantId: string; vehicleId: string; source: 'CALENDAR' | 'IMPORT'; date: string }[];
 }
 
 /** IDs propios de la demo web (no existen en el seed de la API). */

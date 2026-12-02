@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, type InspectionRegime, type VehicleDocumentType, type VehicleStatus, type VehicleType } from '@prisma/client';
+import { Prisma, type InspectionRegime, type VehicleDocumentType, type VehicleScheduleMode, type VehicleStatus, type VehicleType } from '@prisma/client';
 import { ApiError, conflict, forbidden, notFound, unprocessable } from '../common/api-error';
 import { canSeeVehicle, vehicleFilter, type TenantPrincipal } from '../common/principal';
 import { serializeVehicle } from '../common/serialize';
 import { PrismaService } from '../prisma/prisma.service';
+import { resolveScheduleMode } from '../checklists/operating-dates';
+import { replaceCalendarDates, tenantToday } from './vehicle-schedule.controller';
 
 export interface VehicleDocumentInput {
   type: VehicleDocumentType;
@@ -32,6 +34,9 @@ export interface VehicleInput {
   inspectionRegime: InspectionRegime | null;
   emissionsRegime: InspectionRegime | null;
   operatingDays?: number[];
+  scheduleMode?: VehicleScheduleMode;
+  /** Modo CALENDAR: fechas desde hoy (reemplazan las futuras del calendario). */
+  calendarDates?: string[];
   notes: string | null;
   documents?: VehicleDocumentInput[];
 }
@@ -101,8 +106,10 @@ export class VehiclesService {
     throw e;
   }
 
-  async create(actor: TenantPrincipal, { documents = [], ...input }: VehicleInput) {
+  async create(actor: TenantPrincipal, { documents = [], calendarDates, ...input }: VehicleInput) {
     const data = await this.checkRefs(actor.tenantId, input);
+    data.scheduleMode = resolveScheduleMode(input) ?? 'COMPANY';
+    const today = calendarDates ? await tenantToday(this.prisma, actor.tenantId) : null;
     const identifier = input.identifier.trim().toUpperCase();
     try {
       const id = await this.prisma.$transaction(async (tx) => {
@@ -120,6 +127,7 @@ export class VehiclesService {
             },
           },
         });
+        if (calendarDates && today) await replaceCalendarDates(tx, actor.tenantId, v.id, calendarDates, today, actor.userId);
         return v.id;
       });
       return this.get(actor, id);
@@ -129,7 +137,7 @@ export class VehiclesService {
     }
   }
 
-  async update(actor: TenantPrincipal, id: string, { documents, status, ...patch }: Partial<VehicleInput> & { status?: VehicleStatus }) {
+  async update(actor: TenantPrincipal, id: string, { documents, status, calendarDates, ...patch }: Partial<VehicleInput> & { status?: VehicleStatus }) {
     const vehicle = canSeeVehicle(actor, id) ? await this.prisma.vehicle.findFirst({ where: { id, tenantId: actor.tenantId, archivedAt: null } }) : null;
     if (!vehicle) throw notFound();
     // Cambiar de grupo cambia qué supervisores ven el vehículo: solo lo hace el Admin.
@@ -138,6 +146,10 @@ export class VehiclesService {
     // Sin grupo no hay nombre de móvil.
     if (data.groupId === null) data.unitLabel = null;
     if (data.identifier) data.identifier = data.identifier.trim().toUpperCase();
+    const mode = resolveScheduleMode(patch, vehicle);
+    if (mode) data.scheduleMode = mode;
+    else delete data.scheduleMode;
+    const today = calendarDates ? await tenantToday(this.prisma, actor.tenantId) : null;
 
     if (status && status !== vehicle.status) {
       if (!MANUAL_STATUSES.includes(status)) throw unprocessable('invalid_status', undefined, 'Ese estado lo calcula el sistema');
@@ -166,6 +178,7 @@ export class VehiclesService {
             ...(data.currentOdometerKm !== undefined && data.currentOdometerKm !== vehicle.currentOdometerKm ? { odometerUpdatedAt: new Date() } : {}),
           },
         });
+        if (calendarDates && today) await replaceCalendarDates(tx, actor.tenantId, id, calendarDates, today, actor.userId);
         if (documents) {
           // La lista enviada reemplaza a la anterior (el formulario edita todos los documentos juntos).
           // Se conserva el archivo del certificado (renovación aprobada) si el documento no cambió.

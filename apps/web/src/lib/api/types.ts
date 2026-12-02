@@ -364,9 +364,36 @@ export interface Vehicle {
   emissionsRegime?: InspectionRegime | null;
   /** Días de operación propios (ISO, 1 = lunes). Vacío = los de la empresa. */
   operatingDays?: number[];
+  /** Un solo modo activo: empresa, días fijos por semana, calendario personalizado o planilla. */
+  scheduleMode?: VehicleScheduleMode;
   notes: string | null;
   archivedAt: ISODate | null;
   documents: VehicleDocument[];
+}
+
+export type VehicleScheduleMode = 'COMPANY' | 'WEEKLY' | 'CALENDAR' | 'IMPORT';
+
+/** GET /vehicles/:id/operating-dates — fechas del calendario y de la planilla (cada modo las suyas). */
+export interface VehicleOperatingDates {
+  vehicleId: UUID;
+  scheduleMode: VehicleScheduleMode;
+  today: string;
+  calendar: string[];
+  import: string[];
+}
+
+export type OperatingDatesImportStatus = 'OK' | 'DUPLICATE' | 'INVALID_DATE' | 'MISSING_PLATE' | 'UNKNOWN_PLATE' | 'PAST_DATE' | 'TOO_FAR';
+
+/** POST /vehicles/operating-dates/import — vista previa (dryRun) o resultado. */
+export interface OperatingDatesImportResult {
+  dryRun: boolean;
+  applied: boolean;
+  today: string;
+  from: string | null;
+  to: string | null;
+  counts: Record<OperatingDatesImportStatus, number>;
+  vehicles: { vehicleId: UUID; identifier: string; dates: string[]; previousMode: VehicleScheduleMode }[];
+  problems: { row: number; date: string | null; rawDate: string | null; plate: string | null; status: OperatingDatesImportStatus; vehicleId: UUID | null; identifier: string | null }[];
 }
 
 export type VehicleGroupKind = 'CLIENT' | 'ZONE' | 'OTHER';

@@ -13,6 +13,8 @@ import type { PaymentMethod, PendingApprovals } from './types';
 import type { AnswerMap } from '@/lib/checklist/types';
 import type { ErutOverview, ExpenseApprovePatch, ExpenseDriverAccess, ExpenseFilter, ExpenseInvoice, ExpensePatch, ExpenseSummary, ExpenseUploadInput } from './expense-types';
 import type { ChecklistRules } from '@contract/daily-requirement';
+import type { ImportRow } from '@contract/operating-dates';
+import type { OperatingDatesImportResult, VehicleOperatingDates } from './types';
 import type { DocumentRules } from '@documents/prt-rules';
 import type { ApproveRenewalInput, CreateRenewalInput, DocumentRenewal, DocumentRenewalDetail, RenewalFilter } from './renewal-types';
 import type { ApproveLeaveInput, CreateLeaveInput, LeaveExtraction, LeaveFilter, LeaveRequest } from './leave-types';
@@ -206,6 +208,9 @@ export interface VehicleInput {
   emissionsRegime?: Vehicle['emissionsRegime'];
   /** Días de operación propios (ISO, 1 = lunes). Vacío = los de la empresa. */
   operatingDays?: number[];
+  scheduleMode?: Vehicle['scheduleMode'];
+  /** Modo calendario: fechas desde hoy (reemplazan las futuras del calendario). */
+  calendarDates?: string[];
   notes?: string | null;
   documents?: Omit<VehicleDocument, 'id' | 'vehicleId'>[];
 }
@@ -431,6 +436,10 @@ export interface ApiClient extends PaymentsApi {
   updateVehicle(id: UUID, patch: Partial<VehicleInput> & { status?: VehicleStatus }): Promise<Vehicle>;
   /** DELETE /vehicles/:id (baja lógica: archived_at) */
   archiveVehicle(id: UUID): Promise<void>;
+  /** GET /vehicles/:id/operating-dates — fechas del calendario personalizado y de la planilla */
+  getVehicleOperatingDates(id: UUID): Promise<VehicleOperatingDates>;
+  /** POST /vehicles/operating-dates/import — planilla fecha + patente (dryRun = vista previa) */
+  importOperatingDates(input: { rows: ImportRow[]; dryRun: boolean; replace?: boolean; date1904?: boolean }): Promise<OperatingDatesImportResult>;
   /** GET /vehicle-groups — grupos (los del alcance, si es supervisor) con su cantidad de vehículos */
   listVehicleGroups(): Promise<VehicleGroupList>;
   /** POST /vehicle-groups (solo ADMIN) */
