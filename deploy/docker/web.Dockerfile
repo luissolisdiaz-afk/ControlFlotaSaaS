@@ -21,12 +21,20 @@ COPY apps/web apps/web
 ARG VITE_DATA_SOURCE=http
 ARG VITE_API_URL=/api/v1
 ARG VITE_MAP_TILES_URL=
+# Como módulos de Roadsafe GPS (compose.roadsafe.yaml): la web cuelga de /operacion/ y el
+# enlace "Volver al mapa" lleva a la web de Traccar.
+ARG VITE_BASE_PATH=/
+ARG VITE_TRACCAR_URL=
 ENV VITE_DATA_SOURCE=$VITE_DATA_SOURCE \
     VITE_API_URL=$VITE_API_URL \
     VITE_MAP_TILES_URL=$VITE_MAP_TILES_URL \
+    VITE_BASE_PATH=$VITE_BASE_PATH \
+    VITE_TRACCAR_URL=$VITE_TRACCAR_URL \
     NODE_OPTIONS=--max-old-space-size=2048
 RUN npm run build -w @controlflota/web
 
 FROM caddy:2.10-alpine
-COPY deploy/docker/Caddyfile /etc/caddy/Caddyfile
+# Caddyfile = instalación propia con HTTPS; Caddyfile.roadsafe = detrás del nginx de Roadsafe.
+ARG CADDYFILE=Caddyfile
+COPY deploy/docker/${CADDYFILE} /etc/caddy/Caddyfile
 COPY --from=build /app/apps/web/dist /srv

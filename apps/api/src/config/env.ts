@@ -66,6 +66,14 @@ const envSchema = z
     GEOCODER_URL: z.string().url().default('https://nominatim.openstreetmap.org'),
     GEOCODER_USER_AGENT: z.string().default('ControlFlota/1.0'),
 
+    /**
+     * Entrada desde Roadsafe GPS (Traccar) en el mismo dominio: dirección interna del servidor
+     * Traccar (p. ej. http://host.docker.internal:8082). Vacío = desactivada.
+     */
+    TRACCAR_SSO_URL: z.union([z.literal(''), z.string().url()]).default(''),
+    /** Plan de las empresas que se crean solas al entrar desde Traccar (vacío = el más barato activo). */
+    TRACCAR_SSO_PLAN: z.string().trim().max(40).default(''),
+
   })
   .superRefine((env, ctx) => {
     if (env.STORAGE_DRIVER === 's3' && (!env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY)) {

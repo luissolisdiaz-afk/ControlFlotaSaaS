@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
-import type { User } from '@prisma/client';
+import type { Tenant, User } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { ApiError } from '../common/api-error';
 import { serializeTenant, serializeUser } from '../common/serialize';
@@ -35,6 +35,15 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { email: email.trim().toLowerCase() }, include: { tenant: true } });
     const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
     if (!user || !ok || !user.isActive) throw new ApiError('invalid_credentials', 401);
+    return this.signIn(user, meta);
+  }
+
+  /**
+   * Revisa el estado de la empresa y entrega los tokens. Lo usan el login con contraseña y la
+   * entrada desde Roadsafe GPS (Traccar), con el usuario ya identificado.
+   */
+  async signIn(user: User & { tenant: Tenant | null }, meta: ClientMeta) {
+    if (!user.isActive) throw new ApiError('invalid_credentials', 401);
     if (user.tenant?.status === 'SUSPENDED') {
       if (user.tenant.suspendedReason === 'Demo vencida') throw new ApiError('demo_expired', 403);
       // Empresa suspendida: solo su Admin entra, y solo al portal de pago (ver AllowSuspendedTenant).

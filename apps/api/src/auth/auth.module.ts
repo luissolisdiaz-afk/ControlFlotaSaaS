@@ -7,6 +7,7 @@ import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
 import { ScopeService } from '../supervisors/scope.service';
 import { TokenService } from './token.service';
+import { TraccarSsoService } from './traccar-sso.service';
 
 @Global()
 @Module({
@@ -16,7 +17,7 @@ import { TokenService } from './token.service';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, TokenService, ScopeService, { provide: APP_GUARD, useClass: AuthGuard }],
+  providers: [AuthService, TokenService, TraccarSsoService, ScopeService, { provide: APP_GUARD, useClass: AuthGuard }],
   exports: [AuthService, TokenService, ScopeService],
 })
 export class AuthModule {}

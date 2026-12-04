@@ -34,7 +34,7 @@ import { MockLeaves } from './leaves-mock';
 import { MockMaintenances } from './maintenances-mock';
 import { CURRENT_TERMS_VERSION, MOCK_PASSWORD, PLACES, createSeedDb, type MockDb, type MockSubstitution, type MockUser } from './seed-data';
 import { MockSupport, platformPermissionsOf } from './support-mock';
-import { PRO_FEATURES, effectiveFeatures, hasFeature, type ApprovalKind, type ProFeature } from '../types';
+import { PRO_FEATURES, effectiveFeatures, planIncludes, hasFeature, type ApprovalKind, type ProFeature } from '../types';
 
 /** Datos demo guardados antes de `plan.features`: lo que traía cada plan. */
 const DEFAULT_PLAN_FEATURES: Record<string, string[]> = { professional: [...PRO_FEATURES], enterprise: [...PRO_FEATURES] };
@@ -271,7 +271,7 @@ export class MockApiClient implements ApiClient {
   private normalizeOverrides(db: MockDb, planCode: string, wanted: Partial<Record<ProFeature, boolean>>) {
     const planFeatures = db.plans.find((p) => p.code === planCode)?.features ?? [];
     const out: Partial<Record<ProFeature, boolean>> = {};
-    for (const f of PRO_FEATURES) if (typeof wanted[f] === 'boolean' && wanted[f] !== planFeatures.includes(f)) out[f] = wanted[f];
+    for (const f of PRO_FEATURES) if (typeof wanted[f] === 'boolean' && wanted[f] !== planIncludes(planFeatures, f)) out[f] = wanted[f];
     return out;
   }
 
@@ -327,6 +327,11 @@ export class MockApiClient implements ApiClient {
   }
 
   // --- Auth -------------------------------------------------------------------------------
+  /** La demo en el navegador no tiene un Traccar detrás. */
+  loginWithTraccar: ApiClient['loginWithTraccar'] = async () => {
+    throw new ApiError('traccar_sso_disabled', 404);
+  };
+
   login: ApiClient['login'] = async ({ email, password }) => {
     const db = await this.tick();
     const user = db.users.find((u) => u.email === email.trim().toLowerCase());

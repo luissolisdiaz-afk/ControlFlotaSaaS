@@ -6,6 +6,8 @@ interface AuthState {
   session: AuthSession | null;
   ready: boolean;
   login: (email: string, password: string) => Promise<AuthSession>;
+  /** Entra con la sesión de Roadsafe GPS (Traccar). */
+  loginWithTraccar: () => Promise<AuthSession>;
   logout: () => Promise<void>;
   acceptPendingLegal: (method: LegalAcceptanceMethod) => Promise<void>;
   setTenant: (tenant: Tenant) => void;
@@ -41,6 +43,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (email: string, password: string) => {
     const s = await api.login({ email, password });
     // Si el usuario no eligió idioma en este dispositivo, usar el de su perfil
+    if (!localStorage.getItem('cf_locale')) await i18n.changeLanguage(s.user.locale);
+    setSession(s);
+    return s;
+  }, []);
+
+  const loginWithTraccar = useCallback(async () => {
+    const s = await api.loginWithTraccar();
     if (!localStorage.getItem('cf_locale')) await i18n.changeLanguage(s.user.locale);
     setSession(s);
     return s;
@@ -82,8 +91,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const canPlatform = useCallback((permission: PlatformPermission) => Boolean(session?.platformPermissions?.includes(permission)), [session]);
 
   const value = useMemo(
-    () => ({ session, ready, login, logout, acceptPendingLegal, setTenant, setSession, can, canPlatform }),
-    [session, ready, login, logout, acceptPendingLegal, setTenant, can, canPlatform],
+    () => ({ session, ready, login, loginWithTraccar, logout, acceptPendingLegal, setTenant, setSession, can, canPlatform }),
+    [session, ready, login, loginWithTraccar, logout, acceptPendingLegal, setTenant, can, canPlatform],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

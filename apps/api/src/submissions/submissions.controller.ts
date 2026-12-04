@@ -3,7 +3,7 @@ import type { Response } from 'express';
 import { ChecklistKind, ChecklistSubmissionStatus } from '@prisma/client';
 import { z } from 'zod';
 import { AlertsModule } from '../alerts/alerts.controller';
-import { RequirePermission, Roles, SkipLegalCheck, TenantUser } from '../common/decorators';
+import { RequireFeature, RequirePermission, Roles, SkipLegalCheck, TenantUser } from '../common/decorators';
 import type { TenantPrincipal } from '../common/principal';
 import { geoFixSchema, isoDateTime, optionalText, parse } from '../common/zod';
 import { UploadsModule } from '../uploads/uploads.controller';
@@ -47,6 +47,7 @@ const listSchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
+@RequireFeature('checklists')
 @Controller('checklist-submissions')
 export class SubmissionsController {
   constructor(

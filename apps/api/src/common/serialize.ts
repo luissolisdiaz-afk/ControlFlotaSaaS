@@ -141,6 +141,8 @@ export function serializeUser(u: User) {
     groupScope: (u.groupScope as string[] | null) ?? null,
     /** Solo conductor: su supervisor lo habilitó para rendir gastos. */
     expensesEnabled: u.expensesEnabled,
+    /** Entra con su cuenta de Roadsafe GPS (Traccar): la web muestra "Volver al mapa". */
+    traccarLinked: u.traccarUserId != null,
     isActive: u.isActive,
     lastLoginAt: iso(u.lastLoginAt),
     createdAt: u.createdAt.toISOString(),

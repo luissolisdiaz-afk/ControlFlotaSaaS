@@ -15,16 +15,19 @@ import { useToast } from '@/components/ui/toast';
 import { useErrorMessage } from '@/hooks/use-error-message';
 import { useResource } from '@/hooks/use-resource';
 import { LOCALE_NAMES, SUPPORTED_LOCALES } from '@/i18n';
-import { api, PRO_FEATURES, type Plan, type ProFeature, type TenantInput, type TenantWithUsage } from '@/lib/api';
+import { api, planIncludes, PRO_FEATURES, type Plan, type ProFeature, type TenantInput, type TenantWithUsage } from '@/lib/api';
 import { formatDate, formatMoney } from '@/lib/format';
 import { TenantUsersDialog } from './tenant-users-dialog';
 
 /** Formulario de empresa: el mismo para crear y para editar. `kind` = Demo o un plan pagado. */
 type Form = Omit<TenantInput, 'kind' | 'demoDays' | 'features'> & { kind: 'DEMO' | 'PLAN'; demoDays: string; features: Record<ProFeature, boolean> };
 
-/** Funciones Pro marcadas según lo que trae el plan. */
+/** Funciones marcadas según una lista (las efectivas de una empresa). */
 const featuresOf = (list: readonly string[] | undefined): Record<ProFeature, boolean> =>
   Object.fromEntries(PRO_FEATURES.map((f) => [f, !!list?.includes(f)])) as Record<ProFeature, boolean>;
+/** Funciones que trae un plan: las que nombra más los módulos base. */
+const planFeaturesOf = (list: readonly string[] | undefined): Record<ProFeature, boolean> =>
+  Object.fromEntries(PRO_FEATURES.map((f) => [f, planIncludes(list, f)])) as Record<ProFeature, boolean>;
 
 const EMPTY: Form = {
   name: '',
@@ -45,7 +48,7 @@ const EMPTY: Form = {
   adminFirstName: '',
   adminLastName: '',
   adminPhone: '',
-  features: featuresOf([]),
+  features: planFeaturesOf([]),
 };
 
 const TIMEZONES = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['UTC', 'America/Santiago'];
@@ -91,13 +94,13 @@ export function TenantsPage() {
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setEditing((e) => (e ? { ...e, form: { ...e.form, [key]: value } } : e));
   const choosePlan = (code: string) => {
     const p = plans.data?.find((x) => x.code === code);
-    setEditing((e) => (e ? { ...e, form: { ...e.form, plan: code, features: featuresOf(p?.features), ...(p ? { maxVehicles: p.maxVehicles, maxUsers: p.maxUsers } : {}) } } : e));
+    setEditing((e) => (e ? { ...e, form: { ...e.form, plan: code, features: planFeaturesOf(p?.features), ...(p ? { maxVehicles: p.maxVehicles, maxUsers: p.maxUsers } : {}) } } : e));
   };
 
   const openCreate = () => {
     setFormError(null);
     const first = activePlans[0];
-    setEditing({ id: null, wasDemo: false, form: { ...EMPTY, plan: first?.code ?? EMPTY.plan, features: featuresOf(first?.features), maxVehicles: first?.maxVehicles ?? 10, maxUsers: first?.maxUsers ?? 20 } });
+    setEditing({ id: null, wasDemo: false, form: { ...EMPTY, plan: first?.code ?? EMPTY.plan, features: planFeaturesOf(first?.features), maxVehicles: first?.maxVehicles ?? 10, maxUsers: first?.maxUsers ?? 20 } });
   };
   const openEdit = (tn: TenantWithUsage) => {
     setFormError(null);
@@ -330,7 +333,7 @@ export function TenantsPage() {
               <legend className="mb-1 font-display text-lg font-semibold uppercase tracking-wider">{t('ops.features.title')}</legend>
               <p className="mb-2 text-sm text-ink-muted">{isOwner ? t('ops.features.help') : t('ops.features.ownerOnly')}</p>
               {PRO_FEATURES.map((ft) => {
-                const inPlan = !!plans.data?.find((x) => x.code === form.plan)?.features?.includes(ft);
+                const inPlan = planIncludes(plans.data?.find((x) => x.code === form.plan)?.features, ft);
                 const id = `feature-${ft}`;
                 return (
                   <div key={ft} className="flex items-start gap-3 border-b border-line py-2.5 last:border-0">

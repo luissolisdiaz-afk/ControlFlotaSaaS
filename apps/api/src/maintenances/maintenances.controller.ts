@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { RequirePermission, Roles, TenantUser } from '../common/decorators';
+import { RequireFeature, RequirePermission, Roles, TenantUser } from '../common/decorators';
 import type { TenantPrincipal } from '../common/principal';
 import { dateOnly, optionalText, parse, uuid } from '../common/zod';
 import { MAINTENANCE_KINDS, MAINTENANCE_STATUSES, MAX_MAINTENANCE_FILES, MIN_CHANGE_REASON } from './maintenance-rules';
@@ -76,10 +76,14 @@ const rangeSchema = z.object({ from: dateOnly.optional(), to: dateOnly.optional(
 export class MaintenancesController {
   constructor(private readonly maintenances: MaintenancesService) {}
 
+  @RequireFeature('maintenance')
+
   @Get('maintenances')
   list(@TenantUser() user: TenantPrincipal, @Query() q: unknown) {
     return this.maintenances.list(user, parse(listSchema, q));
   }
+
+  @RequireFeature('maintenance')
 
   @Get('maintenances/:id')
   get(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string) {
@@ -87,6 +91,7 @@ export class MaintenancesController {
   }
 
   @RequirePermission('vehicles.write')
+  @RequireFeature('maintenance')
   @Post('maintenances')
   create(@TenantUser() user: TenantPrincipal, @Body() body: unknown) {
     const raw = (body ?? {}) as { returnedOn?: unknown };
@@ -95,12 +100,14 @@ export class MaintenancesController {
   }
 
   @RequirePermission('vehicles.write')
+  @RequireFeature('maintenance')
   @Patch('maintenances/:id')
   updateOpen(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.maintenances.updateOpen(user, id, parse(updateOpenSchema, body));
   }
 
   @RequirePermission('vehicles.write')
+  @RequireFeature('maintenance')
   @Post('maintenances/:id/complete')
   @HttpCode(200)
   complete(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
@@ -108,6 +115,7 @@ export class MaintenancesController {
   }
 
   @RequirePermission('vehicles.write')
+  @RequireFeature('maintenance')
   @Post('maintenances/:id/cancel')
   @HttpCode(200)
   cancel(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string) {
@@ -115,6 +123,7 @@ export class MaintenancesController {
   }
 
   @RequirePermission('vehicles.write')
+  @RequireFeature('maintenance')
   @Post('maintenances/:id/changes')
   @HttpCode(200)
   requestChange(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
@@ -123,6 +132,7 @@ export class MaintenancesController {
 
   /** Solo el gerente autoriza cambios a una mantención ya registrada. */
   @Roles('ADMIN')
+  @RequireFeature('maintenance')
   @Post('maintenances/:id/changes/:changeId/approve')
   @HttpCode(200)
   approve(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string, @Param('changeId', ParseUUIDPipe) changeId: string, @Body() body: unknown) {
@@ -130,6 +140,7 @@ export class MaintenancesController {
   }
 
   @Roles('ADMIN')
+  @RequireFeature('maintenance')
   @Post('maintenances/:id/changes/:changeId/reject')
   @HttpCode(200)
   reject(@TenantUser() user: TenantPrincipal, @Param('id', ParseUUIDPipe) id: string, @Param('changeId', ParseUUIDPipe) changeId: string, @Body() body: unknown) {

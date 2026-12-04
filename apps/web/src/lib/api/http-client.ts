@@ -128,6 +128,13 @@ export class HttpApiClient implements ApiClient {
     await this.saveTokens({ accessToken: session.accessToken, refreshToken: session.refreshToken });
     return session;
   };
+
+  /** La cookie de sesión de Traccar viaja sola (mismo dominio); la API la valida con Traccar. */
+  loginWithTraccar: ApiClient['loginWithTraccar'] = async () => {
+    const session = await this.request<AuthSession>('POST', '/auth/traccar', undefined, { auth: false });
+    await this.saveTokens({ accessToken: session.accessToken, refreshToken: session.refreshToken });
+    return session;
+  };
   logout: ApiClient['logout'] = async () => {
     const tokens = await this.loadTokens();
     try {

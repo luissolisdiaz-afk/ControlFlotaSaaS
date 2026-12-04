@@ -298,6 +298,8 @@ export interface ApiClient extends PaymentsApi {
   // Auth ------------------------------------------------------------------------------
   /** POST /auth/login */
   login(input: LoginInput): Promise<AuthSession>;
+  /** POST /auth/traccar — entra con la sesión de Roadsafe GPS (Traccar) del mismo dominio. */
+  loginWithTraccar(): Promise<AuthSession>;
   /** POST /auth/logout (revoca la familia del refresh token) */
   logout(): Promise<void>;
   /** GET /auth/me — restaura la sesión guardada */

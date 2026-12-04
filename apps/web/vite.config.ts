@@ -6,6 +6,8 @@ import { defineConfig } from 'vite';
 // La web reutiliza las plantillas del seed de la API (apps/api/prisma/seed/templates)
 // como datos del modo mock, por eso se permite leer la raíz del monorepo.
 export default defineConfig({
+  // Ruta donde se publica la web: "/" normal, "/operacion/" como módulos de Roadsafe GPS.
+  base: process.env.VITE_BASE_PATH || '/',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

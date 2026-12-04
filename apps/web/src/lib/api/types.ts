@@ -269,6 +269,8 @@ export interface User {
   groupScope?: UUID[] | null;
   /** Solo conductor: su supervisor lo habilitó para rendir gastos. */
   expensesEnabled?: boolean;
+  /** Entra con su cuenta de Roadsafe GPS (Traccar). */
+  traccarLinked?: boolean;
 }
 
 /** Titular al que el supervisor reemplaza hoy (modo vacaciones). */
@@ -723,8 +725,11 @@ export interface Page<T> {
  * empresa. expenses = rendición de gastos y e-RUT; gps = integración GPS; driver_scoring =
  * evaluación de conductores; powerbi = conexión con Power BI / Excel.
  */
-export const PRO_FEATURES = ['expenses', 'gps', 'driver_scoring', 'powerbi'] as const;
+export const PRO_FEATURES = ['expenses', 'gps', 'driver_scoring', 'powerbi', 'checklists', 'maintenance', 'documents'] as const;
 export type ProFeature = (typeof PRO_FEATURES)[number];
+/** Módulos base: activos aunque el plan no los nombre; el dueño puede apagarlos por empresa (igual que la API). */
+export const DEFAULT_ON_FEATURES: readonly ProFeature[] = ['checklists', 'maintenance', 'documents'];
+export const planIncludes = (planFeatures: readonly string[] | undefined, f: ProFeature) => DEFAULT_ON_FEATURES.includes(f) || (planFeatures ?? []).includes(f);
 
 /** ¿La empresa tiene la función Pro? */
 /** Tipos de aprobación que esperan al gerente o al supervisor (GET /approvals/pending). */
@@ -741,5 +746,5 @@ export function hasFeature(tenant: Pick<Tenant, 'features'> | null | undefined, 
 
 /** Funciones efectivas a partir del plan y las excepciones (igual que la API). */
 export function effectiveFeatures(planFeatures: readonly string[] | undefined, overrides: Partial<Record<ProFeature, boolean>> | undefined): ProFeature[] {
-  return PRO_FEATURES.filter((f) => overrides?.[f] ?? (planFeatures ?? []).includes(f));
+  return PRO_FEATURES.filter((f) => overrides?.[f] ?? planIncludes(planFeatures, f));
 }
