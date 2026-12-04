@@ -74,6 +74,40 @@ Reglas de seguridad:
 
 | Variable | Para qué |
 | --- | --- |
-| `TRACCAR_SSO_URL` | Dirección interna de Traccar. Por defecto `http://host.docker.internal:8082`. |
+| `TRACCAR_SSO_URL` | Dirección de Traccar para validar la sesión. Por defecto `https://<PUBLIC_HOST>` (el nginx del mismo servidor). |
 | `TRACCAR_SSO_PLAN` | Código del plan para las empresas que se crean desde Traccar. |
 | `VITE_TRACCAR_URL` | A dónde lleva "Volver al mapa" (por defecto `/`). |
+
+## Raspberry de pruebas (sin dominio con HTTPS)
+
+En la Raspberry Traccar atiende directo en el puerto 8082. Para probar Operación hace falta un
+nginx simple delante, en el puerto 80, así el mapa y `/operacion/` quedan en la misma dirección:
+
+```bash
+sudo apt install -y nginx
+sudo tee /etc/nginx/sites-available/roadsafe-prueba >/dev/null <<'NGINX'
+map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+server {
+    listen 80 default_server;
+    client_max_body_size 25m;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    location /operacion/ { proxy_pass http://127.0.0.1:8090; }
+    location /api/socket {
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 3600s;
+        proxy_pass http://127.0.0.1:8082;
+    }
+    location / { proxy_buffering off; proxy_pass http://127.0.0.1:8082; }
+}
+NGINX
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo ln -sf /etc/nginx/sites-available/roadsafe-prueba /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Y en `deploy/.env`: `PUBLIC_HOST=192.168.1.90` (la IP de la Raspberry) y
+`TRACCAR_SSO_URL=http://192.168.1.90:8082`. Se entra por `http://192.168.1.90/`; sin HTTPS el
+navegador no deja usar la cámara para las fotos de los checklists, eso queda para producción.

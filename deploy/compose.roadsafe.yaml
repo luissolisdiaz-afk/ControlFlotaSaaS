@@ -7,19 +7,21 @@
 #  - No toma los puertos 80/443: el nginx de Traccar ya los usa. La web queda en
 #    127.0.0.1:8090 y nginx la publica en https://<PUBLIC_HOST>/operacion/.
 #  - La web se compila para /operacion/ y muestra "Volver al mapa".
-#  - La API pregunta a Traccar (puerto 8082 del servidor) quién tiene la sesión abierta.
+#  - La API pregunta a Traccar quién tiene la sesión abierta, por https://<PUBLIC_HOST> (el
+#    mismo nginx del servidor; Traccar escucha solo en 127.0.0.1 y Docker no llega a él).
 # Necesita Docker Compose 2.24 o más nuevo (por "!override"). Guía: docs/instalacion/roadsafe.md
 services:
   api:
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      # El dominio apunta al propio servidor (su nginx), sin salir a internet.
+      - "${PUBLIC_HOST}:host-gateway"
     environment:
       API_PUBLIC_URL: https://${PUBLIC_HOST}/operacion
       APP_PUBLIC_URL: https://${PUBLIC_HOST}/operacion
       CORS_ORIGINS: https://${PUBLIC_HOST}
       # nginx -> Caddy -> API: dos proxies delante (para leer la IP real del cliente).
       TRUST_PROXY: "2"
-      TRACCAR_SSO_URL: ${TRACCAR_SSO_URL:-http://host.docker.internal:8082}
+      TRACCAR_SSO_URL: ${TRACCAR_SSO_URL:-https://${PUBLIC_HOST}}
 
   web:
     build:
