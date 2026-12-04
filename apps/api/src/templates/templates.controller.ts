@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ChecklistKind, VehicleType } from '@prisma/client';
 import { z } from 'zod';
-import { CurrentUser, RequirePermission, Roles } from '../common/decorators';
+import { CurrentUser, RequireFeature, RequirePermission, Roles } from '../common/decorators';
 import type { Principal } from '../common/principal';
 import { optionalText, parse } from '../common/zod';
 import { TemplatesService } from './templates.service';
@@ -14,6 +14,7 @@ const templateInput = z.object({
   schema: z.unknown(),
 });
 
+@RequireFeature('checklists')
 @Controller('checklist-templates')
 export class TemplatesController {
   constructor(private readonly templates: TemplatesService) {}

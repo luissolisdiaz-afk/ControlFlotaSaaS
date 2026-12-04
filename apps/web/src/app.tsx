@@ -49,6 +49,7 @@ const ChecklistRunPage = named(() => import('@/pages/driver/checklist-run-page')
 const StaffPage = named(() => import('@/pages/platform/staff-page'), 'StaffPage');
 const SupportPage = named(() => import('@/pages/support/support-page'), 'SupportPage');
 const TicketPage = named(() => import('@/pages/support/ticket-page'), 'TicketPage');
+const TraccarSsoPage = named(() => import('@/pages/auth/traccar-sso-page'), 'TraccarSsoPage');
 const SetupPage = named(() => import('@/pages/auth/setup-page'), 'SetupPage');
 const ResetPasswordPage = named(() => import('@/pages/auth/reset-password-page'), 'ResetPasswordPage');
 const PreferencesPage = named(() => import('@/pages/account/preferences-page'), 'PreferencesPage');
@@ -66,7 +67,8 @@ const guard = (roles: readonly ('SUPERADMIN' | 'ADMIN' | 'SUBADMIN' | 'WORKER')[
 
 export function App() {
   return (
-    <BrowserRouter>
+    // Con VITE_BASE_PATH (p. ej. /operacion/ detrás de Roadsafe GPS) las rutas cuelgan de ahí.
+    <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/+$/, '')}>
       <ToastProvider>
         <ConsentProvider>
           <AuthProvider>
@@ -75,6 +77,7 @@ export function App() {
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/unsubscribe" element={<UnsubscribePage />} />
                 <Route path="/setup" element={<SetupPage />} />
+                <Route path="/sso" element={<TraccarSsoPage />} />
                 <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route path="/legal/licencias" element={<LicensesPage />} />
                 <Route path="/legal/:doc" element={<LegalPage />} />

@@ -12,8 +12,26 @@ export const PRO_FEATURES = [
   'gps',
   /** Evaluación de conductores 1-100 (usa los datos del GPS). */
   'driver_scoring',
+  /** Checklists preoperacionales, plantillas y rutas. */
+  'checklists',
+  /** Mantenciones de vehículos. */
+  'maintenance',
+  /** Documentos de vehículos con vencimiento y renovación de revisión técnica. */
+  'documents',
 ] as const;
 export type ProFeature = (typeof PRO_FEATURES)[number];
+
+/**
+ * Módulos base: vienen activos aunque el plan no los nombre (así las empresas existentes no
+ * pierden nada), y el dueño puede apagarlos por empresa, por ejemplo para clientes de Roadsafe
+ * que solo contratan algunos módulos.
+ */
+export const DEFAULT_ON_FEATURES: readonly ProFeature[] = ['checklists', 'maintenance', 'documents'];
+
+/** ¿El plan trae la función? (los módulos base siempre, salvo excepción). */
+export function planIncludes(planFeatures: readonly string[] | null | undefined, f: ProFeature): boolean {
+  return DEFAULT_ON_FEATURES.includes(f) || (planFeatures ?? []).includes(f);
+}
 
 export type FeatureOverrides = Partial<Record<ProFeature, boolean>>;
 
@@ -31,7 +49,7 @@ export function featureOverridesOf(raw: unknown): FeatureOverrides {
 /** Funciones efectivas de una empresa: las del plan más/menos las excepciones del dueño. */
 export function effectiveFeatures(planFeatures: readonly string[] | null | undefined, overrides: unknown): ProFeature[] {
   const o = featureOverridesOf(overrides);
-  return PRO_FEATURES.filter((f) => o[f] ?? (planFeatures ?? []).includes(f));
+  return PRO_FEATURES.filter((f) => o[f] ?? planIncludes(planFeatures, f));
 }
 
 /** Guarda solo lo que difiere del plan, para que cambiar de plan siga aplicando sus valores. */
@@ -39,7 +57,7 @@ export function normalizeOverrides(planFeatures: readonly string[], wanted: Feat
   const out: FeatureOverrides = {};
   for (const f of PRO_FEATURES) {
     const v = wanted[f];
-    if (typeof v === 'boolean' && v !== planFeatures.includes(f)) out[f] = v;
+    if (typeof v === 'boolean' && v !== planIncludes(planFeatures, f)) out[f] = v;
   }
   return out;
 }
@@ -50,4 +68,7 @@ export const FEATURE_LABEL: Record<ProFeature, string> = {
   powerbi: 'la conexión con Power BI',
   gps: 'la integración GPS',
   driver_scoring: 'la evaluación de conductores',
+  checklists: 'los checklists y rutas',
+  maintenance: 'las mantenciones',
+  documents: 'los documentos de vehículos',
 };

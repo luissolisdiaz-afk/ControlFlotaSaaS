@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Injectable, Module, Param, ParseUUIDPi
 import { TripStatus } from '@prisma/client';
 import { z } from 'zod';
 import { notFound, unprocessable } from '../common/api-error';
-import { RequirePermission, Roles, SkipLegalCheck, TenantUser } from '../common/decorators';
+import { RequireFeature, RequirePermission, Roles, SkipLegalCheck, TenantUser } from '../common/decorators';
 import { vehicleFilter, type TenantPrincipal } from '../common/principal';
 import { serializeTrip } from '../common/serialize';
 import { geoFixSchema, isoDateTime, parse, type GeoFixInput } from '../common/zod';
@@ -63,6 +63,7 @@ export class TripsService {
   }
 }
 
+@RequireFeature('checklists')
 @Controller('trips')
 export class TripsController {
   constructor(private readonly trips: TripsService) {}

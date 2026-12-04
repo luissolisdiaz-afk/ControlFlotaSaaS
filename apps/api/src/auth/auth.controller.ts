@@ -9,6 +9,7 @@ import { parse } from '../common/zod';
 import { AuthService } from './auth.service';
 import { newPasswordSchema } from './password-policy';
 import { TokenService } from './token.service';
+import { TraccarSsoService } from './traccar-sso.service';
 
 const password = newPasswordSchema;
 
@@ -20,6 +21,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly tokens: TokenService,
+    private readonly traccarSso: TraccarSsoService,
   ) {}
 
   @Public()
@@ -29,6 +31,18 @@ export class AuthController {
   login(@Body() body: unknown, @Req() req: Request) {
     const { email, password: pwd } = parse(loginSchema, body);
     return this.auth.login(email, pwd, requestMeta(req));
+  }
+
+  /**
+   * Entrada desde Roadsafe GPS (Traccar) en el mismo dominio: usa la cookie de sesión de
+   * Traccar, que el navegador manda sola. Ver traccar-sso.service.ts.
+   */
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Post('traccar')
+  @HttpCode(200)
+  traccar(@Req() req: Request) {
+    return this.traccarSso.login(req.headers.cookie, requestMeta(req));
   }
 
   @Public()

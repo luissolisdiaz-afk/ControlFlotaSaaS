@@ -30,6 +30,9 @@ const PASSWORD = process.env.SEED_DEFAULT_PASSWORD ?? 'Demo1234!';
 const prisma = new PrismaClient();
 let server: ChildProcess;
 let logs = '';
+/** Traccar simulado para la entrada desde Roadsafe GPS: sesión (JSESSIONID) → usuario. */
+const traccarSessions: Record<string, object> = {};
+let traccarSso: Server;
 
 // PNG de 1×1 válido (para las evidencias).
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -97,8 +100,17 @@ async function passingAnswers(token: string, odometer: number, override: Record<
 before(async () => {
   // Sin SMTP ni WhatsApp configurados: los correos van al log (las pruebas leen enlaces de ahí).
   await prisma.platformSetting.deleteMany();
+  traccarSso = createServer((req, res) => {
+    const sid = /JSESSIONID=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
+    const user = req.url === '/api/session' && sid ? traccarSessions[sid] : undefined;
+    if (!user) return void res.writeHead(404).end();
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(user));
+  });
+  await new Promise<void>((r) => traccarSso.listen(0, '127.0.0.1', () => r()));
+  const traccarUrl = `http://127.0.0.1:${(traccarSso.address() as { port: number }).port}`;
   server = spawn(process.execPath, ['dist/main.js'], {
-    env: { ...process.env, PORT: String(PORT), DISABLE_JOBS: 'true', DISABLE_THROTTLE: 'true', ALLOW_PRIVATE_URLS: 'true', NODE_ENV: 'test', API_PUBLIC_URL: `http://127.0.0.1:${PORT}` },
+    env: { ...process.env, PORT: String(PORT), DISABLE_JOBS: 'true', DISABLE_THROTTLE: 'true', ALLOW_PRIVATE_URLS: 'true', NODE_ENV: 'test', API_PUBLIC_URL: `http://127.0.0.1:${PORT}`, TRACCAR_SSO_URL: traccarUrl },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout!.on('data', (d) => (logs += d));
@@ -117,6 +129,7 @@ before(async () => {
 after(async () => {
   if (process.env.E2E_LOGS) console.log(logs.slice(-6000));
   server?.kill();
+  traccarSso?.close();
   await prisma.$disconnect();
 });
 
@@ -2832,7 +2845,7 @@ describe('funciones Pro: el plan las trae y el dueño las activa o desactiva por
     const features = async () => (await api('GET', '/auth/me', { token: admin })).body.tenant.features as string[];
     const patch = (body: object) => api('PATCH', `/platform/tenants/${SEED_IDS.tenant}`, { token: sa, body });
     try {
-      assert.deepEqual((await features()).sort(), ['driver_scoring', 'expenses', 'gps', 'powerbi']);
+      assert.deepEqual((await features()).sort(), ['checklists', 'documents', 'driver_scoring', 'expenses', 'gps', 'maintenance', 'powerbi']);
 
       // Pro sin GPS: lo demás sigue.
       const off = await patch({ features: { gps: false } });
@@ -2848,7 +2861,7 @@ describe('funciones Pro: el plan las trae y el dueño las activa o desactiva por
       const basic = await patch({ plan: 'standard', features: { expenses: true, gps: false, powerbi: false, driver_scoring: false } });
       assert.equal(basic.status, 200, JSON.stringify(basic.body));
       assert.deepEqual(basic.body.featureOverrides, { expenses: true });
-      assert.deepEqual(await features(), ['expenses']);
+      assert.deepEqual(await features(), ['expenses', 'checklists', 'maintenance', 'documents']);
       assert.equal((await api('GET', '/expenses', { token: admin })).status, 200);
       assert.equal((await api('GET', '/erut', { token: admin })).status, 200);
       assert.equal((await api('GET', '/integrations/gps', { token: admin })).status, 403);
@@ -3030,5 +3043,86 @@ describe('historial de mantenciones: taller, vuelta y cambios autorizados por el
     assert.equal((await api('GET', `/vehicles/${otherVehicleId}`, { token: adm })).body.status, 'OPERATIONAL');
     // Una anulada o abierta no se "modifica" por el flujo de cambios.
     assert.equal((await api('POST', `/maintenances/${sent.body.id}/changes`, { token: adm, body: { reason: 'Prueba de cambio', changes: { workshop: 'X' } } })).status, 409);
+  });
+});
+
+describe('entrada desde Roadsafe GPS (Traccar) y módulos por empresa', () => {
+  const sso = (sid?: string) => api('POST', '/auth/traccar', { headers: sid ? { Cookie: `JSESSIONID=${sid}` } : {} });
+  const createdEmails = ['gerente@empresa-traccar.example'];
+  after(async () => {
+    const users = await prisma.user.findMany({ where: { email: { in: createdEmails } }, select: { tenantId: true } });
+    const tenantIds = users.map((u) => u.tenantId!).filter(Boolean);
+    await prisma.user.deleteMany({ where: { email: { in: createdEmails } } });
+    await prisma.checklistTemplateVersion.deleteMany({ where: { template: { tenantId: { in: tenantIds } } } });
+    await prisma.checklistTemplate.deleteMany({ where: { tenantId: { in: tenantIds } } });
+    await prisma.tenant.deleteMany({ where: { id: { in: tenantIds } } });
+    await prisma.user.updateMany({ where: { traccarUserId: { not: null } }, data: { traccarUserId: null } });
+  });
+
+  it('sin sesión de Traccar o con una inválida no entra', async () => {
+    assert.equal((await sso()).body.code, 'traccar_session_invalid');
+    const bad = await sso('node0inexistente01');
+    assert.equal(bad.status, 401);
+    assert.equal(bad.body.code, 'traccar_session_invalid');
+  });
+
+  it('un cliente sin módulos (particular) no entra a Operación', async () => {
+    traccarSessions.node0particular01 = { id: 9001, name: 'María González', email: 'maria@particular.example', administrator: false, attributes: {} };
+    const res = await sso('node0particular01');
+    assert.equal(res.status, 403);
+    assert.equal(res.body.code, 'traccar_no_modules');
+  });
+
+  it('nunca toma una cuenta existente solo porque coincide el correo', async () => {
+    traccarSessions.node0impostor001 = { id: 9002, name: 'Impostor', email: 'admin@transportes-andinos.example', administrator: false, attributes: { 'modulo.checklists': true } };
+    const res = await sso('node0impostor001');
+    assert.equal(res.status, 409);
+    assert.equal(res.body.code, 'traccar_link_conflict');
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { email: 'admin@transportes-andinos.example' } })).traccarUserId, null);
+  });
+
+  it('una empresa con módulos se crea sola y Traccar decide sus funciones', async () => {
+    traccarSessions.node0empresa0001 = {
+      id: 9003,
+      name: 'Gerente Uno',
+      email: 'Gerente@Empresa-Traccar.example',
+      administrator: false,
+      attributes: { 'modulo.empresa': 'Empresa Traccar Demo', 'modulo.checklists': true, 'modulo.gastos': 'true' },
+    };
+    const first = await sso('node0empresa0001');
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body.user.role, 'ADMIN');
+    assert.equal(first.body.user.traccarLinked, true);
+    assert.equal(first.body.tenant.name, 'Empresa Traccar Demo');
+    assert.deepEqual(first.body.tenant.features, ['expenses', 'checklists']);
+    assert.ok(first.body.accessToken);
+    const token = first.body.accessToken as string;
+    // Sin el módulo de mantenciones la API lo cierra; con checklists, las plantillas abren
+    // (después de aceptar los términos, como cualquier cuenta nueva).
+    assert.equal(first.body.pendingLegal.length > 0, true);
+    assert.equal((await api('GET', '/maintenances', { token })).body?.code, 'feature_not_in_plan');
+    assert.notEqual((await api('GET', '/checklist-templates', { token })).body?.code, 'feature_not_in_plan');
+
+    // Segunda entrada: misma cuenta; el administrador de Traccar quitó gastos y agregó mantenciones.
+    (traccarSessions.node0empresa0001 as { attributes: object }).attributes = { 'modulo.checklists': true, 'modulo.mantenciones': true };
+    const again = await sso('node0empresa0001');
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body.user.id, first.body.user.id);
+    assert.deepEqual(again.body.tenant.features, ['checklists', 'maintenance']);
+    assert.equal((await api('GET', '/expenses', { token: again.body.accessToken })).body?.code, 'feature_not_in_plan');
+    assert.notEqual((await api('GET', '/maintenances', { token: again.body.accessToken })).body?.code, 'feature_not_in_plan');
+
+    // Sin ningún módulo el gerente ya no entra.
+    (traccarSessions.node0empresa0001 as { attributes: object }).attributes = {};
+    assert.equal((await sso('node0empresa0001')).body.code, 'traccar_no_modules');
+  });
+
+  it('el administrador de Traccar entra solo a la cuenta que se le vincula', async () => {
+    traccarSessions.node0admin000001 = { id: 1, name: 'Admin', email: 'admin@roadsafe.example', administrator: true, attributes: {} };
+    assert.equal((await sso('node0admin000001')).body.code, 'traccar_no_modules');
+    traccarSessions.node0admin000001 = { id: 1, name: 'Admin', email: 'admin@roadsafe.example', administrator: true, attributes: { 'modulo.cuenta': 'superadmin@controlflota.example' } };
+    const res = await sso('node0admin000001');
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.user.role, 'SUPERADMIN');
   });
 });

@@ -1,0 +1,37 @@
+# Control Flota como módulos de empresa de Roadsafe GPS (Traccar) en el MISMO servidor.
+#
+#   cd deploy && ./preparar.sh gps.roadsafe.cl
+#   docker compose -f compose.yaml -f compose.roadsafe.yaml up -d --build
+#
+# Diferencias con la instalación normal:
+#  - No toma los puertos 80/443: el nginx de Traccar ya los usa. La web queda en
+#    127.0.0.1:8090 y nginx la publica en https://<PUBLIC_HOST>/operacion/.
+#  - La web se compila para /operacion/ y muestra "Volver al mapa".
+#  - La API pregunta a Traccar quién tiene la sesión abierta, por https://<PUBLIC_HOST> (el
+#    mismo nginx del servidor; Traccar escucha solo en 127.0.0.1 y Docker no llega a él).
+# Necesita Docker Compose 2.24 o más nuevo (por "!override"). Guía: docs/instalacion/roadsafe.md
+services:
+  api:
+    extra_hosts:
+      # El dominio apunta al propio servidor (su nginx), sin salir a internet.
+      - "${PUBLIC_HOST}:host-gateway"
+    environment:
+      API_PUBLIC_URL: https://${PUBLIC_HOST}/operacion
+      APP_PUBLIC_URL: https://${PUBLIC_HOST}/operacion
+      CORS_ORIGINS: https://${PUBLIC_HOST}
+      # nginx -> Caddy -> API: dos proxies delante (para leer la IP real del cliente).
+      TRUST_PROXY: "2"
+      TRACCAR_SSO_URL: ${TRACCAR_SSO_URL:-https://${PUBLIC_HOST}}
+
+  web:
+    build:
+      args:
+        VITE_API_URL: /operacion/api/v1
+        VITE_BASE_PATH: /operacion/
+        VITE_TRACCAR_URL: ${VITE_TRACCAR_URL:-/}
+        CADDYFILE: Caddyfile.roadsafe
+    environment:
+      # El Caddyfile.roadsafe no usa certificados; se dejan vacíos.
+      TLS_MODE: ""
+    ports: !override
+      - "127.0.0.1:8090:8090"

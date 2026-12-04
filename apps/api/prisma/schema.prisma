@@ -581,6 +581,10 @@ model User {
   // Solo WORKER: su supervisor (o el Admin) lo autoriza a rendir gastos desde su app.
   expensesEnabled Boolean @default(false) @map("expenses_enabled")
 
+  // Cuenta de Roadsafe GPS (id del usuario en Traccar) con la que entra sin contraseña desde
+  // el mapa (POST /auth/traccar). Única: un usuario de Traccar es una sola persona aquí.
+  traccarUserId Int? @unique @map("traccar_user_id")
+
   isActive    Boolean   @default(true) @map("is_active")
   lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(3)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

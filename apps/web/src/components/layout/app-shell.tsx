@@ -1,4 +1,4 @@
-import { AlertTriangle, Award, BarChart3, Building2, CalendarClock, CalendarHeart, ClipboardCheck, ClipboardList, CreditCard, FileBadge, FileSearch, Gauge, IdCard, History, LifeBuoy, LogOut, Mail, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Users2, Wallet, Wrench, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Award, BarChart3, Building2, CalendarClock, CalendarHeart, ClipboardCheck, ClipboardList, CreditCard, FileBadge, FileSearch, Gauge, IdCard, History, LifeBuoy, LogOut, Mail, Map, Menu, Receipt, Satellite, Settings, SlidersHorizontal, Target, Truck, UserCog, Users, Users2, Wallet, Wrench, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router';
@@ -31,6 +31,9 @@ interface NavItem {
 const BILLING_PATH = '/company/billing';
 const erutOn = (s: AuthSession) => !!s.tenant?.settings.erutEnabled;
 
+/** Web de Roadsafe GPS (Traccar) cuando Control Flota funciona como sus módulos de empresa. */
+const TRACCAR_URL = import.meta.env.VITE_TRACCAR_URL as string | undefined;
+
 const NAV: NavItem[] = [
   { to: '/platform', label: 'nav.dashboard', icon: Gauge, roles: ['SUPERADMIN', 'STAFF'], platform: 'tenants.view', end: true },
   { to: '/platform/tenants', label: 'nav.tenants', icon: Building2, roles: ['SUPERADMIN', 'STAFF'], platform: 'tenants.view' },
@@ -44,13 +47,13 @@ const NAV: NavItem[] = [
   { to: '/company/kpis', label: 'kpis.navOwn', icon: Target, roles: ['SUBADMIN'] },
   { to: '/company/alerts', label: 'nav.alerts', icon: AlertTriangle, roles: ['ADMIN', 'SUBADMIN'], permission: 'alerts.manage' },
   { to: '/company/fleet', label: 'nav.fleet', icon: Truck, roles: ['ADMIN', 'SUBADMIN'] },
-  { to: '/company/maintenance', label: 'maintenance.nav', icon: Wrench, roles: ['ADMIN', 'SUBADMIN'] },
+  { to: '/company/maintenance', label: 'maintenance.nav', icon: Wrench, roles: ['ADMIN', 'SUBADMIN'], feature: 'maintenance' },
   { to: '/company/assignments', label: 'nav.assignments', icon: UserCog, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/users', label: 'nav.users', icon: Users, roles: ['ADMIN', 'SUBADMIN'], permission: 'users.write' },
   { to: '/company/leaves', label: 'leaves.nav', icon: CalendarHeart, roles: ['ADMIN', 'SUBADMIN'] },
   { to: '/company/vacations', label: 'nav.vacations', icon: CalendarClock, roles: ['ADMIN'] },
-  { to: '/company/templates', label: 'nav.templates', icon: ClipboardList, roles: ['ADMIN', 'SUBADMIN'], permission: 'templates.write' },
-  { to: '/company/documents', label: 'documents.nav', icon: FileBadge, roles: ['ADMIN', 'SUBADMIN'] },
+  { to: '/company/templates', label: 'nav.templates', icon: ClipboardList, roles: ['ADMIN', 'SUBADMIN'], permission: 'templates.write', feature: 'checklists' },
+  { to: '/company/documents', label: 'documents.nav', icon: FileBadge, roles: ['ADMIN', 'SUBADMIN'], feature: 'documents' },
   { to: '/company/expenses', label: 'expenses.nav', icon: Wallet, roles: ['ADMIN', 'SUBADMIN'], feature: 'expenses' },
   { to: '/company/erut', label: 'erut.nav', icon: IdCard, roles: ['ADMIN'], feature: 'expenses' },
   { to: '/company/erut', label: 'erut.nav', icon: IdCard, roles: ['SUBADMIN'], when: erutOn, feature: 'expenses' },
@@ -140,6 +143,17 @@ function Shell() {
   const nav = (
     <nav aria-label={t('nav.main')} className="flex-1 overflow-y-auto overscroll-contain px-3 py-4">
       <ul className="flex flex-col gap-1">
+        {TRACCAR_URL && session.user.traccarLinked ? (
+          <li>
+            <a
+              href={TRACCAR_URL}
+              className="flex min-h-11 items-center gap-3 rounded-md px-3 font-semibold no-underline text-on-asphalt-muted hover:bg-asphalt-3 hover:text-on-asphalt"
+            >
+              <Map aria-hidden="true" className="size-5" />
+              {t('nav.backToMap')}
+            </a>
+          </li>
+        ) : null}
         {items.map(({ to, label, icon: Icon, end }) => (
           <li key={`${to}-${label}`}>
             <NavLink

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { Roles, TenantUser } from '../common/decorators';
+import { RequireFeature, Roles, TenantUser } from '../common/decorators';
 import type { TenantPrincipal } from '../common/principal';
 import { dateOnly, optionalText, parse, uuid } from '../common/zod';
 import { RENEWABLE_DOCUMENT_TYPES } from './prt-rules';
@@ -40,6 +40,7 @@ const listSchema = z.object({
  * - Conductor: sube la renovación de un vehículo asignado (POST) y ve / retira las suyas.
  * - Supervisor (con "documents.review" y el vehículo en su alcance) y Admin: revisan y deciden.
  */
+@RequireFeature('documents')
 @Controller('document-renewals')
 export class RenewalsController {
   constructor(private readonly renewals: RenewalsService) {}

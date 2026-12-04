@@ -22,6 +22,7 @@ Guía paso a paso: [docs/instalacion/ubuntu-server.md](../docs/instalacion/ubunt
 | `.env.example` | Variables; `preparar.sh` genera `.env` a partir de este |
 | `docker/api.Dockerfile` | API NestJS; al arrancar aplica migraciones y, si `DEMO_SEED=true` y la base está vacía, el seed |
 | `docker/web.Dockerfile` | Compila la web en modo `http` (API real) y la sirve con Caddy |
+| `compose.roadsafe.yaml` | Mismo servidor que Roadsafe GPS (Traccar): web en `/operacion/` detrás de su nginx. Guía: [docs/instalacion/roadsafe.md](../docs/instalacion/roadsafe.md) |
 | `docker/Caddyfile` | HTTPS (certificado propio en la LAN o Let's Encrypt con dominio) y proxy de `/api` |
 
 El `docker-compose.yml` de la raíz sigue siendo solo para desarrollo (Postgres + MinIO).
